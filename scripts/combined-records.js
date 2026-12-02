@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.4.0
+/* Simple Geb — Combined daily records v0.4.1
  * Script Library review candidate. No third-party requests or automatic game actions.
  * Records may have been achieved on different dates; this is not one day's income.
  */
@@ -65,10 +65,18 @@
         const actualOffset = ordinal ? rows[0].sourceRank-1 : null;
         const navigationOffset = probe && actualOffset !== null ? actualOffset : offset;
         const candidates = [];
-        for (const a of document.querySelectorAll('a[href]')) {
-            const u = new URL(a.getAttribute('href'), base);
+        // Native pagination is the table immediately after the ranking, not page actions or quickbar links.
+        const navigation = table.nextElementSibling;
+        if(navigation?.tagName !== 'TABLE' || navigation.querySelector('form,input,select,textarea,button')) {
+            const error=new Error('Unsupported or unavailable ranking navigation layout.');error.code='UNSUPPORTED_RANKING_LAYOUT';throw error;
+        }
+        const links = navigation.querySelectorAll('a[href]');
+        for (const a of links) {
+            const href = a.getAttribute('href');
+            const u = new URL(href, base);
             if (u.origin !== new URL(base).origin || !u.pathname.endsWith('/game.php') || u.searchParams.get('screen') !== 'ranking' || u.searchParams.get('mode') !== 'in_a_day' || u.searchParams.get('type') !== type) continue;
             const raw = u.searchParams.get('offset');
+            if (raw !== null && Number(raw) === offset) continue;
             if (raw && /^\d+$/.test(raw) && Number(raw) > navigationOffset) candidates.push(Number(raw));
         }
         const nextOffset = candidates.length ? Math.min(...candidates) : null;
@@ -158,6 +166,7 @@
             let parsed;
             try {parsed=parsePage(parseHTML(html),next,state.type,probe,state.pageSize);}
             catch(error) {
+                if(error.code === 'UNSUPPORTED_RANKING_LAYOUT') error.message += ` [category=${state.type}; phase=${probe ? 'count-probe' : 'ranking-page'}; requested offset=${offset}]`;
                 // Optional count probes may encounter unsupported navigation beyond the real list.
                 // Keep the denominator unknown; ordinary collection errors remain fatal.
                 if(probe && ['UNSUPPORTED_RANKING_LAYOUT','UNSUPPORTED_RANKING_PAGINATION'].includes(error.code)) return {unsupported:true,reason:error.code};
@@ -300,7 +309,7 @@
                     const viewerId=isTribe ? viewer?.ally : viewer?.id;
                     const viewerIndex=viewerId == null || String(viewerId) === '0' ? -1 : entries.findIndex(row=>row.id === String(viewerId));
                     const pages=Math.max(1,Math.ceil(entries.length/pageSize));
-                    const viewLabel=add('label','View ',output), view=add('select',undefined,viewLabel);view.dataset.field='view';
+                    const viewLabel=add('label','View ',output), view=add('select',undefined,viewLabel);view.dataset.field='view';view.name='sg-record-view';
                     for(const [value,title] of [['players','Individual players'],['tribes','Per tribe']]) {const option=add('option',title,view);option.value=value;}
                     view.value=viewName;view.onchange=()=>{if(datasets[view.value]){viewName=view.value;page=0;render();}};
                     if(isTribe) {
@@ -339,12 +348,12 @@
                     const prev=add('button','Previous',controls);prev.type='button';prev.dataset.action='previous';prev.disabled=page===0;prev.onclick=()=>{page--;render();};
                     add('span',` Page ${page+1} of ${pages} `,controls);
                     const next=add('button','Next',controls);next.type='button';next.dataset.action='next';next.disabled=page+1>=pages;next.onclick=()=>{page++;render();};
-                    const sizeLabel=add('label',isTribe ? ' Tribes per page ' : ' Players per page ',controls),size=add('select',undefined,sizeLabel);size.dataset.field='page-size';
+                    const sizeLabel=add('label',isTribe ? ' Tribes per page ' : ' Players per page ',controls),size=add('select',undefined,sizeLabel);size.dataset.field='page-size';size.name='sg-page-size';
                     for(const count of [25,50,100,250]) {const option=add('option',String(count),size);option.value=String(count);}
                     size.value=String(pageSize);size.onchange=()=>{const value=Number(size.value);if([25,50,100,250].includes(value)){pageSize=value;page=0;render();}};
-                    const jump=add('form',undefined,controls);jump.style.display='inline-block';
+                    const jump=add('form',undefined,controls);jump.style.display='inline-block';jump.autocomplete='off';
                     const jumpLabel=add('label',' Go to page ',jump),input=add('input',undefined,jumpLabel);
-                    input.type='number';input.min='1';input.max=String(pages);input.step='1';input.value=String(page+1);input.dataset.field='page-number';input.style.width='5em';
+                    input.type='number';input.min='1';input.max=String(pages);input.step='1';input.value=String(page+1);input.dataset.field='page-number';input.name='sg-page-number';input.autocomplete='off';input.style.width='5em';
                     const go=add('button','Go',jump);go.type='submit';go.dataset.action='go';
                     const self=add('button',isTribe ? 'Go to your tribe' : 'Go to yourself',controls);self.type='button';self.dataset.action='self';self.style.marginLeft='4px';self.disabled=viewerIndex<0;
                     if(self.disabled) self.title=isTribe ? (!viewer?.ally || String(viewer.ally) === '0' ? 'Current tribe identity is unavailable.' : 'Your tribe is not listed in these records.') : (viewer?.id == null ? 'Current player identity is unavailable.' : 'Your player is not listed in these records.');

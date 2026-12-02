@@ -6,7 +6,7 @@ const source = fs.existsSync('scripts/combined-records.js') ? require('../script
 const base = 'https://en999.tribalwars.net/game.php?village=88&screen=ranking&mode=in_a_day&type=scavenge';
 function doc(html) { return new JSDOM(html).window.document; }
 function page(rows, next = '', type = 'scavenge', offset = 0) {
- return `<select name="type"><option value="scavenge" ${type === 'scavenge' ? 'selected' : ''}></option><option value="loot_res" ${type === 'loot_res' ? 'selected' : ''}></option><option value="loot_vil" ${type === 'loot_vil' ? 'selected' : ''}></option></select><table id="in_a_day_ranking_table"><tr><th>Rank</th><th>Name</th><th>Tribe</th><th>Score</th><th>Date</th></tr>${rows.map(([id,n],i)=>`<tr><td>${offset+i+1}</td><td><a href="?screen=info_player&id=${id}">Player ${id}</a></td><td><a href="?screen=info_ally&id=5">Tribe</a></td><td>${n}</td><td>yesterday</td></tr>`).join('')}</table>${next ? `<a href="?screen=ranking&mode=in_a_day&type=${type}&offset=${next}">next</a>`:''}`;
+ return `<select name="type"><option value="scavenge" ${type === 'scavenge' ? 'selected' : ''}></option><option value="loot_res" ${type === 'loot_res' ? 'selected' : ''}></option><option value="loot_vil" ${type === 'loot_vil' ? 'selected' : ''}></option></select><table id="in_a_day_ranking_table"><tr><th>Rank</th><th>Name</th><th>Tribe</th><th>Score</th><th>Date</th></tr>${rows.map(([id,n],i)=>`<tr><td>${offset+i+1}</td><td><a href="?screen=info_player&id=${id}">Player ${id}</a></td><td><a href="?screen=info_ally&id=5">Tribe</a></td><td>${n}</td><td>yesterday</td></tr>`).join('')}</table><table class="ranking-navigation"><tr><td>${next ? `<a href="?screen=ranking&mode=in_a_day&type=${type}&offset=${next}">next</a>`:''}</td></tr></table>`;
 }
 test('parses localized integer resource separators and rejects invalid scores',()=>{
  for(const value of ['1.234.567','1,234,567','1 234 567','1\u202f234\u202f567','1234567']) assert.equal(source.parseScore(value),1234567);
@@ -418,4 +418,60 @@ test('Go to yourself is disabled with an explanation when identity or record is 
    assert.equal(panel.querySelector('[data-field="page-number"]').value,'1');
   } finally {dom.window.close();}
  }
+});
+
+test('native clamped terminal pagination ignores page actions and links outside its navigation table',()=>{
+ const html=fs.readFileSync('tests/fixtures/clamped-scavenge.html','utf8');
+ const result=source.parsePage(doc(html),base+'&offset=3200','scavenge',true,25);
+ assert.equal(result.rows.length,12);assert.equal(result.actualOffset,2425);assert.equal(result.next,null);
+ assert.deepEqual(result.rows.map(row=>row.sourceRank),Array.from({length:12},(_,i)=>2426+i));
+});
+test('clamped native pages with current-page fragment actions establish 98 source pages',async()=>{
+ const progress=[],calls=[];
+ const result=await source.loadRankings({url:base,parseHTML:doc,delay:0,onProgress:p=>progress.push(p),fetch:async(url)=>{
+  const u=new URL(url),type=u.searchParams.get('type'),requested=Number(u.searchParams.get('offset'));
+  calls.push({type,offset:requested});
+  const count=type==='scavenge'?2437:1,size=25;
+  const offset=requested>=count?Math.floor((count-1)/size)*size:requested;
+  const rows=Array.from({length:Math.min(size,count-offset)},(_,i)=>[String(offset+i+1),String(10000-offset-i)]);
+  let html=page(rows,offset+size<count?offset+size:'',type,offset);
+  html=`<a href="${url}#">Page action</a>`+html+`<div><a href="${url}#">Footer action</a><a href="?screen=ranking&mode=in_a_day&type=${type}&offset=9000">Unrelated bookmark</a></div>`;
+  return {ok:true,url,text:async()=>html};
+ }});
+ const loading=progress.filter(p=>p.phase==='load');
+ assert.equal(loading[0].totalPages,98);assert.equal(loading[0].overallTotalPages,100);
+ assert.equal(loading.at(-1).overallPages,100);assert.equal(loading.at(-1).overallTotalPages,100);
+ assert.equal(result.length,2437);assert.equal(new Set(result.map(row=>row.id)).size,2437);
+ assert.ok(calls.some(c=>c.type==='scavenge' && c.offset===3200));
+ assert.equal(calls.filter(c=>c.type==='scavenge' && c.offset===2425).length,1);
+});
+
+test('fatal collection layout errors identify category and source offset without private context',async()=>{
+ let failure;
+ try {
+  await source.loadRankings({url:base,parseHTML:doc,delay:0,fetch:async(url)=>{
+   const u=new URL(url),type=u.searchParams.get('type'),offset=Number(u.searchParams.get('offset'));
+   return {ok:true,url,text:async()=>type==='scavenge' && offset===2 ? '<p>Unexpected response layout</p>' : page(type==='scavenge'?[['1','10'],['2','9']]:[],type==='scavenge'?2:'',type,offset)};
+  }});
+ } catch(error) {failure=error;}
+ assert.equal(failure?.code,'UNSUPPORTED_RANKING_LAYOUT');
+ assert.match(failure.message,/category=scavenge/);assert.match(failure.message,/phase=ranking-page/);assert.match(failure.message,/requested offset=2/);
+ assert.doesNotMatch(failure.message,/village=|https:|Player/);
+});
+
+test('a nonempty ranking without its native navigation table is unsupported rather than complete',()=>{
+ const html=page([['1','10']]).replace(/<table class="ranking-navigation">[\s\S]*?<\/table>/,'<div>Changed layout</div>');
+ assert.throws(()=>source.parsePage(doc(html),base,'scavenge'),error=>error.code==='UNSUPPORTED_RANKING_LAYOUT');
+});
+test('native next links may have fragments while current-offset actions inside navigation are ignored',()=>{
+ const html=page([['1','10']],1)
+  .replace('offset=1">next','offset=1#ranking">next')
+  .replace('</td></tr></table>','<a href="?screen=ranking&mode=in_a_day&type=scavenge&offset=0#">Current action</a></td></tr></table>');
+ const result=source.parsePage(doc(html),base,'scavenge');
+ assert.equal(new URL(result.next).searchParams.get('offset'),'1');
+});
+
+test('a Rank or Search form table is not mistaken for missing terminal pagination',()=>{
+ const html=page([['1','10']]).replace(/<table class="ranking-navigation">[\s\S]*?<\/table>/,'<table><tr><td><form><input name="rank"><button>Go</button></form></td></tr></table>');
+ assert.throws(()=>source.parsePage(doc(html),base,'scavenge'),error=>error.code==='UNSUPPORTED_RANKING_LAYOUT');
 });

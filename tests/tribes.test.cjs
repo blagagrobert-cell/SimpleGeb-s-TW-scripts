@@ -19,7 +19,7 @@ test('tribe aggregation rejects unsafe totals and component sums',()=>{
  assert.throws(()=>source.aggregateTribes([row(1,1,1,0,Number.MAX_SAFE_INTEGER),row(2,1,1,0,1)]),/range|safe|exceed/i);
 });
 function page(rows,type) {
- return `<select>${['scavenge','loot_res','loot_vil'].map(t=>`<option value="${t}" ${t===type?'selected':''}>${t}</option>`).join('')}</select><table id="in_a_day_ranking_table"><tr>${['Rank','Name','Tribe','Score','Date'].map(t=>'<th>'+t+'</th>').join('')}</tr>${rows.map((r,i)=>`<tr><td>${i+1}</td><td><a href="?screen=info_player&id=${r.id}">Player ${r.id}</a></td><td>${r.tribe?`<a href="?screen=info_ally&id=${r.tribe.id}">${r.tribe.name}</a>`:''}</td><td>${type==='scavenge'?r.scavenge:type==='loot_res'?r.loot:r.villages}</td><td>01.12.2026</td></tr>`).join('')}</table>`;
+ return `<select>${['scavenge','loot_res','loot_vil'].map(t=>`<option value="${t}" ${t===type?'selected':''}>${t}</option>`).join('')}</select><table id="in_a_day_ranking_table"><tr>${['Rank','Name','Tribe','Score','Date'].map(t=>'<th>'+t+'</th>').join('')}</tr>${rows.map((r,i)=>`<tr><td>${i+1}</td><td><a href="?screen=info_player&id=${r.id}">Player ${r.id}</a></td><td>${r.tribe?`<a href="?screen=info_ally&id=${r.tribe.id}">${r.tribe.name}</a>`:''}</td><td>${type==='scavenge'?r.scavenge:type==='loot_res'?r.loot:r.villages}</td><td>01.12.2026</td></tr>`).join('')}</table><table class="ranking-navigation"><tr><td></td></tr></table>`;
 }
 async function loaded(rows,player) {
  const dom=new JSDOM('<div id="content_value"></div>',{url:base,runScripts:'outside-only'});let requests=0;
