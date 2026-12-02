@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.9.1
+/* Simple Geb — Combined daily records v0.9.2
  * Script Library review candidate. No third-party requests or automatic game actions.
  * Records may have been achieved on different dates; this is not one day's income.
  */
@@ -618,8 +618,11 @@
         const tribeLabel=add('label',undefined,tribeFilter),only=add('input',undefined,tribeLabel);only.type='checkbox';only.name='sg-tribe-members';only.dataset.field='tribe-only';tribeLabel.append(document.createTextNode('Show just tribe members'));
         const tribeSelect=add('select',undefined,tribeFilter);tribeSelect.dataset.field='tribe';tribeSelect.name='sg-filter-tribe';tribeSelect.setAttribute('aria-label','Filter tribe');
         const villageLabel=add('label',undefined,actions),includeVillages=add('input',undefined,villageLabel);includeVillages.type='checkbox';includeVillages.name='sg-include-villages';includeVillages.dataset.field='include-villages';includeVillages.checked=true;villageLabel.append(document.createTextNode('Load village counts'));
+        const intervalLabel=add('label','Request interval ',actions),requestInterval=add('select',undefined,intervalLabel);requestInterval.name='sg-request-interval';requestInterval.dataset.field='request-interval';
+        for(const [value,title] of [[100,'100 ms (trial)'],[300,'300 ms (previous)']]){const option=add('option',title,requestInterval);option.value=String(value);}
         const output=add('div');
-        let controller=null,todayController=null,ticker=null,epoch=0,todayEpoch=0,model=null,lastComplete=null,refreshing=false,page=0,pageSize=25,viewName='players',tribeOnly=false,lastFetchStartedAt=null;
+        let controller=null,todayController=null,ticker=null,epoch=0,todayEpoch=0,model=null,lastComplete=null,refreshing=false,page=0,pageSize=25,viewName='players',tribeOnly=false,lastFetchStartedAt=null,requestDelay=100;
+        requestInterval.onchange=()=>{const value=Number(requestInterval.value);if(!controller&&!todayController&&[100,300].includes(value))requestDelay=value;requestInterval.value=String(requestDelay);};
         const queries={players:'',tribes:''},drafts={players:'',tribes:''};
         const viewer=window.game_data?.player,currentURL=window.location.href;
         const nativeTodayContext=Boolean(document.querySelector('#in_a_day_ranking_table'));
@@ -663,9 +666,9 @@
         };
         const setToday=(phase,data=null,reason='')=>{todayPhase=phase;todayData=data;todayReason=reason;updateToday();};
         const sharedFetch=(url,options)=>{lastFetchStartedAt=window.performance.now();return window.fetch(url,{cache:'no-store',...options});};
-        const waitForPanelPace=async signal=>{
-            while(lastFetchStartedAt!==null&&300-(window.performance.now()-lastFetchStartedAt)>0){
-                const remaining=300-(window.performance.now()-lastFetchStartedAt);
+        const waitForPanelPace=async (signal,delay)=>{
+            while(lastFetchStartedAt!==null&&delay-(window.performance.now()-lastFetchStartedAt)>0){
+                const remaining=delay-(window.performance.now()-lastFetchStartedAt);
                 await new Promise((resolve,reject)=>{
                     aborted(signal);
                     const finish=()=>{signal.removeEventListener('abort',cancel);resolve();};
@@ -702,7 +705,7 @@
         catch(error){cache={read:async()=>{throw error;},write:async()=>{throw error;}};}
         const notice=message=>{if(panel.isConnected){cacheNotice.textContent=message;cacheNotice.hidden=!message;cacheNotice.style.display=message?'':'none';}};
         const clearTicker=()=>{if(ticker !== null){window.clearInterval(ticker);ticker=null;}};
-        const updateActions=()=>{const busy=controller!==null||todayController!==null;load.hidden=Boolean(lastComplete);refresh.hidden=!lastComplete;load.style.display=load.hidden?'none':'';refresh.style.display=refresh.hidden?'none':'';load.disabled=refresh.disabled=todayRefresh.disabled=busy;cancel.disabled=!busy;includeVillages.disabled=busy;};
+        const updateActions=()=>{const busy=controller!==null||todayController!==null;load.hidden=Boolean(lastComplete);refresh.hidden=!lastComplete;load.style.display=load.hidden?'none':'';refresh.style.display=refresh.hidden?'none':'';load.disabled=refresh.disabled=todayRefresh.disabled=busy;cancel.disabled=!busy;includeVillages.disabled=requestInterval.disabled=busy;};
         const updateSnapshotInfo=()=>{
             snapshotInfo.hidden=!model;snapshotInfo.style.display=model?'':'none';
             if(!model)return;
@@ -807,12 +810,12 @@
         const stop=()=>{clearTicker();controller?.abort();todayController?.abort();if(todayPhase==='loading')setToday('unavailable',null,'Today loading was cancelled.');};cancel.onclick=stop;close.onclick=()=>{epoch++;todayEpoch++;stop();panel.remove();};
         const startToday=async()=>{
             if(controller||todayController||!panel.isConnected)return;
-            const runEpoch=epoch,token=++todayEpoch,runController=new AbortController();todayController=runController;todayEnabled=true;setToday('loading');updateActions();
+            const runEpoch=epoch,token=++todayEpoch,runDelay=requestDelay,runController=new AbortController();todayController=runController;todayEnabled=true;setToday('loading');updateActions();
             const current=()=>panel.isConnected&&epoch===runEpoch&&todayEpoch===token&&todayController===runController&&!runController.signal.aborted;
             try{
-                if(lastFetchStartedAt!==null&&window.performance.now()-lastFetchStartedAt<300)await waitForPanelPace(runController.signal);
+                if(lastFetchStartedAt!==null&&window.performance.now()-lastFetchStartedAt<runDelay)await waitForPanelPace(runController.signal,runDelay);
                 aborted(runController.signal);
-                const data=await todayLoader({url:window.location.href,fetch:sharedFetch,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,clock:()=>window.performance.now()});
+                const data=await todayLoader({url:window.location.href,delay:runDelay,fetch:sharedFetch,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,clock:()=>window.performance.now()});
                 if(current())setToday('ready',data);
             }catch(error){if(panel.isConnected&&epoch===runEpoch&&todayEpoch===token)setToday('unavailable',null,runController.signal.aborted?'Today loading was cancelled.':error.message);}
             finally{if(todayController===runController)todayController=null;if(panel.isConnected&&epoch===runEpoch&&todayEpoch===token)updateActions();}
@@ -820,7 +823,7 @@
         todayRefresh.onclick=startToday;
         const startLoad=async()=>{
             if(controller||todayController)return;
-            const runEpoch=++epoch,runIncludeVillages=includeVillages.checked;notice('');refreshing=Boolean(lastComplete);
+            const runEpoch=++epoch,runIncludeVillages=includeVillages.checked,runDelay=requestDelay;notice('');refreshing=Boolean(lastComplete);
             const todayToken=++todayEpoch,todayValues=new Map();let todayFailed=false;setToday('loading');
             if(!lastComplete){model=null;output.replaceChildren(todaySection);snapshotInfo.hidden=true;view.disabled=true;}
             controller=new AbortController();const runController=controller,startedAt=window.performance.now();updateActions();updateSnapshotInfo();
@@ -829,11 +832,11 @@
             const updateStatus=()=>{if(active())status.textContent=`${progressText} Elapsed: ${elapsed()}.`;};
             clearTicker();ticker=window.setInterval(updateStatus,1000);updateStatus();
             try {
-                if(lastFetchStartedAt!==null&&window.performance.now()-lastFetchStartedAt<300)await waitForPanelPace(runController.signal);
+                if(lastFetchStartedAt!==null&&window.performance.now()-lastFetchStartedAt<runDelay)await waitForPanelPace(runController.signal,runDelay);
                 aborted(runController.signal);
                 const current=new URL(window.location.href);
                 if(current.pathname!=='/game.php'||current.searchParams.get('screen')!=='ranking'||current.searchParams.get('mode')!=='in_a_day')throw new Error('Open Rankings → In a day before running this script.');
-                const options={url:current.href,includeVillages:runIncludeVillages,concurrency:3,fetch:sharedFetch,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,onFirstPage:({type,document:sourceDocument})=>{
+                const options={url:current.href,includeVillages:runIncludeVillages,delay:runDelay,concurrency:3,fetch:sharedFetch,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,onFirstPage:({type,document:sourceDocument})=>{
                     if(!active()||todayEpoch!==todayToken||todayFailed||!TYPES.includes(type))return;
                     try{todayValues.set(type,parsePersonalToday(sourceDocument,type));todayEnabled=true;updateToday();if(todayValues.size===TYPES.length)setToday('ready',pairPersonalToday(todayValues));}
                     catch(error){todayFailed=true;setToday('unavailable',null,error.message);}
@@ -853,9 +856,9 @@
                 if(!runIncludeVillages&&!todayFailed&&todayValues.has('scavenge')&&todayValues.has('loot_res')&&!todayValues.has('loot_vil')){
                     progressText='Loading your villages plundered today.';updateStatus();
                     try{
-                        if(lastFetchStartedAt!==null&&window.performance.now()-lastFetchStartedAt<300)await waitForPanelPace(runController.signal);
+                        if(lastFetchStartedAt!==null&&window.performance.now()-lastFetchStartedAt<runDelay)await waitForPanelPace(runController.signal,runDelay);
                         aborted(runController.signal);
-                        const data=await todayLoader({url:current.href,initialValues:todayValues,fetch:sharedFetch,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,clock:()=>window.performance.now()});
+                        const data=await todayLoader({url:current.href,delay:runDelay,initialValues:todayValues,fetch:sharedFetch,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,clock:()=>window.performance.now()});
                         if(active()&&todayEpoch===todayToken)setToday('ready',data);
                     }catch(error){if(runController.signal.aborted)throw error;todayFailed=true;if(active()&&todayEpoch===todayToken)setToday('unavailable',null,error.message);}
                 }
@@ -866,7 +869,7 @@
                 catch(error){if(runController.signal.aborted)throw error;notice(`Cache could not be saved: ${error.message}. Fresh results are available; any previous saved snapshot remains unchanged.`);}
                 aborted(runController.signal);if(!active())return;
                 refreshing=false;install(prepared);clearTicker();
-                status.textContent=`Complete: ${rows.length.toLocaleString()} players. Loaded in ${elapsed()}.`;
+                status.textContent=`Complete: ${rows.length.toLocaleString()} players. Loaded in ${elapsed()} (${runDelay} ms interval).`;
             } catch(error) {
                 clearTicker();refreshing=false;
                 if(panel.isConnected&&epoch===runEpoch){if(model&&!model.complete)model.stopped=true;updateSnapshotInfo();const retained=lastComplete?' Previous complete snapshot remains displayed.':model?' Incomplete preview remains displayed; no complete snapshot was saved.':' No ranking produced.';status.textContent=runController.signal.aborted?`Cancelled after ${elapsed()}.${retained}`:`No ranking produced after ${elapsed()}: ${error.message}.${retained}`;}

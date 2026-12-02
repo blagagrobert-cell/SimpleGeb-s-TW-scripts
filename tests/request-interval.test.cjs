@@ -1,0 +1,72 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {JSDOM}=require('jsdom');
+const source=require('../scripts/combined-records.js');
+const base='https://en999.tribalwars.net/game.php?village=88&screen=ranking&mode=in_a_day';
+const row={id:'1',name:'Player',href:base,tribe:null,scavenge:10,loot:5,total:15,villages:1,rank:1,scavengeDate:'yesterday',lootDate:'yesterday',villagesDate:'yesterday'};
+const pair={scavenge:2,loot:3,total:5,villages:1,date:'2026-12-02',time:'12:00:00'};
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+function html(type){return `<select>${['scavenge','loot_res','loot_vil'].map(t=>`<option value="${t}" ${t===type?'selected':''}>${t}</option>`).join('')}</select><p>My score today: <b>1</b></p><table id="in_a_day_ranking_table"><tr><th>Rank</th><th>Name</th><th>Tribe</th><th>Score</th><th>Date</th></tr></table><table></table><span id="serverDate">02/12/2026</span><span id="serverTime">12:00:00</span>`;}
+function setup(loader=async()=>[row],todayLoader=async()=>pair){
+ const dom=new JSDOM('<div id="content_value"></div>',{url:base}),w=dom.window;
+ w.game_data={player:{id:99,name:'Viewer'}};
+ let now=0,id=0,reads=0,writes=0;const starts=[],timers=new Map();
+ Object.defineProperty(w.performance,'now',{value:()=>now});
+ w.setTimeout=(fn,ms)=>{const key=++id;timers.set(key,fn);now+=ms;queueMicrotask(()=>{if(timers.delete(key))fn();});return key;};
+ w.clearTimeout=key=>timers.delete(key);
+ w.fetch=async url=>{starts.push(now);return {ok:true,url,text:async()=>html(new URL(url).searchParams.get('type'))};};
+ source.mount(w,{read:async()=>{reads++;return null;},write:async()=>{writes++;}},loader,todayLoader);
+ const panel=w.document.querySelector('section'),interval=panel.querySelector('[data-field="request-interval"]');
+ const select=value=>{interval.value=String(value);interval.dispatchEvent(new w.Event('change'));};
+ return {w,panel,interval,select,starts,advance:ms=>{now+=ms;},wait:async ms=>{now+=ms;},counts:()=>({reads,writes})};
+}
+
+test('interval selection defaults to 100 ms and changes neither requests nor cache',async()=>{
+ const x=setup();try{
+  await tick();assert.ok(x.interval,'request interval selector is present');assert.equal(x.interval.value,'100');
+  assert.deepEqual([...x.interval.options].map(option=>option.value),['100','300']);
+  assert.match(x.interval.closest('label').textContent,/Request interval/);
+  const before=x.counts();x.select(300);await tick();assert.deepEqual(x.counts(),before);assert.deepEqual(x.starts,[]);
+ }finally{x.w.close();}
+});
+
+for(const delay of [100,300])test(`${delay} ms selection controls personal starts and main-to-Today handoff`,async()=>{
+ let x; x=setup(async options=>{assert.equal(options.delay,delay);assert.equal(options.concurrency,3);await options.fetch(base+'&type=scavenge');x.advance(50);return [row];},options=>source.loadPersonalToday({...options,wait:x.wait}));
+ try{
+  await tick();assert.ok(x.interval);x.select(delay);x.panel.querySelector('[data-action="load"]').click();await tick();
+  assert.match(x.panel.querySelector('[role="status"]').textContent,new RegExp(`${delay} ms interval`));
+  x.panel.querySelector('[data-action="refresh-today"]').click();await tick();
+  assert.deepEqual(x.starts,[0,delay,delay*2,delay*3]);
+  assert.equal(x.interval.disabled,false);
+ }finally{x.w.close();}
+});
+
+test('each job captures its interval and unlocks selection after cancellation or failure',async()=>{
+ let mainOptions,todayOptions,finishMain,finishToday;
+ const x=setup(options=>{mainOptions=options;return new Promise(resolve=>finishMain=resolve);},options=>{todayOptions=options;return new Promise((resolve,reject)=>finishToday=reject);});
+ try{
+  await tick();assert.ok(x.interval);x.panel.querySelector('[data-action="load"]').click();
+  assert.equal(x.interval.disabled,true);x.select(300);assert.equal(x.interval.value,'100');assert.equal(mainOptions.delay,100);
+  x.panel.querySelector('[data-action="cancel"]').click();assert.equal(mainOptions.signal.aborted,true);finishMain([row]);await tick();assert.equal(x.interval.disabled,false);
+  x.select(300);x.panel.querySelector('[data-action="refresh-today"]').click();assert.equal(x.interval.disabled,true);assert.equal(todayOptions.delay,300);
+  x.select(100);assert.equal(x.interval.value,'300');finishToday(new Error('Unavailable'));await tick();assert.equal(x.interval.disabled,false);
+  assert.match(x.panel.querySelector('[data-role="today-status"]').textContent,/Unavailable/);
+ }finally{x.w.close();}
+});
+
+test('Today-to-main and resource-only village supplement both use the captured 100 ms interval',async()=>{
+ let x;const todayOptions=[];
+ x=setup(async options=>{
+  assert.equal(options.delay,100);await options.fetch(base+'&type=scavenge');
+  for(const type of ['scavenge','loot_res'])options.onFirstPage({type,document:new x.w.DOMParser().parseFromString(html(type),'text/html')});
+  x.advance(25);return [row];
+ },async options=>{todayOptions.push(options);return source.loadPersonalToday({...options,wait:x.wait});});
+ try{
+  await tick();assert.ok(x.interval);x.panel.querySelector('[data-action="refresh-today"]').click();await tick();
+  x.panel.querySelector('[data-field="include-villages"]').checked=false;
+  x.panel.querySelector('[data-action="load"]').click();await tick();
+  assert.deepEqual(x.starts,[0,100,200,300,400]);assert.equal(todayOptions.length,2);
+  assert.equal(todayOptions[1].delay,100);assert.equal(todayOptions[1].initialValues.size,2);
+  assert.equal(x.interval.disabled,false);assert.equal(x.counts().writes,1);
+ }finally{x.w.close();}
+});

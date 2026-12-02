@@ -78,6 +78,7 @@ test('main and personal job handoff preserves the global 300 ms start gap',async
  w.fetch=async url=>{starts.push(now);return {ok:true,url,text:async()=>html(new URL(url).searchParams.get('type'))};};
  source.mount(w,{read:async()=>null,write:async()=>{}},async options=>{await options.fetch(base+'&type=scavenge');now+=100;return [row];},options=>source.loadPersonalToday({...options,wait:async ms=>{now+=ms;}}));
  const panel=w.document.querySelector('section');
+ const interval=panel.querySelector('[data-field="request-interval"]');interval.value='300';interval.dispatchEvent(new w.Event('change'));
  try{panel.querySelector('[data-action="load"]').click();await tick();panel.querySelector('[data-action="refresh-today"]').click();await tick();assert.deepEqual(starts,[0,300,600,900]);}
  finally{w.close();}
 });

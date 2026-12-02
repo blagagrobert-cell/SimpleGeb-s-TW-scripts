@@ -55,3 +55,24 @@ These gains apply to startup/personal refresh, not the full-world collection. No
 git show 2105086:scripts/combined-records.js > /tmp/combined-records-v090.cjs
 node tools/benchmark-today.cjs /tmp/combined-records-v090.cjs
 ```
+
+## Request interval trial in v0.9.2
+
+The panel defaults to a user-requested 100 ms trial, with the previous 300 ms interval selectable for comparison. Both settings retain the same maximum of three active requests, including response bodies. This is a timing change, not a reduction in source coverage or a claim of game-team approval. Helper API defaults remain at 300 ms.
+
+The offline event-clock benchmark runs the actual loaders at both intervals. The synthetic ranking contains 112 + 145 + 145 source pages and three additional discovery requests: 405 requests in total, producing 3,625 players. Headers resolve immediately and each body holds its slot for the simulated delay. No HTTP, browser execution or CPU/rendering cost is included.
+
+| Simulated response-body delay | Ranking at 300 ms | Ranking at 100 ms | Today at 300 ms | Today at 100 ms |
+| --- | ---: | ---: | ---: | ---: |
+| 120 ms | 121.32 s | 40.52 s | 0.72 s | 0.32 s |
+| 600 ms | 121.80 s | 81.20 s | 1.20 s | 0.80 s |
+| 900 ms | 122.10 s | 121.70 s | 1.50 s | 1.10 s |
+| 1,500 ms | 203.10 s | 202.70 s | 2.10 s | 1.70 s |
+
+Every paired scenario asserts equal complete-output hashes and request counts (405 ranking, three Today), no duplicate source requests, actual start spacing at least the selected interval, at most three active bodies, and no active work remaining at settlement. Lowering the interval helps most when start spacing is the bottleneck. Slow responses can keep all three slots occupied, leaving little gain. These figures are deterministic scheduling comparisons, not live speed guarantees.
+
+```sh
+node tools/benchmark-interval.cjs
+```
+
+For a live comparison, use full Refresh at 300 ms and then at 100 ms on the same world with the same village-count setting. The completion line records the elapsed time and captured interval. Cached startup is not comparable to a fresh load, and server conditions or changing source sizes can affect the result. No live account performance measurement was collected for this release.
