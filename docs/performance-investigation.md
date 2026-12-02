@@ -76,3 +76,23 @@ node tools/benchmark-interval.cjs
 ```
 
 For a live comparison, use full Refresh at 300 ms and then at 100 ms on the same world with the same village-count setting. The completion line records the elapsed time and captured interval. Cached startup is not comparable to a fresh load, and server conditions or changing source sizes can affect the result. No live account performance measurement was collected for this release.
+
+## Concurrent request trial in v0.9.3
+
+Following the interval trial, the user requested six and then 18 maximum requests. The panel now initially selects 18, retaining six and three for comparison. The helper's default remains three, and its hard ceiling is 18. Verified per-category windows are bounded to at most six pages including the current page, also limited by the selected global cap. This lets three regular categories occupy 18 slots without making unverified pagination speculative. Two remaining categories can occupy at most 12 and a lone category at most six. Native links still govern ordered consumption and complete traversal.
+
+The expanded benchmark compares all three caps on the same source, at 100 and 300 ms intervals and five response-body delays: 30 complete ranking runs. Each run retains 405 requests and the same output hash. The benchmark checks selected start spacing, the full-body concurrency cap, no duplicate requests and zero active work at settlement; the 100 ms/2,400 ms case actually occupies 18 slots. Ten personal runs compare both intervals; Today remains only three independent reads.
+
+At a 100 ms interval:
+
+| Simulated response-body delay | Cap 3 | Cap 6 | Cap 18 |
+| --- | ---: | ---: | ---: |
+| 120 ms | 40.52 s | 40.52 s | 40.52 s |
+| 600 ms | 81.20 s | 44.00 s | 44.00 s |
+| 900 ms | 121.70 s | 65.90 s | 47.60 s |
+| 1,500 ms | 202.70 s | 109.70 s | 57.30 s |
+| 2,400 ms | 324.20 s | 175.40 s | 85.10 s |
+
+At 300 ms, six and 18 perform equally through 1,500 ms response delays. At 2,400 ms they take 175.8 and 139.2 seconds respectively. The wider per-category window also slightly improves the cap-six scenario relative to the preliminary six-slot implementation, which retained a three-page window. The table compares all caps with the same final bounded-window algorithm.
+
+These are synthetic scheduling comparisons, without HTTP or CPU/rendering cost. Higher caps cannot overcome the start-spacing floor, do not guarantee live gains and are not claimed to be game-team-approved limits. Compare full Refresh runs on the same world and village mode, holding the interval fixed. Reproduce with `node tools/benchmark-interval.cjs`.

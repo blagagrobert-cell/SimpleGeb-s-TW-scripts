@@ -18,7 +18,9 @@ function setup(loader=async()=>[row],todayLoader=async()=>pair){
  source.mount(w,{read:async()=>{reads++;return null;},write:async()=>{writes++;}},loader,todayLoader);
  const panel=w.document.querySelector('section'),interval=panel.querySelector('[data-field="request-interval"]');
  const select=value=>{interval.value=String(value);interval.dispatchEvent(new w.Event('change'));};
- return {w,panel,interval,select,starts,advance:ms=>{now+=ms;},wait:async ms=>{now+=ms;},counts:()=>({reads,writes})};
+ const maximum=panel.querySelector('[data-field="maximum-requests"]');
+ const selectMaximum=value=>{maximum.value=String(value);maximum.dispatchEvent(new w.Event('change'));};
+ return {w,panel,interval,select,maximum,selectMaximum,starts,advance:ms=>{now+=ms;},wait:async ms=>{now+=ms;},counts:()=>({reads,writes})};
 }
 
 test('interval selection defaults to 100 ms and changes neither requests nor cache',async()=>{
@@ -33,11 +35,29 @@ test('interval selection defaults to 100 ms and changes neither requests nor cac
 for(const delay of [100,300])test(`${delay} ms selection controls personal starts and main-to-Today handoff`,async()=>{
  let x; x=setup(async options=>{assert.equal(options.delay,delay);assert.equal(options.concurrency,3);await options.fetch(base+'&type=scavenge');x.advance(50);return [row];},options=>source.loadPersonalToday({...options,wait:x.wait}));
  try{
-  await tick();assert.ok(x.interval);x.select(delay);x.panel.querySelector('[data-action="load"]').click();await tick();
+  await tick();assert.ok(x.interval);x.select(delay);x.selectMaximum(3);x.panel.querySelector('[data-action="load"]').click();await tick();
   assert.match(x.panel.querySelector('[role="status"]').textContent,new RegExp(`${delay} ms interval`));
   x.panel.querySelector('[data-action="refresh-today"]').click();await tick();
   assert.deepEqual(x.starts,[0,delay,delay*2,delay*3]);
   assert.equal(x.interval.disabled,false);
+ }finally{x.w.close();}
+});
+
+test('maximum requests defaults to eighteen, permits six and three comparisons and locks each active job',async()=>{
+ let options,finish,todayFinish;const x=setup(o=>{options=o;return new Promise(resolve=>finish=resolve);},()=>new Promise(resolve=>todayFinish=resolve));
+ try{
+  await tick();assert.ok(x.maximum,'maximum requests selector is present');assert.equal(x.maximum.value,'18');
+  assert.deepEqual([...x.maximum.options].map(option=>option.value),['18','6','3']);assert.match(x.maximum.closest('label').textContent,/Maximum requests/);
+  const before=x.counts();x.selectMaximum(3);await tick();assert.deepEqual(x.counts(),before);assert.deepEqual(x.starts,[]);
+  x.panel.querySelector('[data-action="load"]').click();assert.equal(options.concurrency,3);assert.equal(x.maximum.disabled,true);
+  x.selectMaximum(6);assert.equal(x.maximum.value,'3');finish([row]);await tick();assert.equal(x.maximum.disabled,false);
+  assert.match(x.panel.querySelector('[role="status"]').textContent,/100 ms interval; max 3 requests/);
+  x.selectMaximum(6);x.panel.querySelector('[data-action="refresh"]').click();assert.equal(options.concurrency,6);finish([row]);await tick();
+  assert.match(x.panel.querySelector('[role="status"]').textContent,/max 6 requests/);
+  x.selectMaximum(18);x.panel.querySelector('[data-action="refresh"]').click();assert.equal(options.concurrency,18);finish([row]);await tick();
+  assert.match(x.panel.querySelector('[role="status"]').textContent,/max 18 requests/);
+  x.panel.querySelector('[data-action="refresh-today"]').click();assert.equal(x.maximum.disabled,true);x.selectMaximum(3);assert.equal(x.maximum.value,'18');
+  x.panel.querySelector('[data-action="cancel"]').click();todayFinish(pair);await tick();assert.equal(x.maximum.disabled,false);
  }finally{x.w.close();}
 });
 
@@ -50,6 +70,7 @@ test('each job captures its interval and unlocks selection after cancellation or
   x.panel.querySelector('[data-action="cancel"]').click();assert.equal(mainOptions.signal.aborted,true);finishMain([row]);await tick();assert.equal(x.interval.disabled,false);
   x.select(300);x.panel.querySelector('[data-action="refresh-today"]').click();assert.equal(x.interval.disabled,true);assert.equal(todayOptions.delay,300);
   x.select(100);assert.equal(x.interval.value,'300');finishToday(new Error('Unavailable'));await tick();assert.equal(x.interval.disabled,false);
+  assert.equal(x.maximum.disabled,false);
   assert.match(x.panel.querySelector('[data-role="today-status"]').textContent,/Unavailable/);
  }finally{x.w.close();}
 });

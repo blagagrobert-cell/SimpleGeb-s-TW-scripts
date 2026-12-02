@@ -1,4 +1,4 @@
-// Offline comparison of actual readers at 300 ms and 100 ms. No HTTP requests.
+// Offline comparison of actual readers at 300/100 ms and caps of 3/6/18. No HTTP requests.
 // The event clock models response-body latency, not CPU/rendering time.
 const assert=require('node:assert/strict');
 const {resolve}=require('node:path');
@@ -22,7 +22,7 @@ function personalHTML(type) {
  return `<select>${types.map(t=>`<option value="${t}" ${t===type?'selected':''}>${t}</option>`).join('')}</select><p>My score today: <b>${{scavenge:10,loot_res:20,loot_vil:5}[type]}</b></p><table id="in_a_day_ranking_table"><tr>${Array.from({length:5},()=>'<th>x</th>').join('')}</tr></table><span id="serverDate">02/12/2026</span><span id="serverTime">12:34:56</span>`;
 }
 
-async function run(workload,interval,latency) {
+async function run(workload,interval,latency,concurrency=3) {
  let now=0,done=false,value,error,active=0,maxActive=0;
  const events=[],starts=[],documents=[],controller=new AbortController();
  function delayed(ms,signal,work) {
@@ -32,7 +32,7 @@ async function run(workload,interval,latency) {
    signal?.addEventListener('abort',abort,{once:true});events.push(event);
   });
  }
- const options={url:base,delay:interval,concurrency:3,includeVillages:true,signal:controller.signal,clock:()=>now,wait:(ms,signal)=>delayed(ms,signal,()=>{}),
+ const options={url:base,delay:interval,concurrency,includeVillages:true,signal:controller.signal,clock:()=>now,wait:(ms,signal)=>delayed(ms,signal,()=>{}),
   parseHTML:text=>{
    if(workload==='ranking')return rankingDocument(JSON.parse(text));
    const dom=new JSDOM(text);documents.push(dom);return dom.window.document;
@@ -55,7 +55,8 @@ async function run(workload,interval,latency) {
   }
   await loading;if(error)throw error;
   assert.ok(starts.slice(1).every((entry,i)=>entry.time-starts[i].time>=interval),'actual starts must retain the selected interval');
-  assert.ok(maxActive<=3,'response bodies must retain the three-request cap');assert.equal(active,0);
+  assert.ok(maxActive<=concurrency,'response bodies must retain the selected concurrency cap');assert.equal(active,0);
+  if(workload==='ranking')assert.equal(maxActive,Math.min(concurrency,Math.ceil(latency/interval)),'selected capacity must be exercised when the simulated latency requires it');
   const keys=starts.map(entry=>entry.type+':'+entry.requested);
   assert.equal(new Set(keys).size,keys.length,'no duplicate source requests');
   assert.equal(starts.length,workload==='ranking'?405:3);
@@ -66,7 +67,18 @@ async function run(workload,interval,latency) {
 }
 
 (async()=>{
- for(const workload of ['ranking','today'])for(const latency of [120,600,900,1500]) {
+ let rankingHash;
+ for(const interval of [100,300])for(const latency of [120,600,900,1500,2400]) {
+  const cap3=await run('ranking',interval,latency,3),cap6=await run('ranking',interval,latency,6),cap18=await run('ranking',interval,latency,18);
+  rankingHash??=cap3.hash;
+  for(const result of [cap3,cap6,cap18]) {
+   assert.equal(result.hash,rankingHash,'complete output must match across every ranking scenario');
+   assert.equal(result.requests,cap3.requests);
+  }
+  const comparison=(before,after)=>({savedSeconds:Number((before.seconds-after.seconds).toFixed(3)),reductionPercent:Number(((before.seconds-after.seconds)/before.seconds*100).toFixed(2))});
+  console.log(JSON.stringify({workload:'ranking',intervalMs:interval,responseBodyMs:latency,cap3,cap6,cap18,cap6Vs3:comparison(cap3,cap6),cap18Vs6:comparison(cap6,cap18),cap18Vs3:comparison(cap3,cap18)}));
+ }
+ for(const workload of ['today'])for(const latency of [120,600,900,1500,2400]) {
   const ms300=await run(workload,300,latency),ms100=await run(workload,100,latency);
   assert.equal(ms300.hash,ms100.hash,'complete output must match at both intervals');
   assert.equal(ms300.requests,ms100.requests);
