@@ -31,16 +31,16 @@ Use this launcher only in an environment where the Tribal Wars team permits deve
 3. Paste the entire single line below into the entry's URL/script field, including `javascript:`, and save it.
 
 ```javascript
-javascript:(function(){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@fd4c259455e723cd1339ee0666e0e7b791e75764/scripts/combined-records.js';s.onload=function(){s.remove();};s.onerror=function(){s.remove();alert('Script could not load. The game may block this external host; do not disable browser security controls.');};document.head.appendChild(s);}());
+javascript:(function(){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@4951b9b7c0e014e8f92e57b298a7642cfb02fc2c/scripts/combined-records.js';s.onload=function(){s.remove();};s.onerror=function(){s.remove();alert('Script could not load. The game may block this external host; do not disable browser security controls.');};document.head.appendChild(s);}());
 ```
 
 4. Open **Rankings → In a day** on the world you want to inspect.
 5. Click **Combined records** in the quickbar. With no saved snapshot, click **Load rankings** once; otherwise the cached table appears automatically and **Refresh** fetches fresh values.
 6. Wait for **Complete**. The table shows players in descending combined-total order, with each record's original date. Use **Previous** and **Next** to browse the results, or enter a page number and click **Go**. The **Players per page** selector offers 25 (default), 50, 100, or 250; changing it returns to page 1.
 
-**Cancel** stops loading; **Close** removes the panel. Reloading the game also removes it, while the quickbar entry remains available for another run. Loading must finish for all three source rankings before a complete ranking is saved. A first-load preview is explicitly incomplete.
+**Cancel** stops loading; **Close** removes the panel. Reloading the game also removes it, while the quickbar entry remains available for another run. Loading must finish for all selected source rankings before a complete ranking is saved. A first-load preview is explicitly incomplete.
 
-The launcher loads the pinned GitHub source through jsDelivr as a standard external script; it does not use eval. It is pinned to commit `fd4c259455e723cd1339ee0666e0e7b791e75764`, so later repository edits do not silently change the code it runs. To adopt a later version, replace the saved snippet with that version's published launcher, then reload the game page before launching it. The launcher is a development convenience, separate from the self-contained Script Library submission.
+The launcher loads the pinned GitHub source through jsDelivr as a standard external script; it does not use eval. It is pinned to commit `4951b9b7c0e014e8f92e57b298a7642cfb02fc2c`, so later repository edits do not silently change the code it runs. To adopt a later version, replace the saved snippet with that version's published launcher, then reload the game page before launching it. The launcher is a development convenience, separate from the self-contained Script Library submission.
 
 If loading fails, check the error message. A CDN/network error or browser content-security restriction may prevent the launcher from running; do not disable browser security controls. An unavailable category or unsupported game layout stops the script without producing a partial ranking. If your account has no quickbar editor, this installation method is unavailable for that account. If collection stops on a pagination error, report the full panel message: it includes the category, collection/discovery phase, offset and row count without account tokens. Browser-extension messaging errors and blocked ad requests may be unrelated to the script.
 
@@ -58,7 +58,7 @@ This cache is local to the current browser and world, not shared across devices.
 
 ### Early previews on a first load
 
-Without a saved snapshot, the script shows an **incomplete preview** after loading the first page of each source category, while the remaining pages continue loading. Preview updates are throttled to avoid unnecessary rendering work. You can change views or browse already loaded entries.
+Without a saved snapshot, the script shows an **incomplete preview** after loading the first page of each selected source category, while the remaining pages continue loading. Preview updates are throttled to avoid unnecessary rendering work. You can change views or browse already loaded entries.
 
 Preview ranks are not final world ranks: rank cells show an em dash, leader percentages are withheld, missing components display as pending, and incomplete totals use a lower-bound marker. Tribe sums and loaded-player counts are provisional too. Only the complete final result is saved. Cancelling leaves any preview visibly incomplete.
 
@@ -78,7 +78,7 @@ Use **Go to yourself** to jump to your highlighted player row, or **Go to your t
 
 Use **Search + Go** beside the self/tribe jump, or press Enter. In the individual view it matches player names or tribe tags; in Per tribe it matches tribe tags. Matching is case-insensitive. **Clear** removes the search. Each view retains its own search while the panel stays open.
 
-In Individual players, **Show just tribe members** limits the table to players listed under your current tribe ID. It combines with the search and is disabled if the game provides no current tribe. Cached affiliation data is still the affiliation from the saved snapshot; Refresh updates it.
+In Individual players, select a tribe from the dropdown beside **Show just tribe members**. Your own tribe is selected by default; the checkbox starts off and turns the selected-tribe filter on or off. You can choose another listed tribe even if you have no tribe yourself. The filter combines with Search. These controls sit to the right of View and hide in Per tribe view, preserving their selection when you switch back. Cached affiliation data is still the affiliation from the saved snapshot; Refresh updates it.
 
 Search and filtering use the loaded/cached data only. They do not fetch ranking pages or save a filtered cache. World ranks and leader percentages remain the original global values; filtering does not promote the first match to rank 1 or 100%. Page size is preserved, while applying a search/filter returns to page1. If your own row is hidden by a filter, the self jump explains why it is disabled.
 
@@ -94,7 +94,15 @@ Plundered resources are displayed as **resources (percentage of resource leader)
 
 Elapsed time is shown during loading and the total duration is shown on completion. Timing includes count discovery, network requests and parsing. Loading actions and the view selector share a spaced, wrapping toolbar. Pagination appears above the table: under the selector for individual players, and below the explanatory/exclusion text for tribes.
 
-Request starts are paced at least 300 ms apart while keeping one request in flight. Unlike an additional pause after each response, this counts network/parsing time toward the interval. It keeps all resource and village values; it does not reduce the number of source pages needed for a fresh complete load. A 402-request example still has roughly a two-minute pacing floor before any slower requests are considered.
+Request starts are paced at least 300 ms apart globally, with up to three requests in flight across the three categories. Unlike an additional pause after each response, this counts network/parsing time toward the interval. It keeps all resource and village values; it does not reduce the number of source pages needed for a fresh complete load. A 402-request example still has roughly a two-minute pacing floor before any slower requests are considered.
+
+### Village counts and parallel loading
+
+**Load village counts** is enabled by default. Turn it off before Load/Refresh to fetch only the two resource rankings. Village cells then say **Not loaded**, rather than showing false zeroes. This can omit 145 of the 402 pages in the earlier example; source counts vary by world.
+
+Each active source category loads its pages sequentially, but the categories run concurrently. All categories share one request-start gate of at least 300 ms and at most three requests in flight. This overlaps slow network responses without creating a simultaneous burst. It does not promise a threefold speedup or remove the pacing floor. Cancellation or a fatal source failure stops sibling requests and queued starts.
+
+Full and resource-only snapshots are saved separately, so a resource-only refresh never replaces a good full cache. Snapshot notices identify whether village counts are included. Changing the option checks the relevant local cache without network requests; if none exists, the displayed snapshot remains and the next Refresh uses the selected mode. On launch the option defaults on, preferring a full cache and clearly labeling a resource-only fallback if that is the only saved data.
 
 ### Loading progress
 
@@ -125,4 +133,4 @@ The [official Script Library FAQ](https://support.innogames.com/kb/TribalWars/en
 Submit the readable script and describe its metric, same-origin ranking requests, pagination delay, cancellation and error handling. Approval and live testing are separate steps; this repository does not claim either.
 ## Loading controls
 
-One request runs at a time, with at least 300 ms between request starts (response/parsing time counts toward the interval) and a 20-second timeout per request. A run stops at 10,000 pages per category (at most 30,090 requests across three categories, including up to 30 extra page-count probes per category), or sooner at the end of each ranking. Cancellation, category mismatches, malformed records, repeated players, pagination gaps and request failures prevent publishing partial results. The table defaults to 25 players per output page, with 50, 100 and 250 also available. Page changes use the loaded results and do not request rankings again. These limits are implementation choices pending team review.
+Up to three source categories load concurrently, with one sequential page stream per category and a shared minimum 300 ms between all request starts and a 20-second timeout per request. A run stops at 10,000 pages per category (at most 30,090 requests across three categories, including up to 30 extra page-count probes per category), or sooner at the end of each ranking. Cancellation, category mismatches, malformed records, repeated players, pagination gaps and request failures prevent publishing partial results. The table defaults to 25 players per output page, with 50, 100 and 250 also available. Page changes use the loaded results and do not request rankings again. These limits are implementation choices pending team review.

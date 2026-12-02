@@ -78,3 +78,11 @@ All 92 tests, syntax and whitespace checks pass. Separate reviewers found no blo
 
 ## CI service blocker for v0.7.0
 All 92 tests passed locally, but GitHub did not create Actions runs for the feature push or a subsequent validation-trigger push. The repository workflow is active and Actions enabled. GitHub Status reports Actions major_outage and the incident Incident with Webhooks and Actions: https://stspg.io/1vhl5mtky7g3 . Current-head CI remains unverified due to this external blocker; no merge was performed. The public CDN artifact was verified byte-for-byte against the tested script.
+## Version 0.8.0 parallel sources and selected tribe controls
+Village records default on; turning them off excludes every loot_vil request and produces a complete resource ranking with village cells labeled Not loaded. Full and resource-only snapshots have separate keys and validated mode metadata. Existing full snapshots without mode metadata remain compatible. The checkbox selection controls a captured run; model metadata describes displayed data independently.
+
+Up to three source workers run category discovery/collection phases concurrently, each traversing its own pages sequentially. A single global gate invokes actual fetches at least 300ms apart. Failure/cancellation aborts and drains in-flight and queued siblings while preserving the original error. Focused tests cover ordered results despite out-of-order completion, global spacing, max concurrency, queued cancellation and deterministic request-timeout cleanup. Concurrency1 remains a supported serial fallback for scoped timing tests.
+
+The selected-tribe checkbox/dropdown are directly after View, default to the current tribe with filtering off, and hide in Per tribe while retaining state. Other tribes can be selected, including by unaffiliated players. Search, ranks and global maxima remain local and unchanged.
+
+All 111 tests, syntax and whitespace checks pass. An independent reviewer verified loader, cache-mode and UI components with no actionable findings. Source 4951b9b7c0e014e8f92e57b298a7642cfb02fc2c is pinned in the launcher. GitHub Status now reports Actions operational; current-head CI is checked during delivery. No live performance multiplier or game-team approval is claimed.
