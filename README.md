@@ -40,13 +40,17 @@ javascript:(function(){var s=document.createElement('script');s.src='https://cdn
 
 **Cancel** stops loading; **Close** removes the panel. Reloading the game also removes it, while the quickbar entry remains available for another run. Loading must finish for all selected source rankings before a complete ranking is saved. A first-load preview is explicitly incomplete.
 
-This is the **latest-version launcher**. If you installed an older pinned snippet, replace it once with the line above. Future updates published to the `codex/combined-records` channel load automatically on a new launch once the CDN refreshes; you do not need to edit the quickbar again.
+This is the **latest-version launcher**. Keep your existing automatic snippet: its URL has not changed. Once the new launcher logic reaches the CDN, each new launch checks the latest validated release and loads that exact commit. Future script updates do not require editing the quickbar. An older **fixed-version** snippet remains pinned by design.
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The launcher loads a standard external script through jsDelivr without eval. Its timestamp query avoids reusing the browser's cached script URL, but does not bypass CDN branch caching. Branch updates can take up to 12 hours to appear; jsDelivr's maintainer confirms that [branch purging is not reliable](https://github.com/jsdelivr/jsdelivr/issues/18491#issuecomment-1546728124). The publishing workflow attempts a purge and then checks the exact served bytes. A successful purge response alone does not establish delivery, and a failed byte check is a publication blocker. For immediate testing during a stale branch cache, use the optional immutable launcher below. This hosted launcher is a development convenience, separate from the self-contained Script Library submission.
+The saved URL loads a small bootstrap in the readable script. The bootstrap checks the public GitHub release ref, validates its commit ID, and loads a standard immutable jsDelivr script without eval. The release pointer advances only after tests and an exact CDN/source byte comparison pass. It never silently falls back to bundled old code when lookup fails. GitHub lookup uses no credentials, game/account context or referrer; it is not polling and does not change ranking request settings.
 
-Maintainers: `codex/combined-records` is the current publishing channel. Preserve this branch and URL if the PR is merged; deleting or renaming the channel requires a planned launcher migration.
+**One-time migration delay:** jsDelivr may still serve the old script without this bootstrap until its branch cache refreshes, which can take up to 12 hours. Its maintainer confirms that [branch purging is not reliable](https://github.com/jsdelivr/jsdelivr/issues/18491#issuecomment-1546728124). The saved snippet needs no change; after that initial refresh, cached bootstrap code can load future releases without waiting for a branch refresh each time. The timestamp alone does not bypass CDN caching. The optional fixed launcher below remains available for immediate testing of its named version.
+
+The public GitHub API allows [60 unauthenticated requests per hour per IP](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api); opening an existing panel makes no update lookup, and overlapping launches share one lookup. A blocked API/CDN request, rate limit or unsupported response produces a visible error. The game must allow both GitHub API access and the CDN script under its security policy. This hosted route is separate from direct standalone execution and Script Library submission.
+
+Maintainers: preserve the `codex/combined-records` bootstrap channel and its saved URL, plus the CI-managed `release/combined-records` pointer. Publishing uses immutable byte verification and a non-forced pointer update, rather than a branch-cache purge. Preserve bootstrap compatibility across releases. Do not merge this PR without owner review.
 
 #### Optional fixed version
 
@@ -148,7 +152,7 @@ The native pages do not always provide a reliable total. If the script cannot ve
 
 ### Privacy and maintenance
 
-The script reads ranking pages from the current game origin only; the optional quickbar launcher above makes a separate request to jsDelivr to download the published GitHub script or your chosen pinned version. The latest launcher's timestamp query contains no game/account context. It has no external runtime dependencies, telemetry or external stat service. Player names are rendered as text. Raw saved game pages, which may contain account/session data, must never be committed. Test fixtures use synthetic public-style records.
+The standalone script reads ranking pages from the current game origin only. The optional automatic quickbar route additionally downloads code from jsDelivr and checks GitHub's public release ref; its lookup and immutable script request omit credentials and referrers. Only the fixed public repository/ref and a cache nonce are used, with no game/account context. Fixed-version quickbar launches load only their immutable jsDelivr script. There is no telemetry or external stat service. Player names are rendered as text. Raw saved game pages, which may contain account/session data, must never be committed. Test fixtures use synthetic public-style records.
 
 ### Development
 

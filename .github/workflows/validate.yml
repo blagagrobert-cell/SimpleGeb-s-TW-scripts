@@ -14,30 +14,21 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run check
       - run: npm test
-  refresh-cdn:
+  publish-release:
     needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/combined-records'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/combined-records' && github.repository == 'blagagrobert-cell/SimpleGeb-s-TW-scripts'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     concurrency:
-      group: combined-records-cdn
-      cancel-in-progress: true
+      group: combined-records-release
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
-      - name: Refresh and verify the automatic quickbar channel
-        shell: bash
-        run: |
-          set -euo pipefail
-          cdn='https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@codex%2Fcombined-records/scripts/combined-records.js'
-          purge='https://purge.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@codex%2Fcombined-records/scripts/combined-records.js'
-          curl --fail --silent --show-error --connect-timeout 10 --max-time 20 --retry 2 --retry-delay 2 --retry-all-errors "$purge"
-          for attempt in 1 2 3 4 5; do
-            if curl --fail --silent --show-error --connect-timeout 10 --max-time 20 "${cdn}?v=${GITHUB_SHA}-${attempt}" -o "$RUNNER_TEMP/combined-records-cdn.js"; then
-              if cmp -s scripts/combined-records.js "$RUNNER_TEMP/combined-records-cdn.js"; then
-                echo 'Automatic quickbar source matches this validated commit.'
-                exit 0
-              fi
-            fi
-            if [ "$attempt" -lt 5 ]; then sleep 3; fi
-          done
-          echo '::error::The automatic quickbar source does not match the validated script.'
-          exit 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify immutable source and advance the validated release
+        run: node tools/publish-release.cjs
+        env:
+          GH_TOKEN: ${{ github.token }}

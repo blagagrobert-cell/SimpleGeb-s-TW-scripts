@@ -12,7 +12,7 @@ Reads the complete native in-a-day scavenging and resource-plunder rankings on t
 - Confirm the approved route for live compatibility testing before distribution.
 
 ## Security and operation
-No third-party requests or external runtime dependencies. Requests are same-origin ranking reads. No automatic reload or response to account events. Failures or cancellation prevent publishing a partial ranking. The script is readable and configuration does not require code edits.
+Direct standalone execution uses same-origin ranking reads, without external runtime dependencies. The optional hosted automatic quickbar route additionally resolves the fixed public GitHub release ref and loads a verified immutable commit from jsDelivr; lookup sends no credentials, game/account context or referrer. Exact moving-URL detection keeps pinned, pasted and CommonJS execution standalone. The release pointer advances only after CI and immutable byte verification. No automatic reload or response to account events occurs. Failures or cancellation prevent publishing a partial ranking. The script is readable and configuration does not require code edits.
 
 Original game HTML is private development input and excluded from version control. Test data uses synthetic records. No Script Library approval is claimed.
 

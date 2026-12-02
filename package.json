@@ -1,1 +1,1 @@
-{"name":"simplegeb-tw-scripts","version":"0.9.3","private":true,"scripts":{"test":"node --test tests/*.test.cjs","check":"node --check scripts/combined-records.js"},"devDependencies":{"fake-indexeddb":"^6.2.8","jsdom":"^26.1.0"},"engines":{"node":">=22"}}
+{"name":"simplegeb-tw-scripts","version":"0.9.4","private":true,"scripts":{"test":"node --test tests/*.test.cjs","check":"node --check scripts/combined-records.js"},"devDependencies":{"fake-indexeddb":"^6.2.8","jsdom":"^26.1.0"},"engines":{"node":">=22"}}
