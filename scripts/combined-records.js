@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.9.7
+/* Simple Geb — Combined daily records v0.9.8
  * Script Library review candidate. Standalone ranking reads stay on the game origin.
  * The optional hosted entry resolves a public GitHub release and loads it through jsDelivr.
  * No automatic game actions.
@@ -6,7 +6,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.9.7',UPDATE_LAUNCH_KEY='__sgCombinedRecordsUpdateV1';
+    const VERSION='0.9.8',UPDATE_LAUNCH_KEY='__sgCombinedRecordsUpdateV1';
     // Keep this protocol stable: an older cached entry can launch a newer immutable file.
     const LATEST_LAUNCH_KEY='__sgCombinedRecordsLatestV1';
     const browser=typeof module!=='undefined'&&module.exports?null:typeof window!=='undefined'?window:null;
@@ -753,11 +753,11 @@
         const tribeSelect=add('select',undefined,tribeFilter);tribeSelect.dataset.field='tribe';tribeSelect.name='sg-filter-tribe';tribeSelect.setAttribute('aria-label','Filter tribe');
         const villageLabel=add('label',undefined,actions),includeVillages=add('input',undefined,villageLabel);includeVillages.type='checkbox';includeVillages.name='sg-include-villages';includeVillages.dataset.field='include-villages';includeVillages.checked=true;villageLabel.append(document.createTextNode('Load village counts'));
         const intervalLabel=add('label','Request interval ',actions),requestInterval=add('select',undefined,intervalLabel);requestInterval.name='sg-request-interval';requestInterval.dataset.field='request-interval';
-        for(const [value,title] of [[100,'100 ms (trial)'],[300,'300 ms (previous)'],[50,'50 ms (trial)'],[25,'25 ms (trial)']]){const option=add('option',title,requestInterval);option.value=String(value);}
+        for(const [value,title] of [[300,'300 ms (previous)'],[100,'100 ms (trial)'],[50,'50 ms (trial)'],[25,'25 ms (trial)']]){const option=add('option',title,requestInterval);option.value=String(value);}
         const maximumLabel=add('label','Maximum requests ',actions),maximumRequests=add('select',undefined,maximumLabel);maximumRequests.name='sg-maximum-requests';maximumRequests.dataset.field='maximum-requests';
-        for(const [value,title] of [[18,'18 (trial)'],[6,'6'],[3,'3 (previous)'],[32,'32 (trial)'],[64,'64 (trial)']]){const option=add('option',title,maximumRequests);option.value=String(value);}
+        for(const [value,title] of [[64,'64 (trial)'],[32,'32 (trial)'],[18,'18 (trial)'],[6,'6'],[3,'3 (previous)']]){const option=add('option',title,maximumRequests);option.value=String(value);}
         const output=add('div');
-        let controller=null,todayController=null,ticker=null,epoch=0,todayEpoch=0,model=null,lastComplete=null,refreshing=false,page=0,pageSize=25,viewName='players',tribeOnly=false,lastFetchStartedAt=null,requestDelay=100,requestMaximum=18;
+        let controller=null,todayController=null,ticker=null,epoch=0,todayEpoch=0,model=null,lastComplete=null,refreshing=false,page=0,pageSize=25,viewName='players',tribeOnly=false,lastFetchStartedAt=null,requestDelay=50,requestMaximum=32;
         requestInterval.onchange=()=>{const value=Number(requestInterval.value);if(!controller&&!todayController&&!updateController&&[25,50,100,300].includes(value)){requestDelay=value;saveSettings();}requestInterval.value=String(requestDelay);};
         maximumRequests.onchange=()=>{const value=Number(maximumRequests.value);if(!controller&&!todayController&&!updateController&&[3,6,18,32,64].includes(value)){requestMaximum=value;saveSettings();}maximumRequests.value=String(requestMaximum);};
         const queries={players:'',tribes:''},drafts={players:'',tribes:''};

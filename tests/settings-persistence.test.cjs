@@ -35,20 +35,20 @@ test('accepted preferences persist per world and restore before cache selection 
 test('world and origin isolation retain fresh defaults and own tribe',async()=>{
  for(const options of [{world:'en998'},{url:base.replace('en999.','en998.')}]){
   const x=await setup({...options,entries:{[key()]:JSON.stringify(preferences)}});
-  try{assert.deepEqual(x.reads,[true]);assert.equal(x.field('page-size').value,'25');assert.equal(x.field('view').value,'players');assert.equal(x.field('tribe').value,'5');assert.equal(x.field('tribe-only').checked,false);assert.equal(x.field('request-interval').value,'100');assert.equal(x.field('maximum-requests').value,'18');}finally{x.dom.window.close();}
+  try{assert.deepEqual(x.reads,[true]);assert.equal(x.field('page-size').value,'25');assert.equal(x.field('view').value,'players');assert.equal(x.field('tribe').value,'5');assert.equal(x.field('tribe-only').checked,false);assert.equal(x.field('request-interval').value,'50');assert.equal(x.field('maximum-requests').value,'32');}finally{x.dom.window.close();}
  }
 });
 test('expanded request trials can be selected and restored without changing defaults or making requests',async()=>{
  for(const [requestDelay,requestMaximum] of [[25,32],[50,64]]){
   const first=await setup();let stored;
-  try{assert.equal(first.field('request-interval').value,'100');assert.equal(first.field('maximum-requests').value,'18');first.change('request-interval',requestDelay);first.change('maximum-requests',requestMaximum);stored=first.dom.window.localStorage.getItem(key());assert.equal(first.requests(),0);}finally{first.dom.window.close();}
+  try{assert.equal(first.field('request-interval').value,'50');assert.equal(first.field('maximum-requests').value,'32');first.change('request-interval',requestDelay);first.change('maximum-requests',requestMaximum);stored=first.dom.window.localStorage.getItem(key());assert.equal(first.requests(),0);}finally{first.dom.window.close();}
   const second=await setup({entries:{[key()]:stored}});try{assert.equal(second.field('request-interval').value,String(requestDelay));assert.equal(second.field('maximum-requests').value,String(requestMaximum));assert.equal(second.requests(),0);}finally{second.dom.window.close();}
  }
 });
 test('malformed or unsupported preferences never change defaults or prevent cached rankings',async()=>{
  for(const stored of ['{',JSON.stringify({...preferences,version:2}),JSON.stringify({...preferences,requestDelay:1}),JSON.stringify({...preferences,requestDelay:75}),JSON.stringify({...preferences,requestMaximum:65}),JSON.stringify({...preferences,requestMaximum:999}),JSON.stringify({...preferences,selectedTribe:'?secret=token'})]){
   const x=await setup({entries:{[key()]:stored}});
-  try{assert.deepEqual(x.reads,[true]);assert.equal(x.field('page-size').value,'25');assert.equal(x.field('maximum-requests').value,'18');assert.ok(x.panel.querySelector('[data-role="ranking-table"]'));assert.equal(x.requests(),0);}finally{x.dom.window.close();}
+  try{assert.deepEqual(x.reads,[true]);assert.equal(x.field('page-size').value,'25');assert.equal(x.field('maximum-requests').value,'32');assert.ok(x.panel.querySelector('[data-role="ranking-table"]'));assert.equal(x.requests(),0);}finally{x.dom.window.close();}
  }
 });
 test('unavailable storage is nonfatal and controls still work',async()=>{
