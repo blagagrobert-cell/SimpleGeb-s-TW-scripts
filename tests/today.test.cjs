@@ -62,9 +62,12 @@ test('cancellation during the pacing wait prevents the second personal request',
  assert.equal(calls,1);
 });
 
-test('personal request timeout covers the response body and aborts without another request',async t=>{
- t.mock.timers.enable({apis:['setTimeout']});let calls=0;
- const loading=source.loadPersonalToday({url:base,parseHTML:parse,fetch:async(url,{signal})=>{calls++;return {ok:true,url,text:()=>new Promise((resolve,reject)=>signal.addEventListener('abort',()=>reject(Error('body aborted')),{once:true}))};}});
+test('personal request timeout covers each response body through bounded retry exhaustion',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});let calls=0,now=0;const signals=[];
+ const initialValues=new Map(['loot_res','loot_vil'].map(type=>[type,source.parsePersonalToday(parse(html(type)),type)]));
+ const loading=source.loadPersonalToday({url:base,initialValues,clock:()=>now,wait:async ms=>{now+=ms;},parseHTML:parse,fetch:async(url,{signal})=>{calls++;signals.push(signal);return {ok:true,url,text:()=>new Promise((resolve,reject)=>signal.addEventListener('abort',()=>reject(Error('body aborted')),{once:true}))};}});
  const rejected=assert.rejects(loading,/abort|timeout/i);
- await new Promise(resolve=>setImmediate(resolve));t.mock.timers.tick(20000);await rejected;assert.equal(calls,1);
+ await new Promise(resolve=>setImmediate(resolve));assert.equal(calls,1);
+ for(let attempt=0;attempt<3;attempt++){t.mock.timers.tick(20000);await new Promise(resolve=>setImmediate(resolve));assert.equal(signals[attempt].aborted,true);assert.equal(calls,Math.min(attempt+2,3));}
+ await rejected;assert.equal(calls,3);assert.ok(signals.every(signal=>signal.aborted));
 });
