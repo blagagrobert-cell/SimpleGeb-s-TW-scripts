@@ -12,10 +12,4 @@ The reported active-tab runs took 164.4 seconds without village counts and 250.1
 
 The evidence does not justify attributing the live slowdown to caching or previews. Page response latency, source traversal and browser work need to be measured during the same live run. Request pacing remains unchanged. For 405 requests, the minimum start-spacing budget alone is about 121 seconds; overlapping requests does not remove that floor.
 
-## Measuring a live run
-
-Install the latest pinned README launcher and reload the game. Use Refresh with the desired village-count setting, then expand **Loading details**. It reports actual request count, average response duration including the response body, maximum requests in flight, page parsing, merging, previews, table updates and cache saving.
-
-Response durations overlap when requests run concurrently. Their average and the processing totals are not separate wall-clock phases and must not be added together. Table-update timing measures synchronous preparation/rendering, not every later browser paint or garbage-collection pause. The completion timer remains the total elapsed time, including cache saving.
-
-Details describe the current run, including failed/cancelled runs. They reset on the next run and are not saved with ranking snapshots. Restoring a saved world snapshot makes no ranking requests and has no fresh load report. These diagnostics contain counts and durations, with no account URLs or tokens.
+No live response-time breakdown was collected during this investigation. The overall completion timer includes cache saving; the measured formatting gains do not establish a fix for the reported live slowdown.

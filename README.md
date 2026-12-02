@@ -31,7 +31,7 @@ Use this launcher only in an environment where the Tribal Wars team permits deve
 3. Paste the entire single line below into the entry's URL/script field, including `javascript:`, and save it.
 
 ```javascript
-javascript:(function(){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@d8b5acef41f3356ce43c6b7c62123578477014e2/scripts/combined-records.js';s.onload=function(){s.remove();};s.onerror=function(){s.remove();alert('Script could not load. The game may block this external host; do not disable browser security controls.');};document.head.appendChild(s);}());
+javascript:(function(){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@8e8705db1e93a0496d0f7fdf4157372cfa0aa9a3/scripts/combined-records.js';s.onload=function(){s.remove();};s.onerror=function(){s.remove();alert('Script could not load. The game may block this external host; do not disable browser security controls.');};document.head.appendChild(s);}());
 ```
 
 4. Click **Combined records** from any game screen on the world you want to inspect. If you are elsewhere, it redirects to **Rankings → In a day**, preserving your village and sitter context. After that full page reload, click **Combined records** again to open the panel. If already on In a day, the panel opens immediately without changing the category or page.
@@ -40,7 +40,7 @@ javascript:(function(){var s=document.createElement('script');s.src='https://cdn
 
 **Cancel** stops loading; **Close** removes the panel. Reloading the game also removes it, while the quickbar entry remains available for another run. Loading must finish for all selected source rankings before a complete ranking is saved. A first-load preview is explicitly incomplete.
 
-The launcher loads the pinned GitHub source through jsDelivr as a standard external script; it does not use eval. It is pinned to commit `d8b5acef41f3356ce43c6b7c62123578477014e2`, so later repository edits do not silently change the code it runs. To adopt a later version, replace the saved snippet with that version's published launcher, then reload the game page before launching it. The launcher is a development convenience, separate from the self-contained Script Library submission.
+The launcher loads the pinned GitHub source through jsDelivr as a standard external script; it does not use eval. It is pinned to commit `8e8705db1e93a0496d0f7fdf4157372cfa0aa9a3`, so later repository edits do not silently change the code it runs. To adopt a later version, replace the saved snippet with that version's published launcher, then reload the game page before launching it. The launcher is a development convenience, separate from the self-contained Script Library submission.
 
 If loading fails, check the error message. A CDN/network error or browser content-security restriction may prevent the launcher from running; do not disable browser security controls. An unavailable category or unsupported game layout stops the script without producing a partial ranking. If your account has no quickbar editor, this installation method is unavailable for that account. If collection stops on a pagination error, report the full panel message: it includes the category, collection/discovery phase, offset and row count without account tokens. Browser-extension messaging errors and blocked ad requests may be unrelated to the script.
 
@@ -50,7 +50,7 @@ The repository must be public for this hosted launcher to work. A private reposi
 
 ### Saved world rankings and Refresh
 
-The first successful full load saves a snapshot in this browser's IndexedDB storage, separated by world. On later launches, the saved table appears automatically without fetching ranking pages. The snapshot notice shows **last loaded** time and identifies cached data. Relative record dates such as “yesterday” refer to that snapshot's load time, not necessarily today.
+The first successful full load saves a snapshot in this browser's IndexedDB storage, separated by world. On later launches, the saved table appears automatically without fetching ranking pages. One compact status line shows the player count, **last loaded** time and village-count mode. Hover over the snapshot information for storage and date details. Relative record dates such as “yesterday” refer to that snapshot's load time, not necessarily today.
 
 Use **Refresh** for fresh values. Your complete saved table remains usable while loading, and view/page-size choices are preserved. Fresh data replaces it only after successful full loading. Failed or cancelled refreshes do not overwrite the previous good snapshot. There is no automatic expiration or refresh; the displayed timestamp tells you how old the data is.
 
@@ -93,8 +93,6 @@ Plundered resources are displayed as **resources (percentage of resource leader)
 ### Loading time and controls
 
 Elapsed time is shown during loading and the total duration is shown on completion. Timing includes count discovery, network requests and parsing. Loading actions and the view selector share a spaced, wrapping toolbar. Pagination appears above the table: under the selector for individual players, and below the explanatory/exclusion text for tribes.
-
-Expand **Loading details** after a fresh load or Refresh to see request count, average response time including download, maximum requests in flight, page parsing, merging, previews, table updates and cache saving. Request times overlap and must not be added together as separate phases. The details reset with each load and are not saved with ranking snapshots. This helps distinguish slow page responses from script processing. See the [performance investigation](docs/performance-investigation.md) for measured comparisons and their limits.
 
 Request starts are paced at least 300 ms apart globally, with up to three requests in flight across the three categories. Unlike an additional pause after each response, this counts network/parsing time toward the interval. It keeps all resource and village values; it does not reduce the number of source pages needed for a fresh complete load. A 402-request example still has roughly a two-minute pacing floor before any slower requests are considered.
 
