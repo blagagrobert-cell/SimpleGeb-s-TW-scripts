@@ -12,7 +12,9 @@ function setup({native=false,loader=async()=>[row],todayLoader=async()=>pair,cac
  let writes=0;source.mount(dom.window,cache||{read:async()=>({rows:[row],loadedAt:Date.now()}),write:async()=>{writes++;}},loader,todayLoader);
  return {dom,panel:dom.window.document.querySelector('section'),writes:()=>writes};
 }
-function cells(panel){return [...panel.querySelectorAll('[data-role="personal-today"] tbody td')].map(cell=>cell.textContent);}
+// These lifecycle fixtures intentionally omit the viewer's historic record.
+// Exact comparisons, including available percentages, are covered in today-percent.test.cjs.
+function cells(panel){return [...panel.querySelectorAll('[data-role="personal-today"] tbody td')].map((cell,index)=>index?cell.textContent.replace(/ \(—\)$/,''):cell.textContent);}
 
 test('cached launch reads fresh personal values and places the same viewer table between pagination and records in either view',async()=>{
  let todayCalls=0,mainCalls=0;
@@ -134,7 +136,7 @@ test('failed personal village supplement does not discard a valid resource-only 
  dom.window.fetch=async()=>{reads++;return {ok:false,status:503};};
  try{
   await tick();const include=panel.querySelector('[data-field="include-villages"]');include.checked=false;include.dispatchEvent(new dom.window.Event('change'));await tick();panel.querySelector('[data-action="refresh"]').click();await tick();
-  assert.equal(reads,1);assert.equal(writes,1);assert.match(panel.querySelector('[role="status"]').textContent,/Complete/);assert.deepEqual(cells(panel).slice(1),['—','—','—','—']);assert.match(panel.querySelector('[data-role="today-status"]').title,/503/);
+  assert.equal(reads,1);assert.equal(writes,1);assert.match(panel.querySelector('[role="status"]').textContent,/Complete/);assert.deepEqual(cells(panel).slice(1),['—','—','—','—']);assert.match(panel.querySelector('[data-role="today-status"]').textContent,/Unavailable.*503/);
  }finally{dom.window.close();}
 });
 

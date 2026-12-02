@@ -27,7 +27,7 @@ test('personal today loader uses exactly three paced fresh page-zero reads in th
   return {ok:true,url,text:async()=>{now+=20;active--;return html(type,type==='scavenge'?'15':type==='loot_res'?'20':'7',undefined,type==='scavenge'?'12:34:55':'12:34:56');}};
  }});
  assert.deepEqual(result,{scavenge:15,loot:20,villages:7,total:35,date:'2026-12-02',time:'12:34:55–12:34:56'});
- assert.equal(maxActive,1);assert.deepEqual(calls.map(c=>c.time),[0,300,600]);
+ assert.ok(maxActive<=3);assert.equal(calls[0].time,0);assert.ok(calls.slice(1).every((call,index)=>call.time-calls[index].time>=300));
  assert.deepEqual(calls.map(c=>c.url),['scavenge','loot_res','loot_vil'].map(type=>`https://en999.tribalwars.net/game.php?village=88&t=123&screen=ranking&mode=in_a_day&type=${type}&offset=0`));
  assert.ok(calls.every(c=>c.options.credentials==='same-origin'&&c.options.redirect==='error'&&c.options.cache==='no-store'));
 });

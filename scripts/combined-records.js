@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.9.0
+/* Simple Geb — Combined daily records v0.9.1
  * Script Library review candidate. No third-party requests or automatic game actions.
  * Records may have been achieved on different dates; this is not one day's income.
  */
@@ -495,9 +495,28 @@
         if(document.querySelector('#bot_check, #bot_protection, .g-recaptcha, iframe[src*="captcha"], #login_form, input[type="password"], .error_box'))throw new Error('Today values unavailable: game returned a login, verification or error page.');
         const select=[...document.querySelectorAll('select')].find(el=>el.querySelector('option[value="scavenge"], option[value="loot_res"], option[value="loot_vil"]'));
         if(!select||select.value!==type)throw new Error('Today values unavailable: wrong resource category.');
-        const table=document.querySelector('#in_a_day_ranking_table'),paragraph=table?.previousElementSibling;
-        const score=paragraph?.querySelector(':scope > b');
-        if(!table||table.querySelectorAll('tr:first-child th').length!==5||paragraph?.tagName!=='P'||paragraph.children.length!==1||score!==paragraph.firstElementChild||![...paragraph.childNodes].some(node=>node.nodeType===3&&/\p{L}/u.test(node.textContent)))throw new Error('Today values unavailable: own current-day score is missing.');
+        const table=document.querySelector('#in_a_day_ranking_table'),candidates=[];
+        if(!table||table.querySelectorAll('tr:first-child th').length!==5)throw new Error('Today values unavailable: own current-day score is missing.');
+        // A personal-best notice may share the score paragraph or follow it.
+        // Stay in the adjacent paragraph region; never search historical rows.
+        let paragraph=table.previousElementSibling;
+        for(let siblings=0;paragraph&&siblings<8;siblings++,paragraph=paragraph.previousElementSibling) {
+            if(paragraph.tagName==='BR')continue;
+            if(paragraph.tagName!=='P'||paragraph.querySelector('select, table, form, h1, h2, h3, h4, h5, h6'))break;
+            if(!(select.compareDocumentPosition(paragraph)&4))break;
+            const scores=[...paragraph.querySelectorAll(':scope > b')],score=scores[0];
+            if(!score||score!==paragraph.firstElementChild) {
+                if(/\p{L}[^：:]*[：:]/u.test(paragraph.textContent))throw new Error('Today values unavailable: own current-day score is missing or ambiguous.');
+                continue;
+            }
+            let prefix='';
+            for(const node of paragraph.childNodes){if(node===score)break;prefix+=node.textContent;}
+            if(!/\p{L}/u.test(prefix)||/\p{N}/u.test(prefix)||!/[：:]\s*$/.test(prefix))continue;
+            if(scores.length!==1)throw new Error('Today values unavailable: own current-day score is ambiguous.');
+            candidates.push(score);
+        }
+        if(candidates.length!==1)throw new Error('Today values unavailable: own current-day score is missing or ambiguous.');
+        const score=candidates[0];
         const dateText=document.querySelector('#serverDate')?.textContent.trim(),time=document.querySelector('#serverTime')?.textContent.trim();
         const match=/^(\d{1,2})([./])(\d{1,2})\2(\d{4})$/.exec(dateText||'');
         if(!match||!/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(time||''))throw new Error('Today values unavailable: unsupported server date or time.');
@@ -526,24 +545,47 @@
         if(initialValues!==undefined&&!(initialValues instanceof Map))throw new Error('Invalid initial personal today values.');
         const values=new Map([...(initialValues||[])].map(([type,part])=>[type,validatePersonalTodayPart(part,type)]));let lastStartedAt=null;
         if(new Set([...values.values()].map(part=>part.date)).size>1)throw new Error('Today values unavailable: initial server days differ.');
-        for(const type of TYPES) {
-            if(values.has(type))continue;
-            aborted(signal);
-            while(lastStartedAt!==null&&delay-(clock()-lastStartedAt)>0){await wait(delay-(clock()-lastStartedAt),signal);aborted(signal);}
-            const controller=new AbortController(),cancel=()=>controller.abort(),next=gameURL(url,{screen:'ranking',mode:'in_a_day',type,offset:0});
-            signal?.addEventListener('abort',cancel,{once:true});
-            const timeout=setTimeout(cancel,REQUEST_TIMEOUT_MS);
-            let html;
-            try {
-                aborted(signal);lastStartedAt=clock();
-                const response=await fetchPage(next,{credentials:'same-origin',redirect:'error',cache:'no-store',signal:controller.signal});
-                if(!response.ok)throw new Error(`Today request failed (${response.status}).`);
-                if(response.url&&new URL(response.url).origin!==new URL(url).origin)throw new Error('Unexpected today ranking redirect.');
-                html=await response.text();
-            } finally {clearTimeout(timeout);signal?.removeEventListener('abort',cancel);}
-            aborted(signal);values.set(type,parsePersonalToday(parseHTML(html),type));
-        }
-        return pairPersonalToday(values);
+        const controller=new AbortController(),runSignal=controller.signal;
+        let failure=null,startGate=Promise.resolve();
+        const stop=error=>{if(!failure)failure=error;controller.abort();};
+        const cancel=()=>stop(new Error('Loading cancelled.'));
+        signal?.addEventListener('abort',cancel,{once:true});
+        if(signal?.aborted)cancel();
+        // There are at most three missing categories. Only starts are serialized;
+        // all response bodies can overlap while retaining the shared start interval.
+        const jobs=TYPES.filter(type=>!values.has(type)).map(async type=>{
+            let requestController,timeout,responsePromise;
+            const cancelRequest=()=>requestController.abort();
+            try{
+                const start=startGate.then(async()=>{
+                    aborted(runSignal);
+                    while(lastStartedAt!==null&&delay-(clock()-lastStartedAt)>0){await wait(delay-(clock()-lastStartedAt),runSignal);aborted(runSignal);}
+                    aborted(runSignal);
+                    requestController=new AbortController();runSignal.addEventListener('abort',cancelRequest,{once:true});
+                    timeout=setTimeout(cancelRequest,REQUEST_TIMEOUT_MS);
+                    const next=gameURL(url,{screen:'ranking',mode:'in_a_day',type,offset:0});
+                    lastStartedAt=clock();
+                    responsePromise=Promise.resolve(fetchPage(next,{credentials:'same-origin',redirect:'error',cache:'no-store',signal:requestController.signal}));
+                    responsePromise.catch(stop);
+                });
+                startGate=start;
+                let html;
+                try{
+                    await start;
+                    const response=await responsePromise;
+                    if(!response.ok)throw new Error(`Today request failed (${response.status}).`);
+                    if(response.url&&new URL(response.url).origin!==new URL(url).origin)throw new Error('Unexpected today ranking redirect.');
+                    html=await response.text();
+                }catch(error){stop(error);throw error;}
+                finally{clearTimeout(timeout);runSignal.removeEventListener('abort',cancelRequest);}
+                aborted(runSignal);values.set(type,parsePersonalToday(parseHTML(html),type));
+            }catch(error){stop(error);throw error;}
+        });
+        try{
+            await Promise.allSettled(jobs);
+            if(failure)throw failure;
+            aborted(runSignal);return pairPersonalToday(values);
+        }finally{signal?.removeEventListener('abort',cancel);}
     }
     function mount(window, cache, loader = loadRankings, todayLoader = loadPersonalToday) {
         const launchURL=new URL(window.location.href);
@@ -586,6 +628,8 @@
         add('strong','Your resources today',todayHeading);
         const todayRefresh=add('button','Refresh today',todayHeading);todayRefresh.type='button';todayRefresh.dataset.action='refresh-today';
         const todayStatus=add('span','Not loaded.',todayHeading);todayStatus.dataset.role='today-status';todayStatus.setAttribute('aria-live','polite');
+        const comparisonInfo=add('details',undefined,todayHeading);comparisonInfo.dataset.role='today-comparison-info';comparisonInfo.hidden=true;comparisonInfo.style.cssText='display:none;max-width:100%;';
+        add('summary','Comparison info',comparisonInfo).style.cursor='pointer';const comparisonText=add('p',undefined,comparisonInfo);comparisonText.style.margin='4px 0';
         let todayEnabled=nativeTodayContext,todayData=null,todayPhase='idle',todayReason='',todayCells=null;
         const updateToday=()=>{
             if(todayEnabled&&!todayCells){
@@ -596,8 +640,25 @@
                 if(viewer?.id!=null&&/^[1-9]\d*$/.test(String(viewer.id))){const link=add('a',name,player);link.href=gameURL(currentURL,{screen:'info_player',id:String(viewer.id)});}else player.textContent=name;
                 todayCells=['total','loot','villages','scavenge'].map(key=>({key,element:add('td','—',tr)}));
             }
-            for(const cell of todayCells||[])cell.element.textContent=todayPhase==='ready'?todayData[cell.key].toLocaleString():todayPhase==='loading'?'…':'—';
-            todayStatus.textContent=todayPhase==='ready'?`Server ${todayData.date} ${todayData.time}`:todayPhase==='loading'?'Updating…':todayPhase==='idle'?'Not loaded.':'Unavailable';
+            const ownRecord=model?.complete&&viewer?.id!=null?model.datasets.players.find(row=>row.id===String(viewer.id)):null;
+            const labels={total:'combined resource total (sum of your personal resource records)',loot:'plundered resource record',villages:'villages plundered record',scavenge:'scavenged resource record'};
+            const captions={total:'Total',loot:'Plundered',villages:'Villages plundered',scavenge:'Scavenged'},comparisons=[];
+            for(const cell of todayCells||[]){
+                cell.element.title='';
+                if(todayPhase!=='ready'){cell.element.textContent=todayPhase==='loading'?'…':'—';continue;}
+                let reason='';
+                if(!model?.complete)reason='Load a complete ranking to compare with your own best-ever records.';
+                else if(!ownRecord)reason='Your player has no listed record in this complete ranking; a comparison is unavailable.';
+                else if(cell.key==='villages'&&!model.includeVillages)reason='Village records were not loaded in this snapshot; a comparison is unavailable.';
+                else if(!Number.isSafeInteger(ownRecord[cell.key])||ownRecord[cell.key]<=0)reason=`Your listed best-ever ${labels[cell.key]} is zero or unavailable; a percentage is undefined.`;
+                const percent=reason?'—':percentageFormat.format(todayData[cell.key]/ownRecord[cell.key]*100)+'%';
+                cell.element.textContent=`${todayData[cell.key].toLocaleString()} (${percent})`;
+                cell.element.title=reason||`Compared with your own best-ever ${labels[cell.key]} (${ownRecord[cell.key].toLocaleString()}) in the ${model.cached?'cached ':''}complete snapshot loaded ${model.loadedTimeText}.`;
+                comparisons.push(`${captions[cell.key]}: ${reason||'your own best-ever record is '+ownRecord[cell.key].toLocaleString()+'.'}`);
+            }
+            comparisonInfo.hidden=todayPhase!=='ready';comparisonInfo.style.display=comparisonInfo.hidden?'none':'';
+            comparisonText.textContent=todayPhase==='ready'?`Percentages compare today's values with your own best-ever records.${model?.complete?' Snapshot'+(model.cached?' (cached)':'')+' loaded '+model.loadedTimeText+'.':''} Total compares with your best scavenged record plus your best plundered resource record, which may be from different dates. Percentages can exceed 100% when today exceeds a listed record. ${comparisons.join(' ')}`:'';
+            todayStatus.textContent=todayPhase==='ready'?`Server ${todayData.date} ${todayData.time}`:todayPhase==='loading'?'Updating…':todayPhase==='idle'?'Not loaded.':'Unavailable'+(todayReason?': '+todayReason.replace(/^Today values unavailable:\s*/i,''):'');
             todayStatus.title=todayPhase==='ready'?'Current-day personal values at the displayed server time; not best-ever records.':todayReason;
         };
         const setToday=(phase,data=null,reason='')=>{todayPhase=phase;todayData=data;todayReason=reason;updateToday();};
@@ -742,7 +803,7 @@
         only.onchange=()=>{tribeOnly=only.checked;page=0;render();};
         tribeSelect.onchange=()=>{selectedTribe=tribeSelect.value;page=0;render();};
         view.onchange=()=>{if(model&&model.datasets[view.value]){viewName=view.value;page=0;render();}};
-        const install=prepared=>{model=prepared;if(model.complete)lastComplete=model;updateSnapshotInfo();render();updateActions();};
+        const install=prepared=>{model=prepared;if(model.complete)lastComplete=model;updateSnapshotInfo();updateToday();render();updateActions();};
         const stop=()=>{clearTicker();controller?.abort();todayController?.abort();if(todayPhase==='loading')setToday('unavailable',null,'Today loading was cancelled.');};cancel.onclick=stop;close.onclick=()=>{epoch++;todayEpoch++;stop();panel.remove();};
         const startToday=async()=>{
             if(controller||todayController||!panel.isConnected)return;
