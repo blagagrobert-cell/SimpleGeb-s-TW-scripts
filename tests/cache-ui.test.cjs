@@ -11,7 +11,7 @@ function setup(cache,loader){const dom=new JSDOM('<div id="content_value"></div>
 function change(dom,field,value){field.value=value;field.dispatchEvent(new dom.window.Event('change'));}
 test('cached world snapshot restores without requests and identifies snapshot-relative dates',async()=>{
  let calls=0;const {dom,panel}=setup({read:async()=>({rows:[record(1)],loadedAt:stamp}),write:async()=>{}},async()=>{calls++;return [];});
- try {await until(()=>panel.querySelectorAll('tbody tr').length===1);assert.equal(calls,0);assert.match(panel.textContent,/Cached snapshot/i);assert.match(panel.textContent,/last loaded/i);assert.match(panel.textContent,/relative dates.*snapshot/i);assert.equal(panel.querySelector('[data-action="refresh"]').hidden,false);assert.equal(panel.querySelector('[data-action="load"]').hidden,true);assert.match(panel.querySelector('tbody tr').cells[8].title,/snapshot/i);}
+ try {await until(()=>panel.querySelectorAll('tbody tr').length===1);assert.equal(calls,0);assert.match(panel.textContent,/Cached snapshot/i);assert.match(panel.textContent,/last loaded/i);assert.match(panel.querySelector('[data-role="snapshot"]').title,/Relative dates.*snapshot/);assert.equal(panel.querySelector('[role="status"]').parentElement,panel.querySelector('[data-role="snapshot"]').parentElement);assert.equal(panel.querySelector('[data-action="refresh"]').hidden,false);assert.equal(panel.querySelector('[data-action="load"]').hidden,true);assert.match(panel.querySelector('tbody tr').cells[8].title,/snapshot/i);}
  finally{dom.window.close();}
 });
 test('refresh keeps complete cached rows visible and preserves selected view and page size until replacement',async()=>{

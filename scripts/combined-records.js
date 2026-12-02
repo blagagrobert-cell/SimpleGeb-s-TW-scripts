@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.8.2
+/* Simple Geb — Combined daily records v0.8.3
  * Script Library review candidate. No third-party requests or automatic game actions.
  * Records may have been achieved on different dates; this is not one day's income.
  */
@@ -481,9 +481,10 @@
         panel.style.cssText='padding:12px;margin:12px 0;overflow-x:auto;';
         const add=(tag,text,parent=panel)=>{const el=document.createElement(tag);if(text !== undefined)el.textContent=text;if(tag==='td')el.className='lit-item';if(tag==='button')el.className='btn';parent.append(el);return el;};
         add('h2','Combined daily records');
-        add('p','Best scavenging day + best plundering day. These records may be from different dates. Only players with at least one listed record are included.');
-        const status=add('p','Ready. Load all three full rankings to calculate totals and village records.');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
-        const snapshotInfo=add('p');snapshotInfo.dataset.role='snapshot';snapshotInfo.hidden=true;snapshotInfo.style.display='none';
+        const description=add('p','Best-ever scavenged + plundered records; dates may differ.');description.style.margin='6px 0';description.title='Only players with at least one listed resource record are included.';
+        const summary=add('p');summary.style.margin='6px 0 10px';
+        const status=add('span','Ready. Load rankings to calculate totals.',summary);status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.title='Records can change while loading; this is not an atomic snapshot.';
+        const snapshotInfo=add('span',undefined,summary);snapshotInfo.dataset.role='snapshot';snapshotInfo.hidden=true;snapshotInfo.style.display='none';
         const cacheNotice=add('p');cacheNotice.dataset.role='cache-notice';cacheNotice.hidden=true;cacheNotice.style.display='none';
         const loadDetails=add('details');loadDetails.dataset.role='load-details';loadDetails.hidden=true;loadDetails.style.cssText='display:none;margin-bottom:12px;';
         add('summary','Loading details',loadDetails);const timingText=add('p',undefined,loadDetails);
@@ -528,9 +529,10 @@
             if(!model)return;
             const mode=model.includeVillages?'Village counts included.':'Village counts not loaded.';
             const nextMode=model.includeVillages!==includeVillages.checked?` Next refresh: village counts ${includeVillages.checked?'included':'not loaded'}.`:'';
-            if(!model.complete){snapshotInfo.textContent=mode+nextMode+' '+(model.stopped?'Incomplete preview — loading stopped. No complete snapshot was saved. World ranks and leader percentages are unavailable.':'Incomplete preview — loading continues in this page. Missing values are pending; world ranks and leader percentages appear only after completion.');return;}
+            if(!model.complete){snapshotInfo.title='No complete snapshot has been saved.';snapshotInfo.textContent=' '+mode+nextMode+' '+(model.stopped?'Incomplete preview — loading stopped. No complete snapshot was saved. World ranks and leader percentages are unavailable.':'Incomplete preview — loading continues in this page. Missing values are pending; world ranks and leader percentages appear only after completion.');return;}
             const when=model.loadedTimeText;
-            snapshotInfo.textContent=mode+nextMode+' '+`${refreshing?'Refreshing; displaying ':''}${model.cached?'Cached snapshot — last loaded':'Last loaded'} ${when}. ${model.saved?'Saved in this browser.':'Not saved in this browser.'} Relative dates such as yesterday refer to this snapshot's load time.`;
+            snapshotInfo.textContent=` ${refreshing?'Displaying saved data while refreshing · ':''}Last loaded ${when} · ${mode}${model.saved?'':' Not saved in this browser.'}${nextMode}`;
+            snapshotInfo.title=`${model.saved?'Saved in this browser.':'Not saved in this browser.'} Relative dates such as yesterday refer to this snapshot's load time.`;
         };
         const prepare=(rows,meta)=>{
             const datasets={players:rows,tribes:aggregateTribes(rows)},maxima={};
@@ -662,7 +664,7 @@
                 finally{savingMs=window.performance.now()-savingStarted;}
                 aborted(runController.signal);if(!active())return;
                 refreshing=false;displayWork(()=>install(prepared));clearTicker();
-                status.textContent=`Complete: ${rows.length} players. Loaded in ${elapsed()} (${new Date(loadedAt).toLocaleString()}). Records can change while loading; this is not an atomic snapshot.`;
+                status.textContent=`Complete: ${rows.length.toLocaleString()} players. Loaded in ${elapsed()}.`;
             } catch(error) {
                 clearTicker();refreshing=false;
                 if(panel.isConnected&&epoch===runEpoch){if(model&&!model.complete)model.stopped=true;updateSnapshotInfo();const retained=lastComplete?' Previous complete snapshot remains displayed.':model?' Incomplete preview remains displayed; no complete snapshot was saved.':' No ranking produced.';status.textContent=runController.signal.aborted?`Cancelled after ${elapsed()}.${retained}`:`No ranking produced after ${elapsed()}: ${error.message}.${retained}`;}
@@ -677,7 +679,7 @@
                 if(startup&&!saved&&requested&&panel.isConnected&&epoch===hydrationEpoch&&!controller)saved=await cache.read(currentURL,{includeVillages:false});
                 if(!saved||!panel.isConnected||epoch!==hydrationEpoch||controller)return;
                 install(prepare(saved.rows,{complete:true,cached:true,loadedAt:saved.loadedAt,saved:true,includeVillages:saved.includeVillages!==false}));
-                status.textContent=`Cached snapshot ready: ${saved.rows.length} players. Use Refresh for fresh values.`;
+                status.textContent=`Cached snapshot: ${saved.rows.length.toLocaleString()} players.`;
             } catch(error){if(panel.isConnected&&epoch===hydrationEpoch&&!controller)notice(`Saved rankings unavailable: ${error.message}. Manual loading is still available.`);}
         };
         includeVillages.onchange=()=>{if(controller)return;epoch++;updateSnapshotInfo();restoreCached();};
