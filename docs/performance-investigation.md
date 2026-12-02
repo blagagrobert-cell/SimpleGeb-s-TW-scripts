@@ -36,3 +36,22 @@ node tools/benchmark-loading.cjs /tmp/combined-records-v083.cjs
 ```
 
 The benchmark also includes an uneven 1 + 40 + 145-page dataset. Correctness tests separately cover delayed response bodies, reversed response order, count changes, malformed pages and cancelled/failed lookahead. A newly observed native next link into a previously empty probe boundary is verified again; this may add a boundary request on worlds that retain mechanical next links.
+
+## Personal Today reads in v0.9.1
+
+The three independent personal-category reads now overlap, with the same 300 ms minimum start interval and maximum three active response bodies. Personal-only jobs still do not overlap full world loading. Missing-component supplementation still requests only the missing category.
+
+The offline event-clock benchmark compares the actual v0.9.0 serial reader with the updated reader, checking equal values and request counts:
+
+| Simulated response delay | Serial Today | Parallel Today |
+| --- | ---: | ---: |
+| 120 ms | 720 ms | 720 ms |
+| 900 ms | 2,700 ms | 1,500 ms |
+| 1,500 ms | 4,500 ms | 2,100 ms |
+
+These gains apply to startup/personal refresh, not the full-world collection. No live timing guarantee is claimed. Separate tests verify failure/timeout/cancellation drainage, original-error preservation, deferred bodies and unchanged pacing.
+
+```sh
+git show 2105086:scripts/combined-records.js > /tmp/combined-records-v090.cjs
+node tools/benchmark-today.cjs /tmp/combined-records-v090.cjs
+```
