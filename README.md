@@ -31,22 +31,38 @@ Use this launcher only in an environment where the Tribal Wars team permits deve
 3. Paste the entire single line below into the entry's URL/script field, including `javascript:`, and save it.
 
 ```javascript
-javascript:(function(){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@a2c27e98c2900335101c2d7d5257c7ea093d1461/scripts/combined-records.js';s.onload=function(){s.remove();};s.onerror=function(){s.remove();alert('Script could not load. The game may block this external host; do not disable browser security controls.');};document.head.appendChild(s);}());
+javascript:(function(){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@fd4c259455e723cd1339ee0666e0e7b791e75764/scripts/combined-records.js';s.onload=function(){s.remove();};s.onerror=function(){s.remove();alert('Script could not load. The game may block this external host; do not disable browser security controls.');};document.head.appendChild(s);}());
 ```
 
 4. Open **Rankings → In a day** on the world you want to inspect.
-5. Click **Combined records** in the quickbar, then **Load rankings** in the panel.
+5. Click **Combined records** in the quickbar. With no saved snapshot, click **Load rankings** once; otherwise the cached table appears automatically and **Refresh** fetches fresh values.
 6. Wait for **Complete**. The table shows players in descending combined-total order, with each record's original date. Use **Previous** and **Next** to browse the results, or enter a page number and click **Go**. The **Players per page** selector offers 25 (default), 50, 100, or 250; changing it returns to page 1.
 
-**Cancel** stops loading; **Close** removes the panel. Reloading the game also removes it, while the quickbar entry remains available for another run. Loading must finish for all three source rankings before a combined table appears.
+**Cancel** stops loading; **Close** removes the panel. Reloading the game also removes it, while the quickbar entry remains available for another run. Loading must finish for all three source rankings before a complete ranking is saved. A first-load preview is explicitly incomplete.
 
-The launcher loads the pinned GitHub source through jsDelivr as a standard external script; it does not use eval. It is pinned to commit `a2c27e98c2900335101c2d7d5257c7ea093d1461`, so later repository edits do not silently change the code it runs. To adopt a later version, replace the saved snippet with that version's published launcher, then reload the game page before launching it. The launcher is a development convenience, separate from the self-contained Script Library submission.
+The launcher loads the pinned GitHub source through jsDelivr as a standard external script; it does not use eval. It is pinned to commit `fd4c259455e723cd1339ee0666e0e7b791e75764`, so later repository edits do not silently change the code it runs. To adopt a later version, replace the saved snippet with that version's published launcher, then reload the game page before launching it. The launcher is a development convenience, separate from the self-contained Script Library submission.
 
 If loading fails, check the error message. A CDN/network error or browser content-security restriction may prevent the launcher from running; do not disable browser security controls. An unavailable category or unsupported game layout stops the script without producing a partial ranking. If your account has no quickbar editor, this installation method is unavailable for that account. If collection stops on a pagination error, report the full panel message: it includes the category, collection/discovery phase, offset and row count without account tokens. Browser-extension messaging errors and blocked ad requests may be unrelated to the script.
 
 The **Combined total** column appears directly after **Tribe**, followed by **Plundered record**, **Villages plundered**, the plundered resource date, and then **Scavenged record** with its date.
 
 The repository must be public for this hosted launcher to work. A private repository returns 404 to anonymous loaders. The game can still block the CDN host or quickbar execution under its [Content Security Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/script-src); this launcher does not bypass that policy. If blocked, use the game team's approved Script Library/testing route.
+
+### Saved world rankings and Refresh
+
+The first successful full load saves a snapshot in this browser's IndexedDB storage, separated by world. On later launches, the saved table appears automatically without fetching ranking pages. The snapshot notice shows **last loaded** time and identifies cached data. Relative record dates such as “yesterday” refer to that snapshot's load time, not necessarily today.
+
+Use **Refresh** for fresh values. Your complete saved table remains usable while loading, and view/page-size choices are preserved. Fresh data replaces it only after successful full loading. Failed or cancelled refreshes do not overwrite the previous good snapshot. There is no automatic expiration or refresh; the displayed timestamp tells you how old the data is.
+
+This cache is local to the current browser and world, not shared across devices. Clearing site data or browser storage eviction removes it. Storage failure does not hide fresh results, but a notice explains if the snapshot could not be saved. No credentials, village/sitter URLs or game session data are cached; profile links are rebuilt for the current game context.
+
+### Early previews on a first load
+
+Without a saved snapshot, the script shows an **incomplete preview** after loading the first page of each source category, while the remaining pages continue loading. Preview updates are throttled to avoid unnecessary rendering work. You can change views or browse already loaded entries.
+
+Preview ranks are not final world ranks: rank cells show an em dash, leader percentages are withheld, missing components display as pending, and incomplete totals use a lower-bound marker. Tribe sums and loaded-player counts are provisional too. Only the complete final result is saved. Cancelling leaves any preview visibly incomplete.
+
+When a good cached snapshot exists, Refresh keeps showing that complete saved view instead of replacing it with a provisional preview. Background loading runs in the current game page; closing the panel or leaving the page stops the unfinished run.
 
 ### Player and tribe views
 
@@ -57,6 +73,14 @@ Percentages compare the leader in the selected view. Switching views keeps your 
 Buttons use the native game styling, including disabled states.
 
 Use **Go to yourself** to jump to your highlighted player row, or **Go to your tribe** in the tribe view. The button respects your selected page size and is disabled with an explanation if your player or tribe is not listed.
+
+### Search and show your tribe
+
+Use **Search + Go** beside the self/tribe jump, or press Enter. In the individual view it matches player names or tribe tags; in Per tribe it matches tribe tags. Matching is case-insensitive. **Clear** removes the search. Each view retains its own search while the panel stays open.
+
+In Individual players, **Show just tribe members** limits the table to players listed under your current tribe ID. It combines with the search and is disabled if the game provides no current tribe. Cached affiliation data is still the affiliation from the saved snapshot; Refresh updates it.
+
+Search and filtering use the loaded/cached data only. They do not fetch ranking pages or save a filtered cache. World ranks and leader percentages remain the original global values; filtering does not promote the first match to rank 1 or 100%. Page size is preserved, while applying a search/filter returns to page1. If your own row is hidden by a filter, the self jump explains why it is disabled.
 
 ### Leader comparisons
 
