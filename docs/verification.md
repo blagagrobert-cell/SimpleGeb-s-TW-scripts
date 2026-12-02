@@ -93,3 +93,12 @@ Launching from another game screen redirects to the current world's In a day ran
 The tribe dropdown places the viewer's tribe first among tribe options, then retains aggregateTribes combined-total order and global competition-rank labels, including ties. Preview options omit numerical ranks until complete. Missing own/selected tribe placeholders and all existing filter state remain intact.
 
 Scoped navigation, tribe selector and search checks pass (15 tests), as do the pinned-launcher checks (2 tests), syntax and whitespace checks. Independent redirect review found no actionable issues. The launcher pins source 013533f01779d33b8972c1ee51fbb795b0193941. Current-head CI and public CDN delivery are checked after push; no live-game execution is claimed.
+
+## Version 0.8.2 performance investigation and timings
+Compared loader request paths and measured synthetic joins/UI in native Chromium, with a separate representative saved-page parser benchmark. No extra v0.7 requests or pacing delay were found; cached Refresh already omits previews. Default-size preview/parse/cache overhead did not reproduce the reported minute-scale slowdown. Evidence and limits are recorded in performance-investigation.md. The live cause remains unverified.
+
+Reused numeric-ID collation, percentage formatting and per-snapshot date text reduce repeated processing while preserving order, ties, locale rounding and tooltip semantics. Native repeated measurements show modest large-page navigation gains and faster join CPU; no live network speedup is claimed.
+
+An optional loader observer reports request count, aggregate response/body time, parsing, merging, previews, maximum response concurrency and elapsed time after success/failure/cancellation. Observer failures cannot mask the result or original error. The panel's collapsed Loading details adds UI and cache-save times, resets per run, ignores stale/closed callbacks and persists no diagnostics. Overlapping timings are explicitly non-additive.
+
+Eleven new scoped formatting/loader/UI checks pass, as do the affected parallel, preview and cache UI checks, syntax and whitespace checks. Independent review found no actionable issues. The README launcher pins source d8b5acef41f3356ce43c6b7c62123578477014e2; current-head CI and CDN delivery are verified during publication.
