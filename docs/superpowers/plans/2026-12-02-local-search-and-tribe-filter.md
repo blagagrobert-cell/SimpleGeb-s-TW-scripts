@@ -9,4 +9,5 @@ Filters combine locally and never fetch ranking pages or write filtered subsets 
 ## Verification
 - [x] Failing tests for player/tribe matching, checkbox combination, case-insensitive queries and missing tribe.
 - [x] Verify preserved global rank/percentages, filtered page counts, self hidden, empty/clear, drafts and no network/cache writes.
-- [x] Independent review and scoped tests; update metadata/README/launcher; monitor personal PR head CI.
+- [x] Independent review, scoped tests and metadata/README/launcher updates.
+- [ ] Personal PR head CI is blocked by the confirmed GitHub Actions/Webhooks major outage.

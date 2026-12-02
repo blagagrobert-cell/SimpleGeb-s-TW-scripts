@@ -75,3 +75,6 @@ Uncached loads seed one page per category before count discovery, reuse those pa
 Search and the own-tribe checkbox filter only displayed entries. Full cached datasets and global ranks/maxima remain unchanged. Applied queries and drafts are separate per view; preview updates preserve draft text/caret and local navigation uses filtered indexes.
 
 All 92 tests, syntax and whitespace checks pass. Separate reviewers found no blockers in persistence, preview contracts, UI lifecycle and search. Source fd4c259455e723cd1339ee0666e0e7b791e75764 is pinned in the launcher. No live-game cache/performance execution or Script Library approval is claimed.
+
+## CI service blocker for v0.7.0
+All 92 tests passed locally, but GitHub did not create Actions runs for the feature push or a subsequent validation-trigger push. The repository workflow is active and Actions enabled. GitHub Status reports Actions major_outage and the incident Incident with Webhooks and Actions: https://stspg.io/1vhl5mtky7g3 . Current-head CI remains unverified due to this external blocker; no merge was performed. The public CDN artifact was verified byte-for-byte against the tested script.

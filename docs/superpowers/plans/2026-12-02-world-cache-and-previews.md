@@ -28,4 +28,5 @@ Cache helpers will expose createRankingCache(window), returning async read(baseU
 - [x] Cache: isolation, corruption/schema, safe link rebuilding, no credentials, complete-only writes, atomic replacement/quota failure.
 - [x] Loader: first-page preview before count discovery, pending flags, real zeroes, throttling, no extra requests, cancellation/errors and final equivalence.
 - [x] UI: automatic zero-request cache restore, Refresh/background retention, failed refresh preservation, first-load preview honesty, no late hydration race, timers and existing controls.
-- [x] Independent review, scoped checks, updated launcher and current-head CI.
+- [x] Independent review, scoped checks and updated launcher verified.
+- [ ] Current-head CI is blocked: GitHub reports a major Actions/Webhooks outage and has not created workflow runs.
