@@ -41,3 +41,11 @@ The earlier fetch/eval launcher can be rejected by Content Security Policy. The 
 The README now loads a pinned external script through jsDelivr without eval. Two VM tests (string code generation disabled) verify the fixed URL, script insertion, load/error cleanup and explanatory error handling. These prove launcher behavior, not acceptance by a live game's CSP. Browser security settings are not changed.
 
 The pinned commit 2b110b75df352254ac9774af1aac17d9019f92e3 contains the v0.3.1 pagination hotfix; it is retained in the migrated history. All original branches and Git history are copied without force-overwriting refs. A personal-repo PR replaces the organization-repo PR for ongoing work.
+## Version 0.4.0 verified totals, views and native controls
+Source-count regressions now cover localized ordinal ranks and mechanically retained next links on full, short and empty terminal pages. The 1,050-player fixture establishes 42 source pages before collection. Empty boundary probes do not inflate loaded totals. Short occupied pages followed by more records fail rather than skip entries. Unsupported discovery displays safe category/reason/offset information, including when a different category makes the overall total unknown. The first-short-page/unproven-stride layout remains safely unsupported.
+
+The individual and tribe views use the same loaded dataset, without new requests. Tribe values sum included members' personal records, not a shared-day tribe record; unaffiliated players are excluded and full roster size is not claimed. Aggregate dates are omitted, percentages use each view's global leaders, and player/tribe jumps use actual sorted indexes so ties and page-size choices work correctly.
+
+All buttons use the native btn class. The saved game stylesheet confirms its brown gradient and gray disabled selectors. This is native CSS evidence, not live rendering certification.
+
+All 45 tests, syntax and whitespace checks pass. Two independent reviews found no blocking findings in the count and UI changes. All three original snapshots still parse privately. The launcher pins source c0bc86bb38a99bfff531cffd4c70547ed1ee6d58. Live acceptance of the updated count discovery still needs a user retry.
