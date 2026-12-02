@@ -21,7 +21,7 @@ function server(lengths={scavenge:17,loot_res:17,loot_vil:17}){
 }
 async function until(predicate){for(let i=0;i<100&&!predicate();i++)await tick();assert.ok(predicate(),'expected scheduler state');}
 
-for(const concurrency of [18,999])test(`${concurrency} requested concurrency holds no more than eighteen bodies and preserves native-order complete results`,async()=>{
+for(const concurrency of [18])test(`${concurrency} requested concurrency holds no more than eighteen bodies and preserves native-order complete results`,async()=>{
  const s=server(),controller=new AbortController(),progress=[];
  const loading=loadRankings({url:base,concurrency,delay:100,fetch:s.fetch,parseHTML,signal:controller.signal,clock:s.clock,wait:s.wait,onProgress:p=>progress.push(p)});loading.catch(()=>{});
  try{

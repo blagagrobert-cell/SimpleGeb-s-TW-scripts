@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.9.6
+/* Simple Geb — Combined daily records v0.9.7
  * Script Library review candidate. Standalone ranking reads stay on the game origin.
  * The optional hosted entry resolves a public GitHub release and loads it through jsDelivr.
  * No automatic game actions.
@@ -6,7 +6,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.9.6',UPDATE_LAUNCH_KEY='__sgCombinedRecordsUpdateV1';
+    const VERSION='0.9.7',UPDATE_LAUNCH_KEY='__sgCombinedRecordsUpdateV1';
     // Keep this protocol stable: an older cached entry can launch a newer immutable file.
     const LATEST_LAUNCH_KEY='__sgCombinedRecordsLatestV1';
     const browser=typeof module!=='undefined'&&module.exports?null:typeof window!=='undefined'?window:null;
@@ -185,6 +185,20 @@
         result.forEach((row,i) => {row.rank = i && row.total === result[i-1].total ? result[i-1].rank : i+1;});
         return result;
     }
+    function compareSnapshots(rows,previousRows) {
+        const ranked=list=>{
+            const sorted=[...list].sort((a,b)=>b.total-a.total||numericIDs.compare(String(a.id),String(b.id)));
+            let rank=0;
+            return sorted.map((row,index)=>{if(!index||row.total!==sorted[index-1].total)rank=index+1;return {...row,rank};});
+        };
+        const result={};
+        for(const name of ['players','tribes']){
+            const current=ranked(name==='players'?rows:aggregateTribes(rows)),previous=ranked(name==='players'?previousRows:aggregateTribes(previousRows));
+            const old=new Map(previous.map(row=>[String(row.id),row]));
+            result[name]=new Map(current.map(row=>{const before=old.get(String(row.id));return [String(row.id),before?{isNew:false,totalDelta:row.total-before.total,rankDelta:before.rank-row.rank}:{isNew:true}];}));
+        }
+        return result;
+    }
     function aborted(signal) { if (signal && signal.aborted) throw new Error('Loading cancelled.'); }
     function pause(ms, signal) {
         return new Promise((resolve,reject) => {
@@ -240,8 +254,8 @@
         }
         const pageURL=(type,offset)=>gameURL(url,{screen:'ranking',mode:'in_a_day',type,offset});
         // All categories and lookahead pages share the start gate and response/body slots.
-        // Verified categories use at most six pages each, including the required native page.
-        const limit=Math.min(concurrency,18),lookaheadLimit=Math.min(limit,6),startQueue=[],outstanding=new Set();let starting=false,activeRequests=0;
+        // Larger opt-in pools divide a bounded window across the selected sources.
+        const limit=Math.min(concurrency,64),lookaheadLimit=limit<=18?Math.min(limit,6):Math.ceil(limit/states.length),startQueue=[],outstanding=new Set();let starting=false,activeRequests=0;
         function scheduleStart(ticket,start) {
             return new Promise((resolve,reject)=>{startQueue.push({ticket,start,resolve,reject});pump();});
         }
@@ -496,6 +510,12 @@
             return result;
         }
         const validTime=value=>Number.isSafeInteger(value) && value>0 && !Number.isNaN(new Date(value).getTime());
+        const publicRecords=rows=>rows.map(row=>({id:row.id,name:row.name,classes:row.classes,tribe:row.tribe ? {id:row.tribe.id,name:row.tribe.name} : null,scavenge:row.scavenge,loot:row.loot,villages:row.villages,total:row.total,scavengeDate:row.scavengeDate,lootDate:row.lootDate,villagesDate:row.villagesDate}));
+        function normalizedSnapshot(snapshot,base,world,includeVillages) {
+            if(!snapshot || snapshot.schema!==schema || snapshot.complete!==true || snapshot.world!==world || !validTime(snapshot.loadedAt))return undefined;
+            if((snapshot.includeVillages===undefined?true:snapshot.includeVillages)!==includeVillages)return undefined;
+            try{return {rows:normalizeRows(snapshot.rows,base),loadedAt:snapshot.loadedAt,includeVillages};}catch{return undefined;}
+        }
         function openDatabase(signal) {
             return new Promise((resolve,reject)=>{
                 let settled=false,timer=null,opened=null;
@@ -541,9 +561,8 @@
                     tx.onerror=()=>{failure=tx.error || failure;};
                     tx.onabort=()=>{cleanup();reject(failure || tx.error || new Error('Ranking cache transaction aborted.'));};
                     signal?.addEventListener('abort',cancel,{once:true});
-                    const request=operation(tx.objectStore(storeName));
-                    request.onsuccess=()=>{value=request.result;};
-                    request.onerror=()=>{failure=request.error;};
+                    const request=operation(tx.objectStore(storeName),result=>{value=result;},error=>{failure=error;tx.abort();});
+                    if(request){request.onsuccess=()=>{value=request.result;};request.onerror=()=>{failure=request.error;};}
                 } catch(error) {
                     if(tx) {failure=error;try{tx.abort();}catch(_){cleanup();reject(error);}}
                     else {cleanup();reject(error);}
@@ -555,11 +574,10 @@
                 if(typeof includeVillages!=='boolean') throw new Error('Invalid ranking cache mode.');
                 const world=worldFor(base),key=includeVillages ? world : world+'|resources';
                 const snapshot=await transaction('readonly',store=>store.get(key));
-                if(!snapshot || snapshot.schema!==schema || snapshot.complete!==true || snapshot.world!==world || !validTime(snapshot.loadedAt)) return null;
-                const storedMode=snapshot.includeVillages===undefined ? true : snapshot.includeVillages;
-                if(storedMode!==includeVillages) return null;
-                try {return {rows:normalizeRows(snapshot.rows,base),loadedAt:snapshot.loadedAt,includeVillages};}
-                catch(_) {return null;}
+                const current=normalizedSnapshot(snapshot,base,world,includeVillages);
+                if(!current)return null;
+                const previous=normalizedSnapshot(snapshot.previous,base,world,includeVillages);
+                return previous?{...current,previous}:current;
             },
             async write(base,rows,loadedAt,options) {
                 aborted(options?.signal);
@@ -568,8 +586,20 @@
                 const includeVillages=options.includeVillages===undefined ? true : options.includeVillages;
                 if(typeof includeVillages!=='boolean') throw new Error('Invalid ranking cache mode.');
                 const world=worldFor(base),key=includeVillages ? world : world+'|resources',normalized=normalizeRows(rows,base);
-                const records=normalized.map(row=>({id:row.id,name:row.name,classes:row.classes,tribe:row.tribe ? {id:row.tribe.id,name:row.tribe.name} : null,scavenge:row.scavenge,loot:row.loot,villages:row.villages,total:row.total,scavengeDate:row.scavengeDate,lootDate:row.lootDate,villagesDate:row.villagesDate}));
-                await transaction('readwrite',store=>store.put({schema,world,complete:true,loadedAt,includeVillages,rows:records},key),options.signal);
+                const records=publicRecords(normalized);
+                return transaction('readwrite',(store,setResult,fail)=>{
+                    const read=store.get(key);
+                    read.onsuccess=()=>{
+                        try{
+                            const previous=normalizedSnapshot(read.result,base,world,includeVillages);
+                            const storedPrevious=previous?{schema,world,complete:true,loadedAt:previous.loadedAt,includeVillages,rows:publicRecords(previous.rows)}:undefined;
+                            const snapshot={schema,world,complete:true,loadedAt,includeVillages,rows:records};
+                            if(storedPrevious)snapshot.previous=storedPrevious;
+                            const write=store.put(snapshot,key);
+                            write.onsuccess=()=>setResult({previous});
+                        }catch(error){fail(error);}
+                    };
+                },options.signal);
             }
         };
     }
@@ -723,13 +753,13 @@
         const tribeSelect=add('select',undefined,tribeFilter);tribeSelect.dataset.field='tribe';tribeSelect.name='sg-filter-tribe';tribeSelect.setAttribute('aria-label','Filter tribe');
         const villageLabel=add('label',undefined,actions),includeVillages=add('input',undefined,villageLabel);includeVillages.type='checkbox';includeVillages.name='sg-include-villages';includeVillages.dataset.field='include-villages';includeVillages.checked=true;villageLabel.append(document.createTextNode('Load village counts'));
         const intervalLabel=add('label','Request interval ',actions),requestInterval=add('select',undefined,intervalLabel);requestInterval.name='sg-request-interval';requestInterval.dataset.field='request-interval';
-        for(const [value,title] of [[100,'100 ms (trial)'],[300,'300 ms (previous)']]){const option=add('option',title,requestInterval);option.value=String(value);}
+        for(const [value,title] of [[100,'100 ms (trial)'],[300,'300 ms (previous)'],[50,'50 ms (trial)'],[25,'25 ms (trial)']]){const option=add('option',title,requestInterval);option.value=String(value);}
         const maximumLabel=add('label','Maximum requests ',actions),maximumRequests=add('select',undefined,maximumLabel);maximumRequests.name='sg-maximum-requests';maximumRequests.dataset.field='maximum-requests';
-        for(const [value,title] of [[18,'18 (trial)'],[6,'6'],[3,'3 (previous)']]){const option=add('option',title,maximumRequests);option.value=String(value);}
+        for(const [value,title] of [[18,'18 (trial)'],[6,'6'],[3,'3 (previous)'],[32,'32 (trial)'],[64,'64 (trial)']]){const option=add('option',title,maximumRequests);option.value=String(value);}
         const output=add('div');
         let controller=null,todayController=null,ticker=null,epoch=0,todayEpoch=0,model=null,lastComplete=null,refreshing=false,page=0,pageSize=25,viewName='players',tribeOnly=false,lastFetchStartedAt=null,requestDelay=100,requestMaximum=18;
-        requestInterval.onchange=()=>{const value=Number(requestInterval.value);if(!controller&&!todayController&&!updateController&&[100,300].includes(value)){requestDelay=value;saveSettings();}requestInterval.value=String(requestDelay);};
-        maximumRequests.onchange=()=>{const value=Number(maximumRequests.value);if(!controller&&!todayController&&!updateController&&[3,6,18].includes(value)){requestMaximum=value;saveSettings();}maximumRequests.value=String(requestMaximum);};
+        requestInterval.onchange=()=>{const value=Number(requestInterval.value);if(!controller&&!todayController&&!updateController&&[25,50,100,300].includes(value)){requestDelay=value;saveSettings();}requestInterval.value=String(requestDelay);};
+        maximumRequests.onchange=()=>{const value=Number(maximumRequests.value);if(!controller&&!todayController&&!updateController&&[3,6,18,32,64].includes(value)){requestMaximum=value;saveSettings();}maximumRequests.value=String(requestMaximum);};
         const queries={players:'',tribes:''},drafts={players:'',tribes:''};
         const viewer=window.game_data?.player,currentURL=window.location.href;
         const settingsURL=new URL(currentURL),settingsWorld=/^[a-z0-9_-]{1,40}$/i.test(window.game_data?.world||'')?window.game_data.world:settingsURL.hostname;
@@ -737,7 +767,7 @@
         let savedSettings=null;
         try{
             const value=JSON.parse(window.localStorage.getItem(settingsKey));
-            if(value?.version===1&&[25,50,100,250].includes(value.pageSize)&&['players','tribes'].includes(value.view)&&typeof value.tribeOnly==='boolean'&&typeof value.selectedTribe==='string'&&/^(?:[1-9]\d{0,19})?$/.test(value.selectedTribe)&&typeof value.includeVillages==='boolean'&&[100,300].includes(value.requestDelay)&&[3,6,18].includes(value.requestMaximum))savedSettings=value;
+            if(value?.version===1&&[25,50,100,250].includes(value.pageSize)&&['players','tribes'].includes(value.view)&&typeof value.tribeOnly==='boolean'&&typeof value.selectedTribe==='string'&&/^(?:[1-9]\d{0,19})?$/.test(value.selectedTribe)&&typeof value.includeVillages==='boolean'&&[25,50,100,300].includes(value.requestDelay)&&[3,6,18,32,64].includes(value.requestMaximum))savedSettings=value;
         }catch{/* Preferences must never prevent loading or restoring rankings. */}
         if(savedSettings){pageSize=savedSettings.pageSize;viewName=savedSettings.view;tribeOnly=savedSettings.tribeOnly;includeVillages.checked=savedSettings.includeVillages;requestDelay=savedSettings.requestDelay;requestMaximum=savedSettings.requestMaximum;}
         requestInterval.value=String(requestDelay);maximumRequests.value=String(requestMaximum);
@@ -868,7 +898,8 @@
         const prepare=(rows,meta)=>{
             const datasets={players:rows,tribes:aggregateTribes(rows)},maxima={};
             for(const name of ['players','tribes'])maxima[name]=datasets[name].reduce((max,row)=>({scavenge:Math.max(max.scavenge,row.scavenge),loot:Math.max(max.loot,row.loot),total:Math.max(max.total,row.total)}),{scavenge:0,loot:0,total:0});
-            return {includeVillages:true,...meta,rows,datasets,maxima,loadedTimeText:meta.complete?new Date(meta.loadedAt).toLocaleString():'',unaffiliated:rows.length-datasets.tribes.reduce((sum,row)=>sum+row.members,0)};
+            const previous=meta.complete&&Array.isArray(meta.previous?.rows)&&Number.isSafeInteger(meta.previous.loadedAt)&&meta.previous.loadedAt>0&&!Number.isNaN(new Date(meta.previous.loadedAt).getTime())&&(meta.previous.includeVillages!==false)===(meta.includeVillages!==false)?meta.previous:null;
+            return {includeVillages:true,...meta,previous,changes:previous?compareSnapshots(rows,previous.rows):null,rows,datasets,maxima,loadedTimeText:meta.complete?new Date(meta.loadedAt).toLocaleString():'',unaffiliated:rows.length-datasets.tribes.reduce((sum,row)=>sum+row.members,0)};
         };
         const percentageFormat=new Intl.NumberFormat(undefined,{maximumFractionDigits:2});
         const withPercentage=(value,maximum)=>{
@@ -900,6 +931,7 @@
             const controls=add('div',undefined,output);controls.dataset.role='pagination';controls.style.cssText='display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-bottom:6px;';
             output.append(todaySection);
             if(!entries.length)add('p',`No matching ${isTribe?'tribes':'players'}. Clear the search or adjust the filters.`,output);
+            const comparison=add('div',preview?'Changes: — (available after a complete load).':model.previous?`Changes since ${new Date(model.previous.loadedAt).toLocaleString()}${model.previous.saved===false?' (previous snapshot not saved in this browser)':''}.${isTribe?' Tribe changes include membership changes.':''}`:'Changes: — (no previous complete snapshot in this world and mode).',output);comparison.dataset.role='snapshot-comparison';comparison.style.cssText='font-size:90%;margin:4px 0;';
             const table=add('table',undefined,output);table.dataset.role='ranking-table';table.className='vis';table.style.width='100%';
             const head=add('thead',undefined,table),hr=add('tr',undefined,head);
             const headers=isTribe?['Rank','Tribe','Combined total','Plundered record','Villages plundered','Scavenged record',preview?'Players loaded':'Players listed']:['Rank','Player','Tribe','Combined total','Plundered record','Villages plundered','Resource date','Scavenged record','Date'];
@@ -913,13 +945,21 @@
                 return (key==='total'&&row.pending?.total?'≥ ':'')+row[key].toLocaleString();
             };
             const dateCell=(row,key,pending,tr)=>{const cell=add('td',preview&&row.pending?.[pending]?'…':row[key],tr);if(model.complete)cell.title=`Record date as displayed at snapshot load time: ${model.loadedTimeText}. Relative dates refer to that snapshot.`;return cell;};
+            const change=(cell,row,kind)=>{
+                const delta=model.changes?.[viewName].get(String(row.id));if(!delta)return;
+                const value=kind==='rank'?delta.rankDelta:delta.totalDelta;
+                const text=delta.isNew?'New':kind==='rank'?(value>0?'↑'+value.toLocaleString():value<0?'↓'+(-value).toLocaleString():'='):(value>0?'+':'')+value.toLocaleString();
+                const label=delta.isNew?'New entry since the previous complete snapshot':kind==='rank'?(value>0?`Rank improved by ${value}`:value<0?`Rank fell by ${-value}`:'Rank unchanged'):`Total resources changed by ${value>0?'+':''}${value.toLocaleString()}`;
+                const indicator=add('small',' '+text,cell);indicator.dataset.role=kind+'-change';indicator.setAttribute('aria-label',label);indicator.style.cssText='display:block;font-weight:normal;white-space:nowrap;';
+            };
             for(const row of entries.slice(page*pageSize,(page+1)*pageSize)){
                 const tr=add('tr',undefined,body);
                 if(isTribe&&viewer?.ally&&String(viewer.ally)!=='0'&&row.id===String(viewer.ally)){tr.className='lit2';tr.title='Your tribe';tr.tabIndex=-1;selfRow=tr;}
                 else if(!isTribe&&viewer&&row.id===String(viewer.id)){tr.className='lit';tr.title='Your player';tr.tabIndex=-1;selfRow=tr;}
                 else if(!isTribe&&viewer?.ally&&String(viewer.ally)!=='0'&&row.tribe?.id===String(viewer.ally)){tr.className='lit2';tr.title='Your tribe';}
-                add('td',preview?'—':String(row.rank),tr);link(add('td',undefined,tr),row);if(!isTribe)link(add('td',undefined,tr),row.tribe);
+                const rankCell=add('td',preview?'—':String(row.rank),tr);change(rankCell,row,'rank');link(add('td',undefined,tr),row);if(!isTribe)link(add('td',undefined,tr),row.tribe);
                 const total=add('td',undefined,tr);total.classList.add('nowrap');add('strong',number(row,'total'),total);
+                change(total,row,'total');
                 add('td',number(row,'loot'),tr).classList.add('nowrap');
                 const villagePending=preview&&!isTribe&&row.pending?.villages;
                 const villageText=!model.includeVillages?'Not loaded':villagePending?'…':(preview&&isTribe?'≥ ':'')+row.villages.toLocaleString();
@@ -1013,9 +1053,10 @@
                     }catch(error){if(runController.signal.aborted)throw error;todayFailed=true;if(active()&&todayEpoch===todayToken)setToday('unavailable',null,error.message);}
                 }
                 aborted(runController.signal);if(!active())return;
-                const loadedAt=Date.now(),prepared=prepare(rows,{complete:true,cached:false,loadedAt,saved:false,includeVillages:runIncludeVillages});
+                const baseline=lastComplete?.complete&&lastComplete.includeVillages===runIncludeVillages?{rows:lastComplete.rows,loadedAt:lastComplete.loadedAt,includeVillages:runIncludeVillages,saved:lastComplete.saved}:null;
+                const loadedAt=Date.now();let prepared=prepare(rows,{complete:true,cached:false,loadedAt,saved:false,includeVillages:runIncludeVillages,previous:baseline});
                 progressText='Saving complete ranking snapshot.';updateStatus();
-                try {await cache.write(current.href,rows,loadedAt,{complete:true,includeVillages:runIncludeVillages,signal:runController.signal});prepared.saved=true;}
+                try {const written=await cache.write(current.href,rows,loadedAt,{complete:true,includeVillages:runIncludeVillages,signal:runController.signal});prepared=prepare(rows,{complete:true,cached:false,loadedAt,saved:true,includeVillages:runIncludeVillages,previous:written&&Object.hasOwn(written,'previous')?written.previous:baseline});}
                 catch(error){if(runController.signal.aborted)throw error;notice(`Cache could not be saved: ${error.message}. Fresh results are available; any previous saved snapshot remains unchanged.`);}
                 aborted(runController.signal);if(!active())return;
                 refreshing=false;install(prepared);clearTicker();
@@ -1033,7 +1074,7 @@
                 let saved=await cache.read(currentURL,{includeVillages:requested});
                 if(startup&&!saved&&requested&&panel.isConnected&&epoch===hydrationEpoch&&!controller)saved=await cache.read(currentURL,{includeVillages:false});
                 if(!saved||!panel.isConnected||epoch!==hydrationEpoch||controller)return;
-                install(prepare(saved.rows,{complete:true,cached:true,loadedAt:saved.loadedAt,saved:true,includeVillages:saved.includeVillages!==false}));
+                install(prepare(saved.rows,{complete:true,cached:true,loadedAt:saved.loadedAt,saved:true,includeVillages:saved.includeVillages!==false,previous:saved.previous}));
                 status.textContent=`Cached snapshot: ${saved.rows.length.toLocaleString()} players.`;
             } catch(error){if(panel.isConnected&&epoch===hydrationEpoch&&!controller)notice(`Saved rankings unavailable: ${error.message}. Manual loading is still available.`);}
         };
@@ -1041,6 +1082,6 @@
         const initialEpoch=epoch,initialTodayEpoch=todayEpoch;updateTribeFilter();updateToday();render();restoreCached(true).then(()=>{if(nativeTodayContext&&panel.isConnected&&epoch===initialEpoch&&todayEpoch===initialTodayEpoch&&!controller&&!todayController)startToday();});
         if(updateLaunch)updateLaunch.mounted=panel;
     }
-    if (typeof module !== 'undefined' && module.exports) module.exports = {parseScore, gameURL, parsePage, combine, aggregateTribes, loadRankings, createRankingCache, parsePersonalToday, loadPersonalToday, mount};
+    if (typeof module !== 'undefined' && module.exports) module.exports = {parseScore, gameURL, parsePage, combine, aggregateTribes, compareSnapshots, loadRankings, createRankingCache, parsePersonalToday, loadPersonalToday, mount};
     else mount(window,undefined,undefined,undefined,entryUpdate);
 }());

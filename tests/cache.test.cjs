@@ -44,7 +44,8 @@ test('worlds are isolated and an empty complete snapshot can replace a full snap
  assert.equal(await cache.read(other),null);
  await cache.write(other,[record('7',50,70)],loadedAt+1000,{complete:true});
  assert.equal((await cache.read(base)).rows[0].id,'1');assert.equal((await cache.read(other)).rows[0].id,'7');
- await cache.write(base,[],loadedAt+2000,{complete:true});assert.deepEqual(await cache.read(base),{rows:[],loadedAt:loadedAt+2000,includeVillages:true});
+ const previous=await cache.read(base);
+ await cache.write(base,[],loadedAt+2000,{complete:true});assert.deepEqual(await cache.read(base),{rows:[],loadedAt:loadedAt+2000,includeVillages:true,previous});
 });
 test('full and resource-only snapshots use isolated keys and retain their mode',async()=>{
  const browser=env(),cache=createRankingCache(browser);
