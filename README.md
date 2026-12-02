@@ -58,13 +58,13 @@ Maintainers: preserve the `codex/combined-records` bootstrap channel and its sav
 
 #### Optional fixed version
 
-To test **v0.9.3** immediately, or keep it unchanged until you choose to update it, use this pinned launcher instead. Close the existing panel before launching it:
+To test **v0.9.5** immediately, or keep it unchanged until you choose to update it, use this pinned launcher instead. Close the existing panel before launching it:
 
 ```javascript
-javascript:(function(){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@5bd79b279a9587bdc46b4d2ab814a8a3da88da8d/scripts/combined-records.js';s.onload=function(){s.remove();};s.onerror=function(){s.remove();alert('Script could not load. The game may block this external host; do not disable browser security controls.');};document.head.appendChild(s);}());
+javascript:(function(){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@d3fff39ffff1972d216da5e7a991ced7470d6f42/scripts/combined-records.js';s.onload=function(){s.remove();};s.onerror=function(){s.remove();alert('Script could not load. The game may block this external host; do not disable browser security controls.');};document.head.appendChild(s);}());
 ```
 
-The pinned option uses immutable commit `5bd79b279a9587bdc46b4d2ab814a8a3da88da8d` and does not receive automatic updates. Keep the latest-version entry too if you want to return to automatic updates once its CDN cache catches up.
+The pinned option uses immutable commit `d3fff39ffff1972d216da5e7a991ced7470d6f42` and does not receive automatic updates. Keep the latest-version entry too if you want to return to automatic updates once its CDN cache catches up.
 
 If loading fails, check the error message. A CDN/network error or browser content-security restriction may prevent the launcher from running; do not disable browser security controls. An unavailable category or unsupported game layout stops the script without producing a partial ranking. If your account has no quickbar editor, this installation method is unavailable for that account. If collection stops on a pagination error, report the full panel message: it includes the category, collection/discovery phase, offset and row count without account tokens. Browser-extension messaging errors and blocked ad requests may be unrelated to the script.
 
