@@ -33,10 +33,10 @@ Files: scripts/combined-records.js mount/updateTribeFilter; tests/tribe-selector
 - [x] Validate selected own tribe, global/tied ranks, provisional previews and refresh updates.
 
 ## Task 3 — review, evidence and publication
-- [ ] Review both changes independently, fixing correctness issues with scoped checks.
-- [ ] Compare outputs/request counts and simulated slow-response duration with serial/category-only scheduling; no live speed claim without live evidence.
-- [ ] Update README, verification, version and pinned launcher; verify the hosted source matches.
-- [ ] Push to the existing dedicated branch/PR and monitor checks on the final head. Do not merge.
+- [x] Review both changes independently, fixing correctness issues with scoped checks.
+- [x] Compare outputs/request counts and simulated slow-response duration with serial/category-only scheduling; no live speed claim without live evidence.
+- [x] Update README, verification, version and pinned launcher.
+- Delivery gate: verify hosted source matches, push to the existing dedicated branch/PR and monitor checks on the final head. Record the outcome in the PR; do not merge.
 
 ## Task 4 — viewer's current-day resources (added before publication)
 Files: scripts/combined-records.js personal parser/reader and mount; tests/today.test.cjs and tests/today-ui.test.cjs.

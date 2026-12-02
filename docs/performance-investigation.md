@@ -13,3 +13,26 @@ The reported active-tab runs took 164.4 seconds without village counts and 250.1
 The evidence does not justify attributing the live slowdown to caching or previews. Page response latency, source traversal and browser work need to be measured during the same live run. Request pacing remains unchanged. For 405 requests, the minimum start-spacing budget alone is about 121 seconds; overlapping requests does not remove that floor.
 
 No live response-time breakdown was collected during this investigation. The overall completion timer includes cache saving; the measured formatting gains do not establish a fix for the reported live slowdown.
+
+## Shared-pool comparison for v0.9.0
+
+The next loader uses a global three-request pool with a bounded window of verified pages. Each category starts collection after its own discovery, and responses are consumed through the native pagination chain in order. The global 300 ms start interval is unchanged.
+
+An offline event-clock benchmark compares v0.8.3 with the pooled loader. The representative synthetic world has 112 + 145 + 145 source pages, including three additional boundary probes for 405 requests. It uses fixed response delays, no HTTP requests and no simulated CPU cost. Every scenario checks identical complete output hashes, no duplicate requests, at most three active requests and the same minimum start interval.
+
+| Simulated response delay | v0.8.3 elapsed | Pooled elapsed |
+| --- | ---: | ---: |
+| 120 ms | 121.32 s | 121.32 s |
+| 900 ms | 132.60 s | 122.10 s |
+| 1,500 ms | 220.20 s | 203.10 s |
+
+These are deterministic scheduling comparisons, not live speed guarantees. Gains are larger when source lengths are uneven and spare slots would otherwise sit idle. Fast responses already reach the pacing floor. Real server serialization, changing rankings, browser work and network behavior can change the result.
+
+Reproduce from the repository root:
+
+```sh
+git show 268c4c9:scripts/combined-records.js > /tmp/combined-records-v083.cjs
+node tools/benchmark-loading.cjs /tmp/combined-records-v083.cjs
+```
+
+The benchmark also includes an uneven 1 + 40 + 145-page dataset. Correctness tests separately cover delayed response bodies, reversed response order, count changes, malformed pages and cancelled/failed lookahead. A newly observed native next link into a previously empty probe boundary is verified again; this may add a boundary request on worlds that retain mechanical next links.

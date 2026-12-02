@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const launcher = fs.readFileSync('README.md', 'utf8').split(/\r?\n/).find(line => line.startsWith('javascript:'));
-const pinnedSource = 'https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@8e8705db1e93a0496d0f7fdf4157372cfa0aa9a3/scripts/combined-records.js';
+const pinnedSource = 'https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@4f02d4600c7037406b13af30deb97826bcfde518/scripts/combined-records.js';
 
 function runLauncher() {
  const appended = [], alerts = [];

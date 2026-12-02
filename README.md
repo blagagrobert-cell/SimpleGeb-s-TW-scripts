@@ -31,7 +31,7 @@ Use this launcher only in an environment where the Tribal Wars team permits deve
 3. Paste the entire single line below into the entry's URL/script field, including `javascript:`, and save it.
 
 ```javascript
-javascript:(function(){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@8e8705db1e93a0496d0f7fdf4157372cfa0aa9a3/scripts/combined-records.js';s.onload=function(){s.remove();};s.onerror=function(){s.remove();alert('Script could not load. The game may block this external host; do not disable browser security controls.');};document.head.appendChild(s);}());
+javascript:(function(){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@4f02d4600c7037406b13af30deb97826bcfde518/scripts/combined-records.js';s.onload=function(){s.remove();};s.onerror=function(){s.remove();alert('Script could not load. The game may block this external host; do not disable browser security controls.');};document.head.appendChild(s);}());
 ```
 
 4. Click **Combined records** from any game screen on the world you want to inspect. If you are elsewhere, it redirects to **Rankings → In a day**, preserving your village and sitter context. After that full page reload, click **Combined records** again to open the panel. If already on In a day, the panel opens immediately without changing the category or page.
@@ -40,7 +40,7 @@ javascript:(function(){var s=document.createElement('script');s.src='https://cdn
 
 **Cancel** stops loading; **Close** removes the panel. Reloading the game also removes it, while the quickbar entry remains available for another run. Loading must finish for all selected source rankings before a complete ranking is saved. A first-load preview is explicitly incomplete.
 
-The launcher loads the pinned GitHub source through jsDelivr as a standard external script; it does not use eval. It is pinned to commit `8e8705db1e93a0496d0f7fdf4157372cfa0aa9a3`, so later repository edits do not silently change the code it runs. To adopt a later version, replace the saved snippet with that version's published launcher, then reload the game page before launching it. The launcher is a development convenience, separate from the self-contained Script Library submission.
+The launcher loads the pinned GitHub source through jsDelivr as a standard external script; it does not use eval. It is pinned to commit `4f02d4600c7037406b13af30deb97826bcfde518`, so later repository edits do not silently change the code it runs. To adopt a later version, replace the saved snippet with that version's published launcher, then reload the game page before launching it. The launcher is a development convenience, separate from the self-contained Script Library submission.
 
 If loading fails, check the error message. A CDN/network error or browser content-security restriction may prevent the launcher from running; do not disable browser security controls. An unavailable category or unsupported game layout stops the script without producing a partial ranking. If your account has no quickbar editor, this installation method is unavailable for that account. If collection stops on a pagination error, report the full panel message: it includes the category, collection/discovery phase, offset and row count without account tokens. Browser-extension messaging errors and blocked ad requests may be unrelated to the script.
 
@@ -50,7 +50,7 @@ The repository must be public for this hosted launcher to work. A private reposi
 
 ### Saved world rankings and Refresh
 
-The first successful full load saves a snapshot in this browser's IndexedDB storage, separated by world. On later launches, the saved table appears automatically without fetching ranking pages. One compact status line shows the player count, **last loaded** time and village-count mode. Hover over the snapshot information for storage and date details. Relative record dates such as “yesterday” refer to that snapshot's load time, not necessarily today.
+The first successful full load saves a snapshot in this browser's IndexedDB storage, separated by world. On later launches, the saved table appears automatically without reloading the full ranking. The personal today row uses separate fresh values, as described below. One compact status line shows the player count, **last loaded** time and village-count mode. Hover over the snapshot information for storage and date details. Relative record dates such as “yesterday” refer to that snapshot's load time, not necessarily today.
 
 Use **Refresh** for fresh values. Your complete saved table remains usable while loading, and view/page-size choices are preserved. Fresh data replaces it only after successful full loading. Failed or cancelled refreshes do not overwrite the previous good snapshot. There is no automatic expiration or refresh; the displayed timestamp tells you how old the data is.
 
@@ -63,6 +63,14 @@ Without a saved snapshot, the script shows an **incomplete preview** after loadi
 Preview ranks are not final world ranks: rank cells show an em dash, leader percentages are withheld, missing components display as pending, and incomplete totals use a lower-bound marker. Tribe sums and loaded-player counts are provisional too. Only the complete final result is saved. Cancelling leaves any preview visibly incomplete.
 
 When a good cached snapshot exists, Refresh keeps showing that complete saved view instead of replacing it with a provisional preview. Background loading runs in the current game page; closing the panel or leaving the page stops the unfinished run.
+
+### Your resources today
+
+A small viewer-only table between pagination and the historical ranking shows **Total today**, **Plundered today**, **Villages plundered today** and **Scavenged today**. These come from the game's personal **My score today** fields, not the best-ever records below. Total adds the two resource values only; the village count is separate. The server date/time identifies when the values were read. All components must belong to the same server day; missing or unsupported values are unavailable, never assumed zero.
+
+Opening the panel on a native ranking page reads three fresh category pages for this row, including when a world snapshot is cached. Use **Refresh today** to update just these values without loading the full ranking. A full Load/Refresh reuses its first category-page responses for the personal row. If world village counts are disabled, only one additional village page is read for your personal count, not the full village ranking. Personal-only reads and full loading are serialized and retain the same 300 ms pace; there is no automatic polling. Cancel and Close stop pending work.
+
+The row always refers to your current player, including in Per tribe view or when other players are filtered. Its values are not stored in the shared world snapshot. The world's cached timestamp and the personal row's server timestamp describe separate reads.
 
 ### Player and tribe views
 
@@ -82,6 +90,8 @@ In Individual players, select a tribe from the dropdown beside **Show just tribe
 
 Search and filtering use the loaded/cached data only. They do not fetch ranking pages or save a filtered cache. World ranks and leader percentages remain the original global values; filtering does not promote the first match to rank 1 or 100%. Page size is preserved, while applying a search/filter returns to page1. If your own row is hidden by a filter, the self jump explains why it is disabled.
 
+Tribe options are reused during local navigation and filtering. New preview, completed or refreshed data updates their names and ranks.
+
 ### Leader comparisons
 
 The plundered record, scavenged record and combined total each show a percentage in parentheses beside the value. Each percentage compares that value with the highest value in its own column across the entire loaded ranking, regardless of the displayed page. Tied leaders show **100%**. For example, `750,000 (75%)` means three quarters of that column's leading record. Percentages use up to two decimals; if every value in a column is zero, the percentage is shown as an em dash.
@@ -94,13 +104,15 @@ Plundered resources are displayed as **resources (percentage of resource leader)
 
 Elapsed time is shown during loading and the total duration is shown on completion. Timing includes count discovery, network requests and parsing. Loading actions and the view selector share a spaced, wrapping toolbar. Pagination appears above the table: under the selector for individual players, and below the explanatory/exclusion text for tribes.
 
-Request starts are paced at least 300 ms apart globally, with up to three requests in flight across the three categories. Unlike an additional pause after each response, this counts network/parsing time toward the interval. It keeps all resource and village values; it does not reduce the number of source pages needed for a fresh complete load. A 402-request example still has roughly a two-minute pacing floor before any slower requests are considered.
+Request starts are paced at least 300 ms apart globally, with up to three requests in flight across all selected categories and pages. Unlike an additional pause after each response, this counts network/parsing time toward the interval. It keeps all resource and village values; it does not reduce the number of source pages needed for a fresh complete load. A 402-request example still has roughly a two-minute pacing floor before any slower requests are considered.
 
 ### Village counts and parallel loading
 
 **Load village counts** is enabled by default. Turn it off before Load/Refresh to fetch only the two resource rankings. Village cells then say **Not loaded**, rather than showing false zeroes. This can omit 145 of the 402 pages in the earlier example; source counts vary by world.
 
-Each active source category loads its pages sequentially, but the categories run concurrently. All categories share one request-start gate of at least 300 ms and at most three requests in flight. This overlaps slow network responses without creating a simultaneous burst. It does not promise a threefold speedup or remove the pacing floor. Cancellation or a fatal source failure stops sibling requests and queued starts.
+All categories share a pool of at most three requests and one request-start gate of at least 300 ms. Once regular page positions and a page count are verified, the loader can fetch a small window of pages ahead, using slots that would otherwise be idle. Responses are validated and added in native pagination order, even if they arrive out of order. Unverified pagination stays sequential within that category.
+
+Each category begins collection as soon as its own page-count discovery finishes. A discovered count never ends collection by itself: native next links still control traversal, and a newer link into a previously empty boundary requires verification. Cancellation or a fatal source failure stops and drains queued and active work before the run settles. Actual speed gains depend on response latency; the request pace remains unchanged.
 
 Full and resource-only snapshots are saved separately, so a resource-only refresh never replaces a good full cache. Snapshot notices identify whether village counts are included. Changing the option checks the relevant local cache without network requests; if none exists, the displayed snapshot remains and the next Refresh uses the selected mode. On launch the option defaults on, preferring a full cache and clearly labeling a resource-only fallback if that is the only saved data.
 
@@ -133,4 +145,4 @@ The [official Script Library FAQ](https://support.innogames.com/kb/TribalWars/en
 Submit the readable script and describe its metric, same-origin ranking requests, pagination delay, cancellation and error handling. Approval and live testing are separate steps; this repository does not claim either.
 ## Loading controls
 
-Up to three source categories load concurrently, with one sequential page stream per category and a shared minimum 300 ms between all request starts and a 20-second timeout per request. A run stops at 10,000 pages per category (at most 30,090 requests across three categories, including up to 30 extra page-count probes per category), or sooner at the end of each ranking. Cancellation, category mismatches, malformed records, repeated players, pagination gaps and request failures prevent publishing partial results. The table defaults to 25 players per output page, with 50, 100 and 250 also available. Page changes use the loaded results and do not request rankings again. These limits are implementation choices pending team review.
+A shared pool permits at most three active requests, with a minimum 300 ms between all request starts and a 20-second timeout per request. Verified pagination allows bounded lookahead while source rows are still consumed in order. A run stops at 10,000 pages per category, or sooner at the end of each ranking. Count discovery permits up to 30 probes per category. Cancellation, category mismatches, malformed records, repeated players, pagination gaps and request failures prevent publishing partial results. The table defaults to 25 players per output page, with 50, 100 and 250 also available. Page changes use the loaded results and do not request rankings again. These limits are implementation choices pending team review.
