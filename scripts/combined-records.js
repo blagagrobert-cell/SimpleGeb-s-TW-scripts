@@ -136,10 +136,8 @@
         });
     }
     async function loadRankings(options) {
-        const {url, fetch: fetchPage, parseHTML, signal, onProgress = () => {}, onPreview, onMetrics, includeVillages = true, concurrency = 3, delay = 300, clock = () => performance.now(), wait = pause} = options;
+        const {url, fetch: fetchPage, parseHTML, signal, onProgress = () => {}, onPreview, includeVillages = true, concurrency = 3, delay = 300, clock = () => performance.now(), wait = pause} = options;
         if(!Number.isInteger(concurrency) || concurrency<1) throw new Error('Invalid ranking concurrency.');
-        const startedAt=clock();
-        let responseMs=0,parseMs=0,mergeMs=0,previews=0,inFlight=0,maxInFlight=0;
         const controller=new AbortController(),runSignal=controller.signal;
         let failure=null;
         const stop=error=>{if(!failure) failure=error;controller.abort();};
@@ -156,16 +154,12 @@
             aborted(runSignal);
             const now=clock();
             if(!force && (overallPages-lastPreviewPages<10 || lastPreviewAt !== null && now-lastPreviewAt<1000)) return;
-            const mergeStarted=clock();let rows;
-            try {
-                rows=combine(...TYPES.map(type=>[...(states.find(state=>state.type===type)?.previewRows.values() || [])]));
-                for(const row of rows) {
-                    const known=TYPES.map(type=>{const state=states.find(item=>item.type===type);return Boolean(state && (state.done || state.previewRows.has(row.id)));});
-                    row.pending={scavenge:!known[0],loot:!known[1],villages:!known[2],total:!known[0] || !known[1]};
-                }
-            } finally {mergeMs+=clock()-mergeStarted;}
+            const rows=combine(...TYPES.map(type=>[...(states.find(state=>state.type===type)?.previewRows.values() || [])]));
+            for(const row of rows) {
+                const known=TYPES.map(type=>{const state=states.find(item=>item.type===type);return Boolean(state && (state.done || state.previewRows.has(row.id)));});
+                row.pending={scavenge:!known[0],loot:!known[1],villages:!known[2],total:!known[0] || !known[1]};
+            }
             lastPreviewAt=now;lastPreviewPages=overallPages;
-            previews++;
             onPreview({rows,complete:false,includeVillages,completedSources:Object.fromEntries(TYPES.map(type=>[type,states.find(state=>state.type===type)?.done || false])),loadedPages:overallPages,totalPages:overallTotal()});
         }
         const pageURL=(type,offset)=>gameURL(url,{screen:'ranking',mode:'in_a_day',type,offset});
@@ -208,7 +202,7 @@
             aborted(runSignal);
             if(state.cache.has(offset)) return state.cache.get(offset);
             const next=pageURL(state.type,offset);
-            let html,requestController,timeout,responsePromise,responseStarted=null;
+            let html,requestController,timeout,responsePromise;
             const cancelRequest=()=>requestController.abort();
             try {
                 await scheduleStart(()=>{
@@ -216,7 +210,6 @@
                     runSignal.addEventListener('abort',cancelRequest,{once:true});
                     timeout=setTimeout(cancelRequest,REQUEST_TIMEOUT_MS);
                     lastStartedAt=clock();requests++;
-                    responseStarted=lastStartedAt;inFlight++;maxInFlight=Math.max(maxInFlight,inFlight);
                     responsePromise=Promise.resolve(fetchPage(next,{credentials:'same-origin',signal:requestController.signal,redirect:'error'}));
                     responsePromise.catch(stop);
                 });
@@ -228,10 +221,9 @@
             finally {
                 clearTimeout(timeout);
                 runSignal.removeEventListener('abort',cancelRequest);
-                if(responseStarted !== null){responseMs+=clock()-responseStarted;inFlight--;}
             }
             aborted(runSignal);
-            let parsed;const parseStarted=clock();
+            let parsed;
             try {parsed=parsePage(parseHTML(html),next,state.type,probe,state.pageSize);}
             catch(error) {
                 if(error.code === 'UNSUPPORTED_RANKING_LAYOUT') error.message += ` [category=${state.type}; phase=${probe ? 'count-probe' : 'ranking-page'}; requested offset=${offset}]`;
@@ -239,7 +231,7 @@
                 // Keep the denominator unknown; ordinary collection errors remain fatal.
                 if(probe && ['UNSUPPORTED_RANKING_LAYOUT','UNSUPPORTED_RANKING_PAGINATION'].includes(error.code)) return {unsupported:true,reason:error.code};
                 throw error;
-            } finally {parseMs+=clock()-parseStarted;}
+            }
             // Never cache a clamped/ignored-offset response under the requested offset.
             if(!probe || parsed.empty || parsed.ordinal && parsed.actualOffset === offset) state.cache.set(offset,parsed);
             return parsed;
@@ -340,15 +332,9 @@
                 lists.set(state.type,rows);
             });
             aborted(runSignal);
-            const mergeStarted=clock();
-            try {return combine(...TYPES.map(type=>lists.get(type) || []));}
-            finally {mergeMs+=clock()-mergeStarted;}
+            return combine(...TYPES.map(type=>lists.get(type) || []));
         } finally {
             if(signal) signal.removeEventListener('abort',cancel);
-            if(typeof onMetrics === 'function') {
-                try {onMetrics({requests,responseMs,parseMs,mergeMs,previews,maxInFlight,elapsedMs:clock()-startedAt});}
-                catch(_) { /* Performance observers must not change ranking results or errors. */ }
-            }
         }
     }
     function createRankingCache(window) {
@@ -486,8 +472,6 @@
         const status=add('span','Ready. Load rankings to calculate totals.',summary);status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.title='Records can change while loading; this is not an atomic snapshot.';
         const snapshotInfo=add('span',undefined,summary);snapshotInfo.dataset.role='snapshot';snapshotInfo.hidden=true;snapshotInfo.style.display='none';
         const cacheNotice=add('p');cacheNotice.dataset.role='cache-notice';cacheNotice.hidden=true;cacheNotice.style.display='none';
-        const loadDetails=add('details');loadDetails.dataset.role='load-details';loadDetails.hidden=true;loadDetails.style.cssText='display:none;margin-bottom:12px;';
-        add('summary','Loading details',loadDetails);const timingText=add('p',undefined,loadDetails);
         const actions=add('div');actions.dataset.role='actions';actions.style.cssText='display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;';
         const buttons=add('div',undefined,actions);buttons.style.cssText='display:flex;align-items:center;gap:4px;';
         const load=add('button','Load rankings',buttons);load.dataset.action='load';load.type='button';
@@ -629,14 +613,6 @@
             const runEpoch=++epoch,runIncludeVillages=includeVillages.checked;notice('');refreshing=Boolean(lastComplete);
             if(!lastComplete){model=null;output.replaceChildren();snapshotInfo.hidden=true;view.disabled=true;}
             controller=new AbortController();const runController=controller,startedAt=window.performance.now();updateActions();updateSnapshotInfo();
-            let metrics=null,uiMs=0,savingMs=0;
-            loadDetails.hidden=false;loadDetails.style.display='';timingText.textContent='Collecting timings for this load.';
-            const displayWork=work=>{const start=window.performance.now();try{return work();}finally{uiMs+=window.performance.now()-start;}};
-            const updateDetails=()=>{
-                if(!panel.isConnected||epoch!==runEpoch)return;
-                const parts=metrics?[`${metrics.requests} requests`,`average response ${Math.round(metrics.responseMs/Math.max(1,metrics.requests))} ms (including download)`,`up to ${metrics.maxInFlight} in flight`,`page parsing ${formatDuration(metrics.parseMs)}`,`merging ${formatDuration(metrics.mergeMs)}`,`${metrics.previews} previews`]:['Request timings unavailable'];
-                timingText.textContent=parts.concat([`table updates ${formatDuration(uiMs)}`,`saving ${formatDuration(savingMs)}`]).join('; ')+'. Requests overlap, so response averages and processing times are not separate wall-clock phases. Timings are for this load only.';
-            };
             const elapsed=()=>formatDuration(window.performance.now()-startedAt);let progressText=refreshing?'Refreshing rankings; displaying the previous complete snapshot.':'Starting ranking load.';
             const active=()=>panel.isConnected&&epoch===runEpoch&&controller===runController&&!runController.signal.aborted;
             const updateStatus=()=>{if(active())status.textContent=`${progressText} Elapsed: ${elapsed()}.`;};
@@ -644,7 +620,7 @@
             try {
                 const current=new URL(window.location.href);
                 if(current.pathname!=='/game.php'||current.searchParams.get('screen')!=='ranking'||current.searchParams.get('mode')!=='in_a_day')throw new Error('Open Rankings → In a day before running this script.');
-                const options={url:current.href,includeVillages:runIncludeVillages,concurrency:3,fetch:window.fetch.bind(window),parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,onMetrics:value=>{if(panel.isConnected&&epoch===runEpoch){metrics=value;updateDetails();}},onProgress:p=>{
+                const options={url:current.href,includeVillages:runIncludeVillages,concurrency:3,fetch:window.fetch.bind(window),parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,onProgress:p=>{
                     if(p.phase==='discover')progressText=`Discovering page totals: ${CATEGORY_NAMES[p.type]}; ${p.requests} requests made.`;
                     else {const reason=p.unknownReasons?.length?` Totals unavailable: ${p.unknownReasons.map(item=>`${CATEGORY_NAMES[item.type]} (${item.code} at offset ${item.offset})`).join('; ')}.`:'';progressText=`Loading ${CATEGORY_NAMES[p.type]}: ${p.pages} of ${p.totalPages===null?'unknown':p.totalPages} pages; overall ${p.overallPages} of ${p.overallTotalPages===null?'unknown':p.overallTotalPages} pages; ${p.players} records in this category.${reason}`;}
                     if(p.categoryProgress?.length){
@@ -654,21 +630,19 @@
                     }
                     updateStatus();
                 }};
-                if(!lastComplete)options.onPreview=snapshot=>{if(active()&&snapshot.complete===false){displayWork(()=>install(prepare(snapshot.rows,{complete:false,cached:false,loadedAt:null,stopped:false,includeVillages:runIncludeVillages})));}};
+                if(!lastComplete)options.onPreview=snapshot=>{if(active()&&snapshot.complete===false){install(prepare(snapshot.rows,{complete:false,cached:false,loadedAt:null,stopped:false,includeVillages:runIncludeVillages}));}};
                 const rows=await loader(options);aborted(runController.signal);if(!active())return;
-                const loadedAt=Date.now(),prepared=displayWork(()=>prepare(rows,{complete:true,cached:false,loadedAt,saved:false,includeVillages:runIncludeVillages}));
+                const loadedAt=Date.now(),prepared=prepare(rows,{complete:true,cached:false,loadedAt,saved:false,includeVillages:runIncludeVillages});
                 progressText='Saving complete ranking snapshot.';updateStatus();
-                const savingStarted=window.performance.now();
                 try {await cache.write(current.href,rows,loadedAt,{complete:true,includeVillages:runIncludeVillages,signal:runController.signal});prepared.saved=true;}
                 catch(error){if(runController.signal.aborted)throw error;notice(`Cache could not be saved: ${error.message}. Fresh results are available; any previous saved snapshot remains unchanged.`);}
-                finally{savingMs=window.performance.now()-savingStarted;}
                 aborted(runController.signal);if(!active())return;
-                refreshing=false;displayWork(()=>install(prepared));clearTicker();
+                refreshing=false;install(prepared);clearTicker();
                 status.textContent=`Complete: ${rows.length.toLocaleString()} players. Loaded in ${elapsed()}.`;
             } catch(error) {
                 clearTicker();refreshing=false;
                 if(panel.isConnected&&epoch===runEpoch){if(model&&!model.complete)model.stopped=true;updateSnapshotInfo();const retained=lastComplete?' Previous complete snapshot remains displayed.':model?' Incomplete preview remains displayed; no complete snapshot was saved.':' No ranking produced.';status.textContent=runController.signal.aborted?`Cancelled after ${elapsed()}.${retained}`:`No ranking produced after ${elapsed()}: ${error.message}.${retained}`;}
-            } finally {clearTicker();updateDetails();if(controller===runController)controller=null;updateActions();}
+            } finally {clearTicker();if(controller===runController)controller=null;updateActions();}
         };
         load.onclick=startLoad;refresh.onclick=startLoad;
         (document.getElementById('content_value')||document.body).prepend(panel);
