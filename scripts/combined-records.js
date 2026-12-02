@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.6.0
+/* Simple Geb — Combined daily records v0.7.0
  * Script Library review candidate. No third-party requests or automatic game actions.
  * Records may have been achieved on different dates; this is not one day's income.
  */
@@ -424,7 +424,8 @@
         const viewLabel=add('label','View ',actions),view=add('select',undefined,viewLabel);view.dataset.field='view';view.name='sg-record-view';view.disabled=true;
         for(const [value,title] of [['players','Individual players'],['tribes','Per tribe']]){const option=add('option',title,view);option.value=value;}
         const output=add('div');
-        let controller=null,ticker=null,epoch=0,model=null,lastComplete=null,refreshing=false,page=0,pageSize=25,viewName='players';
+        let controller=null,ticker=null,epoch=0,model=null,lastComplete=null,refreshing=false,page=0,pageSize=25,viewName='players',tribeOnly=false;
+        const queries={players:'',tribes:''},drafts={players:'',tribes:''};
         const viewer=window.game_data?.player,currentURL=window.location.href;
         try {if(cache === undefined)cache=createRankingCache(window);}
         catch(error){cache={read:async()=>{throw error;},write:async()=>{throw error;}};}
@@ -448,18 +449,30 @@
             return `${value.toLocaleString()} (${percent})`;
         };
         const render=()=>{
+            const previousSearch=output.querySelector('[data-field="search"]');
+            const restoreSearchFocus=previousSearch===document.activeElement;
+            const caret=restoreSearchFocus?[previousSearch.selectionStart,previousSearch.selectionEnd]:null;
             output.replaceChildren();
             if(!model){view.disabled=true;return null;}
-            const isTribe=viewName==='tribes',entries=model.datasets[viewName],max=model.maxima[viewName],preview=!model.complete;
+            const isTribe=viewName==='tribes',allEntries=model.datasets[viewName],max=model.maxima[viewName],preview=!model.complete;
+            const ownTribe=viewer?.ally!=null && /^[1-9]\d*$/.test(String(viewer.ally))?String(viewer.ally):null;
+            const query=queries[viewName].toLowerCase();
+            const entries=allEntries.filter(row=>(isTribe||!tribeOnly||!ownTribe||row.tribe?.id===ownTribe)&&(!query||row.name.toLowerCase().includes(query)||(!isTribe&&row.tribe?.name.toLowerCase().includes(query))));
             const viewerId=isTribe?viewer?.ally:viewer?.id;
-            const viewerIndex=viewerId==null||String(viewerId)==='0'?-1:entries.findIndex(row=>row.id===String(viewerId));
+            const identified=viewerId!=null&&String(viewerId)!=='0';
+            const viewerIndex=identified?entries.findIndex(row=>row.id===String(viewerId)):-1;
+            const viewerHidden=identified&&viewerIndex<0&&allEntries.some(row=>row.id===String(viewerId));
             const pages=Math.max(1,Math.ceil(entries.length/pageSize));page=Math.min(page,pages-1);
             view.disabled=false;view.value=viewName;
             if(isTribe){
                 add('p',"Tribe totals sum listed members' personal daily records, potentially from different dates. Players listed counts resource-record contributors, not the full tribe roster.",output);
                 add('p',`${model.unaffiliated} ${preview?'loaded ':''}player${model.unaffiliated===1?'':'s'} without a tribe excluded from the tribe ranking.${preview?' Tribe sums and player counts are provisional.':''}`,output);
             }
-            const controls=add('div',undefined,output);controls.dataset.role='pagination';
+            if(query||(!isTribe&&tribeOnly&&ownTribe)) {
+                const summary=add('p',`${entries.length} of ${allEntries.length} ${isTribe?'tribes':'players'} match the current filters.${preview?' These loaded results are provisional.':' World ranks and leader percentages remain unchanged.'}`,output);summary.dataset.role='search-results';
+            }
+            const controls=add('div',undefined,output);controls.dataset.role='pagination';controls.style.cssText='display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-bottom:6px;';
+            if(!entries.length)add('p',`No matching ${isTribe?'tribes':'players'}. Clear the search or adjust the filters.`,output);
             const table=add('table',undefined,output);table.className='vis';table.style.width='100%';
             const head=add('thead',undefined,table),hr=add('tr',undefined,head);
             const headers=isTribe?['Rank','Tribe','Combined total','Plundered record','Villages plundered','Scavenged record',preview?'Players loaded':'Players listed']:['Rank','Player','Tribe','Combined total','Plundered record','Villages plundered','Resource date','Scavenged record','Date'];
@@ -499,10 +512,22 @@
             const jumpLabel=add('label',' Go to page ',jump),input=add('input',undefined,jumpLabel);input.type='number';input.min='1';input.max=String(pages);input.step='1';input.value=String(page+1);input.dataset.field='page-number';input.name='sg-page-number';input.autocomplete='off';input.style.width='5em';
             const go=add('button','Go',jump);go.type='submit';go.dataset.action='go';
             const self=add('button',isTribe?'Go to your tribe':'Go to yourself',controls);self.type='button';self.dataset.action='self';self.style.marginLeft='4px';self.disabled=viewerIndex<0;
-            if(self.disabled)self.title=isTribe?(!viewer?.ally||String(viewer.ally)==='0'?'Current tribe identity is unavailable.':preview?'Your tribe has not loaded yet.':'Your tribe is not listed in these records.'):(viewer?.id==null?'Current player identity is unavailable.':preview?'Your player has not loaded yet.':'Your player is not listed in these records.');
+            if(self.disabled)self.title=viewerHidden?`${isTribe?'Your tribe':'Your player'} is hidden by the current filters.`:isTribe?(!viewer?.ally||String(viewer.ally)==='0'?'Current tribe identity is unavailable.':preview?'Your tribe has not loaded yet.':'Your tribe is not listed in these records.'):(viewer?.id==null?'Current player identity is unavailable.':preview?'Your player has not loaded yet.':'Your player is not listed in these records.');
             self.onclick=()=>{if(viewerIndex<0)return;page=Math.floor(viewerIndex/pageSize);const row=render();row?.scrollIntoView?.({block:'center',behavior:'smooth'});row?.focus({preventScroll:true});};
+            const searchForm=add('form',undefined,controls);searchForm.dataset.role='search-form';searchForm.autocomplete='off';searchForm.style.cssText='display:inline-flex;align-items:center;gap:4px;margin-left:6px;';
+            const searchLabel=add('label','Search: ',searchForm),search=add('input',undefined,searchLabel);search.type='text';search.name='sg-record-search';search.autocomplete='off';search.dataset.field='search';search.value=drafts[viewName];search.placeholder=isTribe?'Tribe tag':'Player or tribe';search.style.width='12em';
+            search.oninput=()=>{drafts[viewName]=search.value;clearSearch.disabled=!search.value&&!queries[viewName];};
+            const searchGo=add('button','Go',searchForm);searchGo.type='submit';searchGo.dataset.action='search';
+            searchForm.onsubmit=event=>{event.preventDefault();drafts[viewName]=search.value;queries[viewName]=search.value.trim();page=0;render();};
+            const clearSearch=add('button','Clear',searchForm);clearSearch.type='button';clearSearch.dataset.action='clear-search';clearSearch.disabled=!drafts[viewName]&&!queries[viewName];clearSearch.onclick=()=>{queries[viewName]=drafts[viewName]='';page=0;render();};
+            if(!isTribe){
+                const tribeLabel=add('label',undefined,controls);tribeLabel.style.cssText='display:inline-flex;align-items:center;gap:4px;margin-left:6px;';
+                const only=add('input',undefined,tribeLabel);only.type='checkbox';only.name='sg-own-tribe';only.dataset.field='tribe-only';only.checked=tribeOnly;only.disabled=!ownTribe;if(only.disabled)only.title='Current tribe identity is unavailable; no own-tribe filter can be applied.';
+                tribeLabel.append(document.createTextNode('Show just tribe members'));only.onchange=()=>{tribeOnly=only.checked;page=0;render();};
+            }
             const error=add('span','',controls);error.dataset.role='page-error';error.setAttribute('role','alert');
             jump.noValidate=true;jump.onsubmit=event=>{event.preventDefault();const value=Number(input.value);if(!input.value.trim()||!Number.isInteger(value)||value<1||value>pages){error.textContent=` Enter a whole page number between 1 and ${pages}.`;return;}page=value-1;render();};
+            if(restoreSearchFocus){search.focus({preventScroll:true});if(caret[0]!==null)search.setSelectionRange(Math.min(caret[0],search.value.length),Math.min(caret[1],search.value.length));}
             return selfRow;
         };
         view.onchange=()=>{if(model&&model.datasets[view.value]){viewName=view.value;page=0;render();}};
