@@ -48,7 +48,7 @@ test('cancellation stops collection without returning a partial ranking',async()
  await assert.rejects(source.loadRankings({url:base,parseHTML:doc,signal:controller.signal,fetch:async()=>{calls++;}}),/abort|cancel/i);
  assert.equal(calls,0);
 });
-test('browser UI only renders completed totals and uses safe text',async()=>{
+test('browser UI starts empty and renders definitive totals on completion',async()=>{
  const dom=new JSDOM('<div id="content_value"></div>',{url:base,runScripts:'outside-only'});
  dom.window.fetch=async(url)=>({ok:true,url,text:async()=>page([['1','100']],'',new URL(url).searchParams.get('type'))});
  dom.window.eval(fs.readFileSync('scripts/combined-records.js','utf8'));
