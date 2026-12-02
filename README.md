@@ -44,7 +44,7 @@ This is the **latest-version launcher**. Keep your existing automatic snippet: i
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel title includes its running version, for example **Combined daily records v0.9.5**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
+The panel title includes its running version, for example **Combined daily records v0.9.6**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
 
 Use **Update** beside the version to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -58,13 +58,13 @@ Maintainers: preserve the `codex/combined-records` bootstrap channel and its sav
 
 #### Optional fixed version
 
-To test **v0.9.5** immediately, or keep it unchanged until you choose to update it, use this pinned launcher instead. Close the existing panel before launching it:
+To test **v0.9.6** immediately, or keep it unchanged until you choose to update it, use this pinned launcher instead. Close the existing panel before launching it:
 
 ```javascript
-javascript:(function(){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@d3fff39ffff1972d216da5e7a991ced7470d6f42/scripts/combined-records.js';s.onload=function(){s.remove();};s.onerror=function(){s.remove();alert('Script could not load. The game may block this external host; do not disable browser security controls.');};document.head.appendChild(s);}());
+javascript:(function(){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@75d1fc63800a5ce43864d372be9621778771ebe3/scripts/combined-records.js';s.onload=function(){s.remove();};s.onerror=function(){s.remove();alert('Script could not load. The game may block this external host; do not disable browser security controls.');};document.head.appendChild(s);}());
 ```
 
-The pinned option uses immutable commit `d3fff39ffff1972d216da5e7a991ced7470d6f42` and does not receive automatic updates. Keep the latest-version entry too if you want to return to automatic updates once its CDN cache catches up.
+The pinned option uses immutable commit `75d1fc63800a5ce43864d372be9621778771ebe3` and does not receive automatic updates. Keep the latest-version entry too if you want to return to automatic updates once its CDN cache catches up.
 
 If loading fails, check the error message. A CDN/network error or browser content-security restriction may prevent the launcher from running; do not disable browser security controls. An unavailable category or unsupported game layout stops the script without producing a partial ranking. If your account has no quickbar editor, this installation method is unavailable for that account. If collection stops on a pagination error, report the full panel message: it includes the category, collection/discovery phase, offset and row count without account tokens. Browser-extension messaging errors and blocked ad requests may be unrelated to the script.
 
