@@ -124,7 +124,7 @@ test('25 players default, page jumps and size changes navigate locally with inpu
  try {
   const tableRows=()=>panel.querySelectorAll('tbody tr');
   assert.equal(tableRows().length,25);
-  assert.deepEqual([...panel.querySelectorAll('thead th')].map(th=>th.textContent),['Rank','Player','Tribe','Combined total','Plundered record','Date','Scavenged record','Date']);
+  assert.deepEqual([...panel.querySelectorAll('thead th')].map(th=>th.textContent),['Rank','Player','Tribe','Combined total','Plundered record','Villages plundered','Resource date','Scavenged record','Date']);
   assert.ok(panel.querySelector('[data-action="previous"]').disabled);
   assert.equal(panel.querySelector('[data-field="page-size"]').value,'25');
   let jump=panel.querySelector('[data-field="page-number"]');
@@ -155,14 +155,14 @@ test('scavenged and total percentages use global column leaders across output pa
  const {dom,panel}=await loadedUI(input,{lootRows:loot});
  try {
   let first=panel.querySelector('tbody tr');
-  assert.match(first.cells[6].textContent,/\(71%\)/);
+  assert.match(first.cells[7].textContent,/\(71%\)/);
   assert.match(first.cells[3].textContent,/\(100%\)/);
   const playerOne=[...panel.querySelectorAll('tbody tr')].find(row=>row.cells[1].textContent==='Player 1');
-  assert.match(playerOne.cells[6].textContent,/\(100%\)/);
+  assert.match(playerOne.cells[7].textContent,/\(100%\)/);
   assert.match(playerOne.cells[3].textContent,/\(0\.99%\)/);
   panel.querySelector('[data-action="next"]').click();
   first=panel.querySelector('tbody tr');
-  assert.match(first.cells[6].textContent,/\(76%\)/);
+  assert.match(first.cells[7].textContent,/\(76%\)/);
   assert.equal(panel.querySelector('[data-field="page-number"]').value,'2');
  } finally {dom.window.close();}
 });
@@ -170,7 +170,7 @@ test('leader ties show 100 percent and zero column has an undefined percentage',
  const {dom,panel}=await loadedUI([['1','0'],['2','0']],{lootRows:[['1','10'],['2','10']]});
  try {
   for(const row of panel.querySelectorAll('tbody tr')) {
-   assert.match(row.cells[6].textContent,/\(—\)/);
+   assert.match(row.cells[7].textContent,/\(—\)/);
    assert.match(row.cells[3].textContent,/\(100%\)/);
   }
  } finally {dom.window.close();}
@@ -248,8 +248,9 @@ test('failed and cancelled discovery never publishes partial records',async()=>{
 test('plunder details show independent village record and date accessibly',async()=>{
  const {dom,panel}=await loadedUI([['1','100']],{lootRows:[['1','50']],villageRows:[['1','2204']],transformHTML:html=>html.includes('value="loot_vil" selected')?html.replace('yesterday','01.12.2026'):html});
  try {
-  const cell=panel.querySelector('tbody tr').cells[4];
-  assert.match(cell.textContent,/50 \(100%\) - 2,204/);
+  const row=panel.querySelector('tbody tr'),cell=row.cells[5];
+  assert.equal(row.cells[4].textContent,'50 (100%)');assert.equal(cell.textContent,'2,204');
+  assert.equal(row.cells[6].textContent,'yesterday');
   assert.match(cell.title,/best daily|Best daily/);assert.match(cell.title,/01.12.2026/);
   assert.match(cell.getAttribute('aria-label'),/01.12.2026/);
  } finally {dom.window.close();}
