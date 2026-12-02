@@ -31,7 +31,7 @@ Use this launcher only in an environment where the Tribal Wars team permits deve
 3. Paste the entire single line below into the entry's URL/script field, including `javascript:`, and save it.
 
 ```javascript
-javascript:(function(){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@5e7aaedeca9cbf5428087f98e3658bf5d3f7a247/scripts/combined-records.js';s.onload=function(){s.remove();};s.onerror=function(){s.remove();alert('Script could not load. The game may block this external host; do not disable browser security controls.');};document.head.appendChild(s);}());
+javascript:(function(){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@'+encodeURIComponent('codex/combined-records')+'/scripts/combined-records.js?v='+Date.now();s.onload=function(){s.remove();};s.onerror=function(){s.remove();alert('Script could not load. The game may block this external host; do not disable browser security controls.');};document.head.appendChild(s);}());
 ```
 
 4. Click **Combined records** from any game screen on the world you want to inspect. If you are elsewhere, it redirects to **Rankings → In a day**, preserving your village and sitter context. After that full page reload, click **Combined records** again to open the panel. If already on In a day, the panel opens immediately without changing the category or page.
@@ -40,7 +40,23 @@ javascript:(function(){var s=document.createElement('script');s.src='https://cdn
 
 **Cancel** stops loading; **Close** removes the panel. Reloading the game also removes it, while the quickbar entry remains available for another run. Loading must finish for all selected source rankings before a complete ranking is saved. A first-load preview is explicitly incomplete.
 
-The launcher loads the pinned GitHub source through jsDelivr as a standard external script; it does not use eval. It is pinned to commit `5e7aaedeca9cbf5428087f98e3658bf5d3f7a247`, so later repository edits do not silently change the code it runs. To adopt a later version, replace the saved snippet with that version's published launcher, then reload the game page before launching it. The launcher is a development convenience, separate from the self-contained Script Library submission.
+This is the **latest-version launcher**. If you installed an older pinned snippet, replace it once with the line above. Future updates published to the `codex/combined-records` channel load automatically on a new launch; you do not need to edit the quickbar again.
+
+To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
+
+The launcher loads a standard external script through jsDelivr without eval. Its timestamp query avoids reusing the browser's cached script URL. The publishing workflow separately refreshes the CDN after successful tests; CDN refresh/propagation can still briefly delay an update. The timestamp alone does not force the CDN to refresh. See [jsDelivr's caching documentation](https://github.com/jsdelivr/jsdelivr#caching). This hosted launcher is a development convenience, separate from the self-contained Script Library submission.
+
+Maintainers: `codex/combined-records` is the current publishing channel. Preserve this branch and URL if the PR is merged; deleting or renaming the channel requires a planned launcher migration.
+
+#### Optional fixed version
+
+To keep **v0.9.1** unchanged until you choose to update it, use this pinned launcher instead:
+
+```javascript
+javascript:(function(){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@5e7aaedeca9cbf5428087f98e3658bf5d3f7a247/scripts/combined-records.js';s.onload=function(){s.remove();};s.onerror=function(){s.remove();alert('Script could not load. The game may block this external host; do not disable browser security controls.');};document.head.appendChild(s);}());
+```
+
+The pinned option uses immutable commit `5e7aaedeca9cbf5428087f98e3658bf5d3f7a247` and does not receive automatic updates.
 
 If loading fails, check the error message. A CDN/network error or browser content-security restriction may prevent the launcher from running; do not disable browser security controls. An unavailable category or unsupported game layout stops the script without producing a partial ranking. If your account has no quickbar editor, this installation method is unavailable for that account. If collection stops on a pagination error, report the full panel message: it includes the category, collection/discovery phase, offset and row count without account tokens. Browser-extension messaging errors and blocked ad requests may be unrelated to the script.
 
@@ -128,7 +144,7 @@ The native pages do not always provide a reliable total. If the script cannot ve
 
 ### Privacy and maintenance
 
-The script reads ranking pages from the current game origin only; the optional quickbar launcher above makes a separate request to jsDelivr to download the pinned GitHub script. It has no external runtime dependencies, telemetry or external stat service. Player names are rendered as text. Raw saved game pages, which may contain account/session data, must never be committed. Test fixtures use synthetic public-style records.
+The script reads ranking pages from the current game origin only; the optional quickbar launcher above makes a separate request to jsDelivr to download the published GitHub script or your chosen pinned version. The latest launcher's timestamp query contains no game/account context. It has no external runtime dependencies, telemetry or external stat service. Player names are rendered as text. Raw saved game pages, which may contain account/session data, must never be committed. Test fixtures use synthetic public-style records.
 
 ### Development
 
