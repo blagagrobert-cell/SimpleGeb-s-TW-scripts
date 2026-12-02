@@ -2,6 +2,8 @@
 
 Readable quality-of-life scripts by Simple Geb. First script: **Combined daily records**.
 
+Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blagagrobert-cell/SimpleGeb-s-TW-scripts).
+
 ## Combined daily records
 
 For each player, adds their best-ever single-day **resources scavenged** record to their best-ever single-day **resources plundered** record, then ranks players by the total, descending. These records may have been achieved on different dates. This does **not** show resources earned together on one day.
@@ -29,7 +31,7 @@ Use this launcher only in an environment where the Tribal Wars team permits deve
 3. Paste the entire single line below into the entry's URL/script field, including `javascript:`, and save it.
 
 ```javascript
-javascript:void(fetch('https://raw.githubusercontent.com/C4CI-Group-Belgium/SimpleGeb-s-TW-scripts/c761065ca09f05982b76ff5b865e30831cddf09c/scripts/combined-records.js').then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text();}).then(function(code){(0,eval)(code);}).catch(function(e){alert('Script failed to load: '+e.message);}));
+javascript:(function(){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@2b110b75df352254ac9774af1aac17d9019f92e3/scripts/combined-records.js';s.onload=function(){s.remove();};s.onerror=function(){s.remove();alert('Script could not load. The game may block this external host; do not disable browser security controls.');};document.head.appendChild(s);}());
 ```
 
 4. Open **Rankings → In a day** on the world you want to inspect.
@@ -38,11 +40,13 @@ javascript:void(fetch('https://raw.githubusercontent.com/C4CI-Group-Belgium/Simp
 
 **Cancel** stops loading; **Close** removes the panel. Reloading the game also removes it, while the quickbar entry remains available for another run. Loading must finish for all three source rankings before a combined table appears.
 
-The launcher downloads and executes code from GitHub. It is pinned to commit `c761065ca09f05982b76ff5b865e30831cddf09c`, so later repository edits do not silently change the code it runs. To adopt a later version, replace the saved snippet with that version's published launcher, then reload the game page before launching it. The launcher is a development convenience, separate from the self-contained Script Library submission.
+The launcher loads the pinned GitHub source through jsDelivr as a standard external script; it does not use eval. It is pinned to commit `2b110b75df352254ac9774af1aac17d9019f92e3`, so later repository edits do not silently change the code it runs. To adopt a later version, replace the saved snippet with that version's published launcher, then reload the game page before launching it. The launcher is a development convenience, separate from the self-contained Script Library submission.
 
-If loading fails, check the error message. A GitHub/network error or browser content-security restriction may prevent the launcher from running; do not disable browser security controls. An unavailable category or unsupported game layout stops the script without producing a partial ranking. If your account has no quickbar editor, this installation method is unavailable for that account. If collection stops on a pagination error, report the full panel message: it includes the category, collection/discovery phase, offset and row count without account tokens. Browser-extension messaging errors and blocked ad requests may be unrelated to the script.
+If loading fails, check the error message. A CDN/network error or browser content-security restriction may prevent the launcher from running; do not disable browser security controls. An unavailable category or unsupported game layout stops the script without producing a partial ranking. If your account has no quickbar editor, this installation method is unavailable for that account. If collection stops on a pagination error, report the full panel message: it includes the category, collection/discovery phase, offset and row count without account tokens. Browser-extension messaging errors and blocked ad requests may be unrelated to the script.
 
 The **Combined total** column appears directly after **Tribe**, followed by **Plundered record** and then **Scavenged record** (each with its resource-record date).
+
+The repository must be public for this hosted launcher to work. A private repository returns 404 to anonymous loaders. The game can still block the CDN host or quickbar execution under its [Content Security Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/script-src); this launcher does not bypass that policy. If blocked, use the game team's approved Script Library/testing route.
 
 ### Leader comparisons
 
@@ -60,7 +64,7 @@ The native pages do not always provide a reliable total. If the script cannot ve
 
 ### Privacy and maintenance
 
-The script reads ranking pages from the current game origin only; the optional quickbar launcher above makes a separate request to GitHub to download the script. It has no external runtime dependencies, telemetry or external stat service. Player names are rendered as text. Raw saved game pages, which may contain account/session data, must never be committed. Test fixtures use synthetic public-style records.
+The script reads ranking pages from the current game origin only; the optional quickbar launcher above makes a separate request to jsDelivr to download the pinned GitHub script. It has no external runtime dependencies, telemetry or external stat service. Player names are rendered as text. Raw saved game pages, which may contain account/session data, must never be committed. Test fixtures use synthetic public-style records.
 
 ### Development
 

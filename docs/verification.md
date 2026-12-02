@@ -35,3 +35,9 @@ The live screenshot reports a pagination gap, but does not identify its source r
 Only optional probe pagination gaps now fall back to unknown totals. Ordinary collection gaps remain fatal, with category, phase, requested/returned offsets, row count and next offset in the panel message. No account tokens or full HTML are logged. Category, challenge, HTTP, cancellation and invalid-row failures remain outside the fallback. No broad navigation changes were made.
 
 All 29 tests, syntax and whitespace checks pass; independent review found no blockers. The README launcher pins source c761065ca09f05982b76ff5b865e30831cddf09c. Live resolution needs a user retry; if it persists, the new diagnostic message will identify the category and position to inspect.
+## External launcher and personal repository
+The earlier fetch/eval launcher can be rejected by Content Security Policy. The repository was also private when checked, so anonymous hosted-source requests returned 404. At the user's explicit request it was made public, and the work is migrating to blagagrobert-cell/SimpleGeb-s-TW-scripts as its personal project home.
+
+The README now loads a pinned external script through jsDelivr without eval. Two VM tests (string code generation disabled) verify the fixed URL, script insertion, load/error cleanup and explanatory error handling. These prove launcher behavior, not acceptance by a live game's CSP. Browser security settings are not changed.
+
+The pinned commit 2b110b75df352254ac9774af1aac17d9019f92e3 contains the v0.3.1 pagination hotfix; it is retained in the migrated history. All original branches and Git history are copied without force-overwriting refs. A personal-repo PR replaces the organization-repo PR for ongoing work.
