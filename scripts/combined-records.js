@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.8.3
+/* Simple Geb — Combined daily records v0.9.0
  * Script Library review candidate. No third-party requests or automatic game actions.
  * Records may have been achieved on different dates; this is not one day's income.
  */
@@ -136,7 +136,7 @@
         });
     }
     async function loadRankings(options) {
-        const {url, fetch: fetchPage, parseHTML, signal, onProgress = () => {}, onPreview, includeVillages = true, concurrency = 3, delay = 300, clock = () => performance.now(), wait = pause} = options;
+        const {url, fetch: fetchPage, parseHTML, signal, onProgress = () => {}, onPreview, onFirstPage, includeVillages = true, concurrency = 3, delay = 300, clock = () => performance.now(), wait = pause} = options;
         if(!Number.isInteger(concurrency) || concurrency<1) throw new Error('Invalid ranking concurrency.');
         const controller=new AbortController(),runSignal=controller.signal;
         let failure=null;
@@ -145,7 +145,7 @@
         if(signal) signal.addEventListener('abort',cancel,{once:true});
         if(signal?.aborted) cancel();
         let requests=0, overallPages=0, lastStartedAt=null, lastPreviewAt=null, lastPreviewPages=0;
-        const states=TYPES.filter(type=>includeVillages || type!=='loot_vil').map(type=>({type,cache:new Map(),total:null,probes:0,pageSize:null,discoveryReason:null,previewRows:new Map(),done:false,pages:0}));
+        const states=TYPES.filter(type=>includeVillages || type!=='loot_vil').map(type=>({type,cache:new Map(),pending:new Map(),total:null,probes:0,pageSize:null,regular:false,discoveryReason:null,previewRows:new Map(),done:false,pages:0}));
         const overallTotal=()=>states.every(state=>state.total !== null) ? states.reduce((sum,state)=>sum+state.total,0) : null;
         const emit=(state,phase,pages=0,players=0)=>onProgress({phase,type:state.type,pages,totalPages:state.total,overallPages,overallTotalPages:overallTotal(),players,requests,discoveryReason:state.discoveryReason,categoryProgress:states.map(item=>({type:item.type,pages:item.pages,total:item.total,done:item.done})),unknownReasons:states.filter(item=>item.total === null && item.discoveryReason).map(item=>({type:item.type,...item.discoveryReason}))});
         // Preview rows are separate from traversal duplicate checks and are never definitive results.
@@ -163,16 +163,17 @@
             onPreview({rows,complete:false,includeVillages,completedSources:Object.fromEntries(TYPES.map(type=>[type,states.find(state=>state.type===type)?.done || false])),loadedPages:overallPages,totalPages:overallTotal()});
         }
         const pageURL=(type,offset)=>gameURL(url,{screen:'ranking',mode:'in_a_day',type,offset});
-        // A single gate owns the clock check AND actual fetch invocation, across all workers.
-        // It releases after starting a fetch, allowing response latency to overlap safely.
-        const startQueue=[];let starting=false;
-        function scheduleStart(start) {
-            return new Promise((resolve,reject)=>{startQueue.push({start,resolve,reject});pump();});
+        // All categories and lookahead pages share the start gate and response/body slots.
+        const limit=Math.min(concurrency,3),startQueue=[],outstanding=new Set();let starting=false,activeRequests=0;
+        function scheduleStart(ticket,start) {
+            return new Promise((resolve,reject)=>{startQueue.push({ticket,start,resolve,reject});pump();});
         }
         function pump() {
-            if(starting || !startQueue.length) return;
+            if(runSignal.aborted){for(const entry of startQueue.splice(0))entry.reject(failure || new Error('Loading cancelled.'));return;}
+            if(starting || activeRequests>=limit || !startQueue.length) return;
             starting=true;
-            const entry=startQueue.shift();
+            const required=startQueue.findIndex(entry=>entry.ticket.required);
+            const [entry]=startQueue.splice(required<0?0:required,1);
             async function invoke() {
                 aborted(runSignal);
                 while(lastStartedAt !== null) {
@@ -186,6 +187,7 @@
             }
             invoke().then(entry.resolve,error=>{stop(error);entry.reject(error);}).finally(()=>{starting=false;pump();});
         }
+        runSignal.addEventListener('abort',pump,{once:true});
         async function phase(work) {
             let index=0;
             const worker=async()=>{
@@ -198,14 +200,24 @@
             if(failure) throw failure;
         }
         // Every probe and collection request shares the same spacing, timeout and cancellation.
-        async function request(state,offset,probe=false) {
+        function request(state,offset,probe=false,lookahead=false) {
             aborted(runSignal);
-            if(state.cache.has(offset)) return state.cache.get(offset);
+            if(state.cache.has(offset)) return Promise.resolve(state.cache.get(offset));
+            const previous=state.pending.get(offset);
+            if(previous){if(!lookahead)previous.ticket.required=true;return previous.promise;}
+            const ticket={required:!lookahead},promise=fetchRequest(state,offset,probe,ticket);
+            state.pending.set(offset,{ticket,promise});outstanding.add(promise);
+            const settled=()=>{state.pending.delete(offset);outstanding.delete(promise);};
+            promise.then(settled,error=>{settled();stop(error);});
+            return promise;
+        }
+        async function fetchRequest(state,offset,probe,ticket) {
             const next=pageURL(state.type,offset);
-            let html,requestController,timeout,responsePromise;
+            let html,requestController,timeout,responsePromise,slot=false;
             const cancelRequest=()=>requestController.abort();
             try {
-                await scheduleStart(()=>{
+                await scheduleStart(ticket,()=>{
+                    activeRequests++;slot=true;
                     requestController=new AbortController();
                     runSignal.addEventListener('abort',cancelRequest,{once:true});
                     timeout=setTimeout(cancelRequest,REQUEST_TIMEOUT_MS);
@@ -221,16 +233,21 @@
             finally {
                 clearTimeout(timeout);
                 runSignal.removeEventListener('abort',cancelRequest);
+                if(slot){activeRequests--;pump();}
             }
             aborted(runSignal);
-            let parsed;
-            try {parsed=parsePage(parseHTML(html),next,state.type,probe,state.pageSize);}
+            let parsed,document;
+            try {document=parseHTML(html);parsed=parsePage(document,next,state.type,probe,state.pageSize);}
             catch(error) {
                 if(error.code === 'UNSUPPORTED_RANKING_LAYOUT') error.message += ` [category=${state.type}; phase=${probe ? 'count-probe' : 'ranking-page'}; requested offset=${offset}]`;
                 // Optional count probes may encounter unsupported navigation beyond the real list.
                 // Keep the denominator unknown; ordinary collection errors remain fatal.
                 if(probe && ['UNSUPPORTED_RANKING_LAYOUT','UNSUPPORTED_RANKING_PAGINATION'].includes(error.code)) return {unsupported:true,reason:error.code};
                 throw error;
+            }
+            if(offset===0 && (!parsed.ordinal || parsed.actualOffset===0) && typeof onFirstPage==='function') {
+                try {onFirstPage({type:state.type,document});}
+                catch(_) { /* Optional personal statistics must not change complete ranking results. */ }
             }
             // Never cache a clamped/ignored-offset response under the requested offset.
             if(!probe || parsed.empty || parsed.ordinal && parsed.actualOffset === offset) state.cache.set(offset,parsed);
@@ -246,6 +263,7 @@
             if(!first.next) {total(1);emit(state,'discover');return;}
             if(!first.ordinal) {unknown('non-ordinal-ranks',0);return;}
             if(!size || first.actualOffset !== 0 || Number(new URL(first.next).searchParams.get('offset')) !== size) {unknown('unsupported-first-page',0);return;}
+            state.regular=true;
             let lower=0,upper=null,index=1;
             async function probe(page) {
                 const offset=page*size;
@@ -297,10 +315,10 @@
                 });
                 emitPreview(true);
             }
-            // Discover selected denominators together, then traverse each source sequentially.
-            await phase(discover);
             const lists=new Map();
             await phase(async state=>{
+                // A ready category can collect while another is still discovering its count.
+                await discover(state);
                 const rows=[],players=new Set(),visited=new Set();
                 let next=pageURL(state.type,0),pages=0,previousShort=false;
                 while(next) {
@@ -308,7 +326,18 @@
                     if(visited.has(next) || visited.size>=MAX_PAGES_PER_CATEGORY) throw new Error('Repeated or excessive ranking pages.');
                     visited.add(next);
                     const offset=Number(new URL(next).searchParams.get('offset'));
-                    const parsed=await request(state,offset);
+                    const required=request(state,offset);
+                    // Bound lookahead by both a verified regular layout and the current count hint.
+                    // Results are only consumed through the native chain below, in order.
+                    if(state.regular && state.total !== null && limit>1) {
+                        for(let ahead=1;ahead<limit;ahead++) {
+                            const page=offset/state.pageSize+ahead;
+                            if(page>=state.total || page>=MAX_PAGES_PER_CATEGORY)break;
+                            request(state,page*state.pageSize,false,true);
+                        }
+                    }
+                    const parsed=await required;
+                    if(parsed.ordinal && parsed.actualOffset!==offset)throw new Error(`Ranking returned a different page position [category=${state.type}; requested offset=${offset}; returned offset=${parsed.actualOffset}]; no complete ranking can be produced.`);
                     // Empty boundary probes are not extra loaded record pages.
                     if(parsed.empty && pages>0) {state.total=pages;state.discoveryReason=null;state.done=true;emit(state,'load',pages,rows.length);emitPreview(true);break;}
                     if(previousShort && !parsed.empty) throw new Error(`Incomplete source page followed by records [category=${state.type}; phase=ranking-page; offset=${offset}]; no complete ranking can be produced.`);
@@ -319,8 +348,9 @@
                     }
                     if(!parsed.rows.length && parsed.next) throw new Error('Empty page with more ranking pages.');
                     next=parsed.next;
-                    // Reuse a verified empty boundary instead of following a mechanical next link into it.
-                    if(next && state.cache.get(Number(new URL(next).searchParams.get('offset')))?.empty) next=null;
+                    // A newer positive next link may contradict an earlier empty discovery probe.
+                    // Recheck that boundary instead of silently truncating a growing ranking.
+                    if(next && state.cache.get(Number(new URL(next).searchParams.get('offset')))?.empty)state.cache.delete(Number(new URL(next).searchParams.get('offset')));
                     previousShort=Boolean(next && state.pageSize !== null && parsed.rows.length<state.pageSize);
                     pages++;state.pages=pages;overallPages++;
                     // Follow native navigation even when the discovered boundary has changed.
@@ -331,10 +361,17 @@
                 }
                 lists.set(state.type,rows);
             });
+            while(outstanding.size)await Promise.allSettled([...outstanding]);
+            if(failure)throw failure;
             aborted(runSignal);
             return combine(...TYPES.map(type=>lists.get(type) || []));
+        } catch(error) {
+            stop(error);
+            while(outstanding.size)await Promise.allSettled([...outstanding]);
+            throw failure || error;
         } finally {
             if(signal) signal.removeEventListener('abort',cancel);
+            runSignal.removeEventListener('abort',pump);
         }
     }
     function createRankingCache(window) {
@@ -453,7 +490,62 @@
         const minutes=Math.floor(seconds/60);
         return minutes ? `${minutes}m ${(seconds-minutes*60).toFixed(1)}s` : `${seconds.toFixed(1)}s`;
     }
-    function mount(window, cache, loader = loadRankings) {
+    function parsePersonalToday(document,type) {
+        if(!TYPES.includes(type))throw new Error('Unsupported personal category.');
+        if(document.querySelector('#bot_check, #bot_protection, .g-recaptcha, iframe[src*="captcha"], #login_form, input[type="password"], .error_box'))throw new Error('Today values unavailable: game returned a login, verification or error page.');
+        const select=[...document.querySelectorAll('select')].find(el=>el.querySelector('option[value="scavenge"], option[value="loot_res"], option[value="loot_vil"]'));
+        if(!select||select.value!==type)throw new Error('Today values unavailable: wrong resource category.');
+        const table=document.querySelector('#in_a_day_ranking_table'),paragraph=table?.previousElementSibling;
+        const score=paragraph?.querySelector(':scope > b');
+        if(!table||table.querySelectorAll('tr:first-child th').length!==5||paragraph?.tagName!=='P'||paragraph.children.length!==1||score!==paragraph.firstElementChild||![...paragraph.childNodes].some(node=>node.nodeType===3&&/\p{L}/u.test(node.textContent)))throw new Error('Today values unavailable: own current-day score is missing.');
+        const dateText=document.querySelector('#serverDate')?.textContent.trim(),time=document.querySelector('#serverTime')?.textContent.trim();
+        const match=/^(\d{1,2})([./])(\d{1,2})\2(\d{4})$/.exec(dateText||'');
+        if(!match||!/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(time||''))throw new Error('Today values unavailable: unsupported server date or time.');
+        const day=Number(match[1]),month=Number(match[3]),year=Number(match[4]),date=new Date(Date.UTC(year,month-1,day));
+        if(year<1970||date.getUTCFullYear()!==year||date.getUTCMonth()!==month-1||date.getUTCDate()!==day)throw new Error('Today values unavailable: invalid server date.');
+        return {type,value:parseScore(score.textContent),date:`${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`,time};
+    }
+    function validatePersonalTodayPart(part,type) {
+        if(!TYPES.includes(type)||!part||part.type!==type||!Number.isSafeInteger(part.value)||part.value<0||typeof part.date!=='string'||typeof part.time!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(part.date)||!/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(part.time))throw new Error('Invalid initial personal today value.');
+        const [year,month,day]=part.date.split('-').map(Number),date=new Date(Date.UTC(year,month-1,day));
+        if(year<1970||date.getUTCFullYear()!==year||date.getUTCMonth()!==month-1||date.getUTCDate()!==day)throw new Error('Invalid initial personal today date.');
+        return {type,value:part.value,date:part.date,time:part.time};
+    }
+    function pairPersonalToday(values) {
+        if(TYPES.some(type=>!values.has(type)))throw new Error('Today values unavailable: all three categories are required.');
+        const [scavenge,loot,villages]=TYPES.map(type=>validatePersonalTodayPart(values.get(type),type));
+        if(scavenge.date!==loot.date||scavenge.date!==villages.date)throw new Error('Today values unavailable: server day changed between reads. Refresh today again.');
+        const total=scavenge.value+loot.value;
+        if(!Number.isSafeInteger(total))throw new Error('Today resource total exceeds the supported integer range.');
+        const times=[scavenge.time,loot.time,villages.time].sort();
+        return {scavenge:scavenge.value,loot:loot.value,villages:villages.value,total,date:scavenge.date,time:times[0]===times[2]?times[0]:times[0]+'–'+times[2]};
+    }
+    async function loadPersonalToday(options) {
+        const {url,fetch:fetchPage,parseHTML,signal,initialValues,clock=()=>performance.now(),wait=pause,delay=300}=options;
+        aborted(signal);
+        if(initialValues!==undefined&&!(initialValues instanceof Map))throw new Error('Invalid initial personal today values.');
+        const values=new Map([...(initialValues||[])].map(([type,part])=>[type,validatePersonalTodayPart(part,type)]));let lastStartedAt=null;
+        if(new Set([...values.values()].map(part=>part.date)).size>1)throw new Error('Today values unavailable: initial server days differ.');
+        for(const type of TYPES) {
+            if(values.has(type))continue;
+            aborted(signal);
+            while(lastStartedAt!==null&&delay-(clock()-lastStartedAt)>0){await wait(delay-(clock()-lastStartedAt),signal);aborted(signal);}
+            const controller=new AbortController(),cancel=()=>controller.abort(),next=gameURL(url,{screen:'ranking',mode:'in_a_day',type,offset:0});
+            signal?.addEventListener('abort',cancel,{once:true});
+            const timeout=setTimeout(cancel,REQUEST_TIMEOUT_MS);
+            let html;
+            try {
+                aborted(signal);lastStartedAt=clock();
+                const response=await fetchPage(next,{credentials:'same-origin',redirect:'error',cache:'no-store',signal:controller.signal});
+                if(!response.ok)throw new Error(`Today request failed (${response.status}).`);
+                if(response.url&&new URL(response.url).origin!==new URL(url).origin)throw new Error('Unexpected today ranking redirect.');
+                html=await response.text();
+            } finally {clearTimeout(timeout);signal?.removeEventListener('abort',cancel);}
+            aborted(signal);values.set(type,parsePersonalToday(parseHTML(html),type));
+        }
+        return pairPersonalToday(values);
+    }
+    function mount(window, cache, loader = loadRankings, todayLoader = loadPersonalToday) {
         const launchURL=new URL(window.location.href);
         if(launchURL.pathname.endsWith('/game.php') && (launchURL.searchParams.get('screen')!=='ranking' || launchURL.searchParams.get('mode')!=='in_a_day')) {
             // Full game navigation ends this execution; click the quickbar again after arrival.
@@ -485,20 +577,62 @@
         const tribeSelect=add('select',undefined,tribeFilter);tribeSelect.dataset.field='tribe';tribeSelect.name='sg-filter-tribe';tribeSelect.setAttribute('aria-label','Filter tribe');
         const villageLabel=add('label',undefined,actions),includeVillages=add('input',undefined,villageLabel);includeVillages.type='checkbox';includeVillages.name='sg-include-villages';includeVillages.dataset.field='include-villages';includeVillages.checked=true;villageLabel.append(document.createTextNode('Load village counts'));
         const output=add('div');
-        let controller=null,ticker=null,epoch=0,model=null,lastComplete=null,refreshing=false,page=0,pageSize=25,viewName='players',tribeOnly=false;
+        let controller=null,todayController=null,ticker=null,epoch=0,todayEpoch=0,model=null,lastComplete=null,refreshing=false,page=0,pageSize=25,viewName='players',tribeOnly=false,lastFetchStartedAt=null;
         const queries={players:'',tribes:''},drafts={players:'',tribes:''};
         const viewer=window.game_data?.player,currentURL=window.location.href;
+        const nativeTodayContext=Boolean(document.querySelector('#in_a_day_ranking_table'));
+        const todaySection=add('div',undefined,output);todaySection.dataset.role='personal-today';todaySection.style.cssText='margin:6px 0;';
+        const todayHeading=add('div',undefined,todaySection);todayHeading.style.cssText='display:flex;align-items:center;gap:6px;flex-wrap:wrap;';
+        add('strong','Your resources today',todayHeading);
+        const todayRefresh=add('button','Refresh today',todayHeading);todayRefresh.type='button';todayRefresh.dataset.action='refresh-today';
+        const todayStatus=add('span','Not loaded.',todayHeading);todayStatus.dataset.role='today-status';todayStatus.setAttribute('aria-live','polite');
+        let todayEnabled=nativeTodayContext,todayData=null,todayPhase='idle',todayReason='',todayCells=null;
+        const updateToday=()=>{
+            if(todayEnabled&&!todayCells){
+                const table=add('table',undefined,todaySection);table.className='vis';table.style.cssText='width:auto;min-width:28em;margin-top:3px;';
+                const head=add('tr',undefined,add('thead',undefined,table));for(const title of ['Player','Total today','Plundered today','Villages plundered today','Scavenged today'])add('th',title,head);
+                const tr=add('tr',undefined,add('tbody',undefined,table));tr.className='lit';
+                const player=add('td',undefined,tr),name=viewer?.name||'You';
+                if(viewer?.id!=null&&/^[1-9]\d*$/.test(String(viewer.id))){const link=add('a',name,player);link.href=gameURL(currentURL,{screen:'info_player',id:String(viewer.id)});}else player.textContent=name;
+                todayCells=['total','loot','villages','scavenge'].map(key=>({key,element:add('td','—',tr)}));
+            }
+            for(const cell of todayCells||[])cell.element.textContent=todayPhase==='ready'?todayData[cell.key].toLocaleString():todayPhase==='loading'?'…':'—';
+            todayStatus.textContent=todayPhase==='ready'?`Server ${todayData.date} ${todayData.time}`:todayPhase==='loading'?'Updating…':todayPhase==='idle'?'Not loaded.':'Unavailable';
+            todayStatus.title=todayPhase==='ready'?'Current-day personal values at the displayed server time; not best-ever records.':todayReason;
+        };
+        const setToday=(phase,data=null,reason='')=>{todayPhase=phase;todayData=data;todayReason=reason;updateToday();};
+        const sharedFetch=(url,options)=>{lastFetchStartedAt=window.performance.now();return window.fetch(url,{cache:'no-store',...options});};
+        const waitForPanelPace=async signal=>{
+            while(lastFetchStartedAt!==null&&300-(window.performance.now()-lastFetchStartedAt)>0){
+                const remaining=300-(window.performance.now()-lastFetchStartedAt);
+                await new Promise((resolve,reject)=>{
+                    aborted(signal);
+                    const finish=()=>{signal.removeEventListener('abort',cancel);resolve();};
+                    const timer=window.setTimeout(finish,remaining);
+                    const cancel=()=>{window.clearTimeout(timer);signal.removeEventListener('abort',cancel);reject(new Error('Loading cancelled.'));};
+                    signal.addEventListener('abort',cancel,{once:true});
+                });
+                aborted(signal);
+            }
+        };
         const ownTribe=viewer?.ally!=null && /^[1-9]\d*$/.test(String(viewer.ally))?String(viewer.ally):null;
         let selectedTribe=ownTribe||'';
+        let tribeOptionsState=null;
         const updateTribeFilter=()=>{
-            // The aggregate dataset already follows combined totals, including competition-rank ties.
-            const tribes=new Map((model?.datasets.tribes||[]).map(row=>[row.id,row]));
-            if(ownTribe&&!tribes.has(ownTribe))tribes.set(ownTribe,{id:ownTribe,name:'Your tribe'});
-            if(selectedTribe&&!tribes.has(selectedTribe))tribes.set(selectedTribe,{id:selectedTribe,name:'Selected tribe'});
-            const ordered=[...tribes.values()];
-            if(ownTribe&&tribes.has(ownTribe)){const index=ordered.findIndex(row=>row.id===ownTribe);ordered.unshift(...ordered.splice(index,1));}
-            tribeSelect.replaceChildren();const blank=add('option','Select tribe',tribeSelect);blank.value='';
-            for(const row of ordered){const title=model?.complete&&row.rank?`${row.rank}. ${row.name}`:row.name;const option=add('option',title,tribeSelect);option.value=row.id;}
+            const dataset=model?.datasets.tribes,complete=Boolean(model?.complete);
+            const selectedMissing=selectedTribe&&selectedTribe!==ownTribe&&!dataset?.some(row=>row.id===selectedTribe)?selectedTribe:'';
+            if(!tribeOptionsState||tribeOptionsState.dataset!==dataset||tribeOptionsState.complete!==complete||tribeOptionsState.selectedMissing!==selectedMissing){
+                // Rebuild only for new ranking data or a changed missing-selection placeholder.
+                // The aggregate dataset already follows combined totals, including competition-rank ties.
+                const tribes=new Map((dataset||[]).map(row=>[row.id,row]));
+                if(ownTribe&&!tribes.has(ownTribe))tribes.set(ownTribe,{id:ownTribe,name:'Your tribe'});
+                if(selectedMissing)tribes.set(selectedMissing,{id:selectedMissing,name:'Selected tribe'});
+                const ordered=[...tribes.values()];
+                if(ownTribe&&tribes.has(ownTribe)){const index=ordered.findIndex(row=>row.id===ownTribe);ordered.unshift(...ordered.splice(index,1));}
+                tribeSelect.replaceChildren();const blank=add('option','Select tribe',tribeSelect);blank.value='';
+                for(const row of ordered){const title=complete&&row.rank?`${row.rank}. ${row.name}`:row.name;const option=add('option',title,tribeSelect);option.value=row.id;}
+                tribeOptionsState={dataset,complete,selectedMissing};
+            }
             tribeSelect.value=selectedTribe;only.checked=tribeOnly;only.disabled=!selectedTribe;
             only.title=only.disabled?'Select a tribe to filter its members.':'';
             tribeFilter.hidden=viewName==='tribes';tribeFilter.style.display=tribeFilter.hidden?'none':'inline-flex';
@@ -507,7 +641,7 @@
         catch(error){cache={read:async()=>{throw error;},write:async()=>{throw error;}};}
         const notice=message=>{if(panel.isConnected){cacheNotice.textContent=message;cacheNotice.hidden=!message;cacheNotice.style.display=message?'':'none';}};
         const clearTicker=()=>{if(ticker !== null){window.clearInterval(ticker);ticker=null;}};
-        const updateActions=()=>{load.hidden=Boolean(lastComplete);refresh.hidden=!lastComplete;load.style.display=load.hidden?'none':'';refresh.style.display=refresh.hidden?'none':'';load.disabled=refresh.disabled=controller !== null;cancel.disabled=controller === null;includeVillages.disabled=controller !== null;};
+        const updateActions=()=>{const busy=controller!==null||todayController!==null;load.hidden=Boolean(lastComplete);refresh.hidden=!lastComplete;load.style.display=load.hidden?'none':'';refresh.style.display=refresh.hidden?'none':'';load.disabled=refresh.disabled=todayRefresh.disabled=busy;cancel.disabled=!busy;includeVillages.disabled=busy;};
         const updateSnapshotInfo=()=>{
             snapshotInfo.hidden=!model;snapshotInfo.style.display=model?'':'none';
             if(!model)return;
@@ -533,7 +667,7 @@
             const restoreSearchFocus=previousSearch===document.activeElement;
             const caret=restoreSearchFocus?[previousSearch.selectionStart,previousSearch.selectionEnd]:null;
             output.replaceChildren();updateTribeFilter();
-            if(!model){view.disabled=true;return null;}
+            if(!model){view.disabled=true;output.append(todaySection);return null;}
             const isTribe=viewName==='tribes',allEntries=model.datasets[viewName],max=model.maxima[viewName],preview=!model.complete;
             const query=queries[viewName].toLowerCase();
             const entries=allEntries.filter(row=>(isTribe||!tribeOnly||!selectedTribe||row.tribe?.id===selectedTribe)&&(!query||row.name.toLowerCase().includes(query)||(!isTribe&&row.tribe?.name.toLowerCase().includes(query))));
@@ -551,8 +685,9 @@
                 const summary=add('p',`${entries.length} of ${allEntries.length} ${isTribe?'tribes':'players'} match the current filters.${preview?' These loaded results are provisional.':' World ranks and leader percentages remain unchanged.'}`,output);summary.dataset.role='search-results';
             }
             const controls=add('div',undefined,output);controls.dataset.role='pagination';controls.style.cssText='display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-bottom:6px;';
+            output.append(todaySection);
             if(!entries.length)add('p',`No matching ${isTribe?'tribes':'players'}. Clear the search or adjust the filters.`,output);
-            const table=add('table',undefined,output);table.className='vis';table.style.width='100%';
+            const table=add('table',undefined,output);table.dataset.role='ranking-table';table.className='vis';table.style.width='100%';
             const head=add('thead',undefined,table),hr=add('tr',undefined,head);
             const headers=isTribe?['Rank','Tribe','Combined total','Plundered record','Villages plundered','Scavenged record',preview?'Players loaded':'Players listed']:['Rank','Player','Tribe','Combined total','Plundered record','Villages plundered','Resource date','Scavenged record','Date'];
             for(const title of headers)add('th',title,hr);
@@ -608,19 +743,40 @@
         tribeSelect.onchange=()=>{selectedTribe=tribeSelect.value;page=0;render();};
         view.onchange=()=>{if(model&&model.datasets[view.value]){viewName=view.value;page=0;render();}};
         const install=prepared=>{model=prepared;if(model.complete)lastComplete=model;updateSnapshotInfo();render();updateActions();};
-        const stop=()=>{clearTicker();controller?.abort();};cancel.onclick=stop;close.onclick=()=>{epoch++;stop();panel.remove();};
+        const stop=()=>{clearTicker();controller?.abort();todayController?.abort();if(todayPhase==='loading')setToday('unavailable',null,'Today loading was cancelled.');};cancel.onclick=stop;close.onclick=()=>{epoch++;todayEpoch++;stop();panel.remove();};
+        const startToday=async()=>{
+            if(controller||todayController||!panel.isConnected)return;
+            const runEpoch=epoch,token=++todayEpoch,runController=new AbortController();todayController=runController;todayEnabled=true;setToday('loading');updateActions();
+            const current=()=>panel.isConnected&&epoch===runEpoch&&todayEpoch===token&&todayController===runController&&!runController.signal.aborted;
+            try{
+                if(lastFetchStartedAt!==null&&window.performance.now()-lastFetchStartedAt<300)await waitForPanelPace(runController.signal);
+                aborted(runController.signal);
+                const data=await todayLoader({url:window.location.href,fetch:sharedFetch,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,clock:()=>window.performance.now()});
+                if(current())setToday('ready',data);
+            }catch(error){if(panel.isConnected&&epoch===runEpoch&&todayEpoch===token)setToday('unavailable',null,runController.signal.aborted?'Today loading was cancelled.':error.message);}
+            finally{if(todayController===runController)todayController=null;if(panel.isConnected&&epoch===runEpoch&&todayEpoch===token)updateActions();}
+        };
+        todayRefresh.onclick=startToday;
         const startLoad=async()=>{
+            if(controller||todayController)return;
             const runEpoch=++epoch,runIncludeVillages=includeVillages.checked;notice('');refreshing=Boolean(lastComplete);
-            if(!lastComplete){model=null;output.replaceChildren();snapshotInfo.hidden=true;view.disabled=true;}
+            const todayToken=++todayEpoch,todayValues=new Map();let todayFailed=false;setToday('loading');
+            if(!lastComplete){model=null;output.replaceChildren(todaySection);snapshotInfo.hidden=true;view.disabled=true;}
             controller=new AbortController();const runController=controller,startedAt=window.performance.now();updateActions();updateSnapshotInfo();
             const elapsed=()=>formatDuration(window.performance.now()-startedAt);let progressText=refreshing?'Refreshing rankings; displaying the previous complete snapshot.':'Starting ranking load.';
             const active=()=>panel.isConnected&&epoch===runEpoch&&controller===runController&&!runController.signal.aborted;
             const updateStatus=()=>{if(active())status.textContent=`${progressText} Elapsed: ${elapsed()}.`;};
             clearTicker();ticker=window.setInterval(updateStatus,1000);updateStatus();
             try {
+                if(lastFetchStartedAt!==null&&window.performance.now()-lastFetchStartedAt<300)await waitForPanelPace(runController.signal);
+                aborted(runController.signal);
                 const current=new URL(window.location.href);
                 if(current.pathname!=='/game.php'||current.searchParams.get('screen')!=='ranking'||current.searchParams.get('mode')!=='in_a_day')throw new Error('Open Rankings → In a day before running this script.');
-                const options={url:current.href,includeVillages:runIncludeVillages,concurrency:3,fetch:window.fetch.bind(window),parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,onProgress:p=>{
+                const options={url:current.href,includeVillages:runIncludeVillages,concurrency:3,fetch:sharedFetch,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,onFirstPage:({type,document:sourceDocument})=>{
+                    if(!active()||todayEpoch!==todayToken||todayFailed||!TYPES.includes(type))return;
+                    try{todayValues.set(type,parsePersonalToday(sourceDocument,type));todayEnabled=true;updateToday();if(todayValues.size===TYPES.length)setToday('ready',pairPersonalToday(todayValues));}
+                    catch(error){todayFailed=true;setToday('unavailable',null,error.message);}
+                },onProgress:p=>{
                     if(p.phase==='discover')progressText=`Discovering page totals: ${CATEGORY_NAMES[p.type]}; ${p.requests} requests made.`;
                     else {const reason=p.unknownReasons?.length?` Totals unavailable: ${p.unknownReasons.map(item=>`${CATEGORY_NAMES[item.type]} (${item.code} at offset ${item.offset})`).join('; ')}.`:'';progressText=`Loading ${CATEGORY_NAMES[p.type]}: ${p.pages} of ${p.totalPages===null?'unknown':p.totalPages} pages; overall ${p.overallPages} of ${p.overallTotalPages===null?'unknown':p.overallTotalPages} pages; ${p.players} records in this category.${reason}`;}
                     if(p.categoryProgress?.length){
@@ -632,6 +788,17 @@
                 }};
                 if(!lastComplete)options.onPreview=snapshot=>{if(active()&&snapshot.complete===false){install(prepare(snapshot.rows,{complete:false,cached:false,loadedAt:null,stopped:false,includeVillages:runIncludeVillages}));}};
                 const rows=await loader(options);aborted(runController.signal);if(!active())return;
+                // Resource-only world loads still need one personal village page, not its full ranking.
+                if(!runIncludeVillages&&!todayFailed&&todayValues.has('scavenge')&&todayValues.has('loot_res')&&!todayValues.has('loot_vil')){
+                    progressText='Loading your villages plundered today.';updateStatus();
+                    try{
+                        if(lastFetchStartedAt!==null&&window.performance.now()-lastFetchStartedAt<300)await waitForPanelPace(runController.signal);
+                        aborted(runController.signal);
+                        const data=await todayLoader({url:current.href,initialValues:todayValues,fetch:sharedFetch,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,clock:()=>window.performance.now()});
+                        if(active()&&todayEpoch===todayToken)setToday('ready',data);
+                    }catch(error){if(runController.signal.aborted)throw error;todayFailed=true;if(active()&&todayEpoch===todayToken)setToday('unavailable',null,error.message);}
+                }
+                aborted(runController.signal);if(!active())return;
                 const loadedAt=Date.now(),prepared=prepare(rows,{complete:true,cached:false,loadedAt,saved:false,includeVillages:runIncludeVillages});
                 progressText='Saving complete ranking snapshot.';updateStatus();
                 try {await cache.write(current.href,rows,loadedAt,{complete:true,includeVillages:runIncludeVillages,signal:runController.signal});prepared.saved=true;}
@@ -642,7 +809,7 @@
             } catch(error) {
                 clearTicker();refreshing=false;
                 if(panel.isConnected&&epoch===runEpoch){if(model&&!model.complete)model.stopped=true;updateSnapshotInfo();const retained=lastComplete?' Previous complete snapshot remains displayed.':model?' Incomplete preview remains displayed; no complete snapshot was saved.':' No ranking produced.';status.textContent=runController.signal.aborted?`Cancelled after ${elapsed()}.${retained}`:`No ranking produced after ${elapsed()}: ${error.message}.${retained}`;}
-            } finally {clearTicker();if(controller===runController)controller=null;updateActions();}
+            } finally {clearTicker();if(panel.isConnected&&epoch===runEpoch&&todayEpoch===todayToken&&todayPhase==='loading')setToday('unavailable',null,'All current-day scores were not available from this load.');if(controller===runController)controller=null;updateActions();}
         };
         load.onclick=startLoad;refresh.onclick=startLoad;
         (document.getElementById('content_value')||document.body).prepend(panel);
@@ -656,9 +823,9 @@
                 status.textContent=`Cached snapshot: ${saved.rows.length.toLocaleString()} players.`;
             } catch(error){if(panel.isConnected&&epoch===hydrationEpoch&&!controller)notice(`Saved rankings unavailable: ${error.message}. Manual loading is still available.`);}
         };
-        includeVillages.onchange=()=>{if(controller)return;epoch++;updateSnapshotInfo();restoreCached();};
-        updateTribeFilter();restoreCached(true);
+        includeVillages.onchange=()=>{if(controller||todayController)return;epoch++;updateSnapshotInfo();restoreCached();};
+        const initialEpoch=epoch,initialTodayEpoch=todayEpoch;updateTribeFilter();updateToday();render();restoreCached(true).then(()=>{if(nativeTodayContext&&panel.isConnected&&epoch===initialEpoch&&todayEpoch===initialTodayEpoch&&!controller&&!todayController)startToday();});
     }
-    if (typeof module !== 'undefined' && module.exports) module.exports = {parseScore, gameURL, parsePage, combine, aggregateTribes, loadRankings, createRankingCache, mount};
+    if (typeof module !== 'undefined' && module.exports) module.exports = {parseScore, gameURL, parsePage, combine, aggregateTribes, loadRankings, createRankingCache, parsePersonalToday, loadPersonalToday, mount};
     else mount(window);
 }());

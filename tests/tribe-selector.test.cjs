@@ -27,3 +27,38 @@ test('own tribe is first while other tribes follow global combined ranks includi
   finally{dom.window.close();}
  }
 });
+
+test('unchanged tribe options survive pagination, search, selection and view changes',async()=>{
+ const many=Array.from({length:30},(_,i)=>({...rows[i%2],id:String(i+1),name:'Player '+(i+1),total:1000-i,scavenge:990-i,rank:i+1}));
+ const {dom,panel}=await setup({id:1,ally:5},undefined,many);
+ try{
+  const select=panel.querySelector('[data-field="tribe"]'),options=[...select.options];
+  const unchanged=()=>{assert.equal(select.options.length,options.length);for(let i=0;i<options.length;i++)assert.equal(select.options[i],options[i],'unchanged tribe options should retain their DOM nodes');};
+  panel.querySelector('[data-action="next"]').click();unchanged();
+  panel.querySelector('[data-action="previous"]').click();unchanged();
+  change(dom,panel.querySelector('[data-field="page-size"]'),'50');unchanged();
+  const search=panel.querySelector('[data-field="search"]');search.value='Player 1';panel.querySelector('[data-role="search-form"]').dispatchEvent(new dom.window.Event('submit',{cancelable:true}));unchanged();
+  panel.querySelector('[data-action="clear-search"]').click();unchanged();
+  change(dom,select,'9');change(dom,panel.querySelector('[data-field="tribe-only"]'),true);unchanged();assert.equal(select.value,'9');
+  change(dom,panel.querySelector('[data-field="view"]'),'tribes');unchanged();assert.equal(select.closest('[data-role="tribe-filter"]').style.display,'none');
+  change(dom,panel.querySelector('[data-field="view"]'),'players');unchanged();assert.equal(select.value,'9');assert.equal(panel.querySelector('[data-field="tribe-only"]').checked,true);
+ }finally{dom.window.close();}
+});
+
+test('refreshed tribe names and ranks replace old options while preserving a missing selected tribe',async()=>{
+ let resolve;
+ const pending=new Promise(done=>resolve=done),dom=new JSDOM('<div id="content_value"></div>',{url:base});
+ dom.window.game_data={player:{id:1,ally:5}};dom.window.fetch=()=>{throw Error('network');};
+ mount(dom.window,{read:async()=>({rows,loadedAt:Date.now()}),write:async()=>{}},()=>pending);
+ try{
+  await tick();const panel=dom.window.document.querySelector('section'),select=panel.querySelector('[data-field="tribe"]');
+  const old=select.querySelector('option[value="5"]');change(dom,select,'9');panel.querySelector('[data-action="refresh"]').click();
+  assert.equal(select.querySelector('option[value="5"]'),old,'retained snapshot should reuse its options during Refresh');
+  resolve([{...rows[0],tribe:{...rows[0].tribe,name:'New own name'}},{...rows[1],tribe:{id:'12',name:'New leader',href:base},total:1000,scavenge:990}]);await tick();
+  assert.notEqual(select.querySelector('option[value="5"]'),old);
+  assert.deepEqual([...select.options].filter(option=>option.value).map(option=>option.textContent),['2. New own name','1. New leader','Selected tribe']);
+  assert.equal(select.value,'9');
+  change(dom,select,'12');assert.equal(select.querySelector('option[value="9"]'),null,'obsolete selected-tribe placeholder is removed');
+  const fresh=select.querySelector('option[value="12"]');change(dom,select,'5');assert.equal(select.querySelector('option[value="12"]'),fresh);
+ }finally{dom.window.close();}
+});

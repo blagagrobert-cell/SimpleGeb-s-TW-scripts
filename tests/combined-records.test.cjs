@@ -39,7 +39,7 @@ test('loads both complete rankings sequentially across pages on the current worl
 });
 test('rejects repeated pages, unavailable scavenging, and failed requests',async()=>{
  const opts={url:base,parseHTML:doc,delay:0};
- await assert.rejects(source.loadRankings({...opts,fetch:async(url)=>({ok:true,url,text:async()=>page([['1','100']],1,new URL(url).searchParams.get('type'))})}),/repeat|duplicate/i);
+ await assert.rejects(source.loadRankings({...opts,fetch:async(url)=>({ok:true,url,text:async()=>page([['1','100']],1,new URL(url).searchParams.get('type'))})}),/repeat|duplicate|different page position/i);
  await assert.rejects(source.loadRankings({...opts,fetch:async(url)=>({ok:true,url,text:async()=>page([]).replace(/<option value="scavenge"[^>]*><\/option>/,'')})}),/scaveng/i);
  await assert.rejects(source.loadRankings({...opts,fetch:async()=>({ok:false,status:503})}),/503/);
 });
@@ -218,7 +218,7 @@ test('discovery establishes source totals, caches probes, and keeps progress sep
  assert.equal(result[0].villages,2204);
  const loading=progress.filter(p=>p.phase==='load');
  assert.ok(progress.some(p=>p.phase==='discover'));
- assert.equal(loading[0].totalPages,3);assert.equal(loading[0].overallTotalPages,5);
+ assert.equal(loading.find(p=>p.type==='scavenge').totalPages,3);
  assert.equal(loading.at(-1).overallPages,5);assert.equal(loading.at(-1).overallTotalPages,5);
  const keys=server.calls.map(c=>c.type+':'+c.offset);assert.equal(new Set(keys).size,keys.length);
 });
@@ -228,7 +228,7 @@ test('empty beyond-end and correctly clamped terminal pages establish bounded to
   const server=rankingServer(data,{clamp}),progress=[];
   const result=await source.loadRankings({url:base,parseHTML:doc,delay:0,fetch:server.fetch,onProgress:p=>progress.push(p)});
   assert.equal(result.length,8);
-  assert.equal(progress.find(p=>p.phase==='load').totalPages,4);
+  assert.equal(progress.find(p=>p.phase==='load'&&p.type==='scavenge').totalPages,4);
   assert.ok(server.calls.some(c=>c.offset===8));
  }
 });
@@ -261,8 +261,8 @@ test('ignored offsets retain forward navigation and never establish a false term
  await assert.rejects(source.loadRankings({url:base,parseHTML:doc,delay:0,onProgress:p=>progress.push(p),fetch:async(url)=>{
   const type=new URL(url).searchParams.get('type');
   return {ok:true,url,text:async()=>type==='scavenge'?page([['1','10'],['2','9']],2,type):page([],'',type)};
- }}),/repeat/i);
- assert.equal(progress.find(p=>p.phase==='load').totalPages,null);
+ }}),/repeat|different page position/i);
+ assert.equal(progress.find(p=>p.phase==='load'&&p.type==='scavenge').totalPages,null);
 });
 test('unsupported discovery layout falls back to native traversal without a guessed total',async()=>{
  const data={scavenge:Array.from({length:10},(_,i)=>[String(i+1),String(100-i)]),loot_res:[],loot_vil:[]};
@@ -271,7 +271,7 @@ test('unsupported discovery layout falls back to native traversal without a gues
   if(unsupported && new URL(url).searchParams.get('type')==='scavenge' && new URL(url).searchParams.get('offset')==='4') {unsupported=false;return {ok:true,url,text:async()=>'<p>No supported table at this offset</p>'};}
   return server.fetch(url,opts);
  }});
- assert.equal(result.length,10);assert.equal(progress.find(p=>p.phase==='load').totalPages,null);
+ assert.equal(result.length,10);assert.equal(progress.find(p=>p.phase==='load'&&p.type==='scavenge').totalPages,null);
 });
 
 test('known category mismatch remains fatal during structurally unsupported discovery',async()=>{
@@ -282,7 +282,7 @@ test('known category mismatch remains fatal during structurally unsupported disc
   if(u.searchParams.get('type')==='scavenge' && u.searchParams.get('offset')==='4') return {ok:true,url,text:async()=>'<select><option value="scavenge"></option><option value="loot_res" selected></option></select>'};
   return server.fetch(url,opts);
  }}),/category/i);
- assert.equal(progress.some(p=>p.phase==='load'),false);
+ assert.equal(progress.some(p=>p.phase==='load'&&p.type==='scavenge'),false,'the failing source must not start collection; other ready sources may already be loading');
 });
 
 test('empty count probe with mechanical forward navigation establishes the real boundary',async()=>{
@@ -334,15 +334,18 @@ test('mechanical next links on full, short and empty pages still yield exact tot
   }});
   const loading=progress.filter(p=>p.phase==='load');
   assert.equal(result.length,length);
-  assert.equal(loading[0].totalPages,4);assert.equal(loading[0].overallTotalPages,7);
+  assert.equal(loading.find(p=>p.type==='scavenge').totalPages,4);
   assert.equal(loading.at(-1).overallPages,7);assert.equal(loading.at(-1).overallTotalPages,7);
-  assert.equal(new Set(calls).size,calls.length,'validated empty probe pages should be reused');
+  assert.equal(calls.filter(c=>c==='scavenge:8').length,2,'a newer next link must recheck the discovered empty boundary');
+  assert.equal(calls.filter(c=>c==='loot_res:4').length,2);
+  const nonBoundaries=calls.filter(c=>!['scavenge:8','loot_res:4'].includes(c));
+  assert.equal(new Set(nonBoundaries).size,nonBoundaries.length,'all other valid probe pages should still be reused');
  }
 });
 test('unrecognized source ranks explain the unknown count without exposing player data',async()=>{
  const server=rankingServer({scavenge:[['1','10'],['2','9'],['3','8']],loot_res:[],loot_vil:[]},{invalidRanks:true}),progress=[];
  await source.loadRankings({url:base,parseHTML:doc,delay:0,fetch:server.fetch,onProgress:p=>progress.push(p)});
- const first=progress.find(p=>p.phase==='load');
+ const first=progress.find(p=>p.phase==='load'&&p.type==='scavenge');
  assert.equal(first.totalPages,null);assert.deepEqual(first.discoveryReason,{code:'non-ordinal-ranks',offset:0});
  assert.doesNotMatch(JSON.stringify(first.discoveryReason),/Player|village|https:/);
 });
@@ -360,15 +363,15 @@ test('short occupied source page followed by another occupied page is rejected a
   return {ok:true,url,text:async()=>page(rows,type==='scavenge' && offset<6?offset+2:'',type,offset)};
  }}),/short|incomplete|hole/i);
 });
-test('overall unknown progress identifies a different category with missing ordinal evidence',async()=>{
+test('overall unknown progress identifies the category with missing ordinal evidence',async()=>{
  const server=rankingServer({scavenge:[['1','10']],loot_res:[['1','10'],['2','9'],['3','8']],loot_vil:[]}),progress=[];
  await source.loadRankings({url:base,parseHTML:doc,delay:0,onProgress:p=>progress.push(p),fetch:async(url,opts)=>{
   const response=await server.fetch(url,opts);
   if(new URL(url).searchParams.get('type')==='loot_res') {const original=response.text;response.text=async()=>(await original()).replace(/<tr><td>\d+<\/td>/g,'<tr><td>?</td>');}
   return response;
  }});
- const first=progress.find(p=>p.phase==='load');
- assert.equal(first.type,'scavenge');assert.equal(first.totalPages,1);assert.equal(first.overallTotalPages,null);
+ const first=progress.find(p=>p.phase==='load'&&p.unknownReasons.some(reason=>reason.type==='loot_res'));
+ assert.ok(first);assert.equal(first.categoryProgress.find(p=>p.type==='scavenge').total,1);assert.equal(first.overallTotalPages,null);
  assert.deepEqual(first.unknownReasons,[{type:'loot_res',code:'non-ordinal-ranks',offset:0}]);
 });
 test('localized ordinal evidence yields exact multi-page totals above one thousand records',async()=>{
@@ -380,8 +383,8 @@ test('localized ordinal evidence yields exact multi-page totals above one thousa
    .replace(/<tr><td>(\d+)<\/td>/g,(_,rank)=>`<tr><td>${Number(rank).toLocaleString('de-DE')}</td>`);
   return {ok:true,url,text:async()=>html};
  }});
- const first=progress.find(p=>p.phase==='load');
- assert.equal(first.totalPages,42);assert.equal(first.overallTotalPages,44);assert.equal(result.length,1050);
+ const first=progress.find(p=>p.phase==='load'&&p.type==='scavenge');
+ assert.equal(first.totalPages,42);assert.equal(progress.at(-1).overallTotalPages,44);assert.equal(result.length,1050);
 });
 
 test('Go to yourself uses the sorted player index across ties and page sizes without refetching',async()=>{
@@ -440,7 +443,7 @@ test('clamped native pages with current-page fragment actions establish 98 sourc
   return {ok:true,url,text:async()=>html};
  }});
  const loading=progress.filter(p=>p.phase==='load');
- assert.equal(loading[0].totalPages,98);assert.equal(loading[0].overallTotalPages,100);
+ assert.equal(loading.find(p=>p.type==='scavenge').totalPages,98);
  assert.equal(loading.at(-1).overallPages,100);assert.equal(loading.at(-1).overallTotalPages,100);
  assert.equal(result.length,2437);assert.equal(new Set(result.map(row=>row.id)).size,2437);
  assert.ok(calls.some(c=>c.type==='scavenge' && c.offset===3200));

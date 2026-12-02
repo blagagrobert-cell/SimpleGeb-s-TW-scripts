@@ -66,12 +66,12 @@ test('a request timeout aborts and drains all sibling requests without later sta
  await rejected;assert.equal(s.active(),0);assert.equal(s.pending.length,0);assert.equal(s.calls.length,3);
  await tick();assert.equal(s.calls.length,3);
 });
-test('parallel collection stays globally paced and never overlaps pages within a category',async()=>{
- let now=0,active=0,maxActive=0;const activeTypes=new Set(),calls=[],progress=[];
+test('parallel collection stays globally paced, bounded and equal to serial collection',async()=>{
+ let now=0,active=0,maxActive=0;const calls=[],progress=[];
  const fetch=async(url,{signal})=>{
   const u=new URL(url),type=u.searchParams.get('type'),offset=Number(u.searchParams.get('offset'));
-  assert.equal(signal.aborted,false);assert.equal(activeTypes.has(type),false);activeTypes.add(type);active++;maxActive=Math.max(maxActive,active);calls.push({type,offset,time:now});
-  await tick();activeTypes.delete(type);active--;return {ok:true,url,text:async()=>page(type,offset,6)};
+  assert.equal(signal.aborted,false);active++;maxActive=Math.max(maxActive,active);calls.push({type,offset,time:now});
+  await tick();active--;return {ok:true,url,text:async()=>page(type,offset,6)};
  };
  const options={url:base,fetch,parseHTML,clock:()=>now,wait:async ms=>{now+=ms;},onProgress:p=>progress.push(p)};
  const parallel=await loadRankings(options);
