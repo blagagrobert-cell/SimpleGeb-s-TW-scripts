@@ -57,3 +57,11 @@ Pagination is now limited to the native adjacent navigation table. Missing or fo
 All 51 tests, syntax and whitespace checks pass. An independent reviewer found no actionable findings and separately verified the six new regressions. Source c912e6b293b97569a69c64d0780859d507830d8a is pinned in the launcher. Our controls now have names and the page-jump form/input disable autocomplete.
 
 The separate generic layout failure screenshot has no matching response yet. Fatal layout messages now identify the category and requested offset; no claim is made that an unrelated session, rate-limit or layout response is resolved. No CSP settings were changed and the external launcher still contains no eval.
+## Version 0.5.0 pacing, duration and layout
+The user reported a complete 402-page load. The previous loader inserted an additional 300ms after the previous response and parse. It now enforces at least 300ms between actual request starts, counting prior network/parsing work toward that interval while retaining concurrency1. Cache hits do not wait or reset the start clock, and early timer wakeups recheck the remainder. The number of source requests and completeness guarantees are unchanged.
+
+Deterministic tests demonstrate starts at0/300/600ms with100ms or200ms fetch/parse work, and0/500/1000ms with500ms work. These are simulated pacing tests, not live speed benchmarks. A 402-request cold load still has roughly a two-minute start-spacing floor.
+
+Elapsed time uses performance.now, updates during pending requests, includes discovery/collection/parsing/initial render, and reports total or stopped duration. Timer cleanup is verified for completion, cancellation, failure, close and retry. The actions/view toolbar wraps with spacing; pagination appears above the table and below tribe explanatory text. Village counts have a separate column, retaining their independent date tooltip, while Resource date explicitly labels the plundered resource record date.
+
+All 63 tests, syntax and whitespace checks pass. An independent reviewer found no actionable findings and separately verified the performance/layout tests. Source a2c27e98c2900335101c2d7d5257c7ea093d1461 is pinned in the launcher. No live performance measurement or script approval is claimed.

@@ -31,7 +31,7 @@ Use this launcher only in an environment where the Tribal Wars team permits deve
 3. Paste the entire single line below into the entry's URL/script field, including `javascript:`, and save it.
 
 ```javascript
-javascript:(function(){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@c912e6b293b97569a69c64d0780859d507830d8a/scripts/combined-records.js';s.onload=function(){s.remove();};s.onerror=function(){s.remove();alert('Script could not load. The game may block this external host; do not disable browser security controls.');};document.head.appendChild(s);}());
+javascript:(function(){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@a2c27e98c2900335101c2d7d5257c7ea093d1461/scripts/combined-records.js';s.onload=function(){s.remove();};s.onerror=function(){s.remove();alert('Script could not load. The game may block this external host; do not disable browser security controls.');};document.head.appendChild(s);}());
 ```
 
 4. Open **Rankings → In a day** on the world you want to inspect.
@@ -40,11 +40,11 @@ javascript:(function(){var s=document.createElement('script');s.src='https://cdn
 
 **Cancel** stops loading; **Close** removes the panel. Reloading the game also removes it, while the quickbar entry remains available for another run. Loading must finish for all three source rankings before a combined table appears.
 
-The launcher loads the pinned GitHub source through jsDelivr as a standard external script; it does not use eval. It is pinned to commit `c912e6b293b97569a69c64d0780859d507830d8a`, so later repository edits do not silently change the code it runs. To adopt a later version, replace the saved snippet with that version's published launcher, then reload the game page before launching it. The launcher is a development convenience, separate from the self-contained Script Library submission.
+The launcher loads the pinned GitHub source through jsDelivr as a standard external script; it does not use eval. It is pinned to commit `a2c27e98c2900335101c2d7d5257c7ea093d1461`, so later repository edits do not silently change the code it runs. To adopt a later version, replace the saved snippet with that version's published launcher, then reload the game page before launching it. The launcher is a development convenience, separate from the self-contained Script Library submission.
 
 If loading fails, check the error message. A CDN/network error or browser content-security restriction may prevent the launcher from running; do not disable browser security controls. An unavailable category or unsupported game layout stops the script without producing a partial ranking. If your account has no quickbar editor, this installation method is unavailable for that account. If collection stops on a pagination error, report the full panel message: it includes the category, collection/discovery phase, offset and row count without account tokens. Browser-extension messaging errors and blocked ad requests may be unrelated to the script.
 
-The **Combined total** column appears directly after **Tribe**, followed by **Plundered record** and then **Scavenged record** (each with its resource-record date).
+The **Combined total** column appears directly after **Tribe**, followed by **Plundered record**, **Villages plundered**, the plundered resource date, and then **Scavenged record** with its date.
 
 The repository must be public for this hosted launcher to work. A private repository returns 404 to anonymous loaders. The game can still block the CDN host or quickbar execution under its [Content Security Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/script-src); this launcher does not bypass that policy. If blocked, use the game team's approved Script Library/testing route.
 
@@ -64,7 +64,13 @@ The plundered record, scavenged record and combined total each show a percentage
 
 ### Plundered village records
 
-Plundered resources are displayed as **resources (percentage of resource leader) - villages**, for example `153,751 (80.53%) - 2,204`. The village count is the player's separate best-ever **Villages plundered** daily record, joined by player ID. It may come from a different day than the resource record; hover over the village count for its date. Village counts do not contribute to resource totals or affect rank. A player with only a villages-plundered record is not added to the combined resource ranking.
+Plundered resources are displayed as **resources (percentage of resource leader)**, for example `153,751 (80.53%)`. **Villages plundered** has its own adjacent column, before **Resource date** in the individual view. Resource date belongs to the resource-plunder record; hover over the village count for its separate record date. The village count is the player's separate best-ever **Villages plundered** daily record, joined by player ID. It may come from a different day than the resource record; hover over the village count for its date. Village counts do not contribute to resource totals or affect rank. A player with only a villages-plundered record is not added to the combined resource ranking.
+
+### Loading time and controls
+
+Elapsed time is shown during loading and the total duration is shown on completion. Timing includes count discovery, network requests and parsing. Loading actions and the view selector share a spaced, wrapping toolbar. Pagination appears above the table: under the selector for individual players, and below the explanatory/exclusion text for tribes.
+
+Request starts are paced at least 300 ms apart while keeping one request in flight. Unlike an additional pause after each response, this counts network/parsing time toward the interval. It keeps all resource and village values; it does not reduce the number of source pages needed for a fresh complete load. A 402-request example still has roughly a two-minute pacing floor before any slower requests are considered.
 
 ### Loading progress
 
@@ -95,4 +101,4 @@ The [official Script Library FAQ](https://support.innogames.com/kb/TribalWars/en
 Submit the readable script and describe its metric, same-origin ranking requests, pagination delay, cancellation and error handling. Approval and live testing are separate steps; this repository does not claim either.
 ## Loading controls
 
-One request runs at a time, with 300 ms between requests and a 20-second timeout per request. A run stops at 10,000 pages per category (at most 30,090 requests across three categories, including up to 30 extra page-count probes per category), or sooner at the end of each ranking. Cancellation, category mismatches, malformed records, repeated players, pagination gaps and request failures prevent publishing partial results. The table defaults to 25 players per output page, with 50, 100 and 250 also available. Page changes use the loaded results and do not request rankings again. These limits are implementation choices pending team review.
+One request runs at a time, with at least 300 ms between request starts (response/parsing time counts toward the interval) and a 20-second timeout per request. A run stops at 10,000 pages per category (at most 30,090 requests across three categories, including up to 30 extra page-count probes per category), or sooner at the end of each ranking. Cancellation, category mismatches, malformed records, repeated players, pagination gaps and request failures prevent publishing partial results. The table defaults to 25 players per output page, with 50, 100 and 250 also available. Page changes use the loaded results and do not request rankings again. These limits are implementation choices pending team review.
