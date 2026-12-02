@@ -49,3 +49,11 @@ The individual and tribe views use the same loaded dataset, without new requests
 All buttons use the native btn class. The saved game stylesheet confirms its brown gradient and gray disabled selectors. This is native CSS evidence, not live rendering certification.
 
 All 45 tests, syntax and whitespace checks pass. Two independent reviews found no blocking findings in the count and UI changes. All three original snapshots still parse privately. The launcher pins source c0bc86bb38a99bfff531cffd4c70547ed1ee6d58. Live acceptance of the updated count discovery still needs a user retry.
+## Version 0.4.1 confirmed native clamp fix
+The newly supplied actual response reproduces the exact failure: a request at offset 3200 is clamped to records 2426–2437 (actual offset 2425), but current-page fragment links elsewhere in the document retain offset 3200. The parser previously scanned those unrelated anchors and invented a next page.
+
+Pagination is now limited to the native adjacent navigation table. Missing or form-containing navigation fails explicitly; current-page action fragments are ignored and legitimate different-offset links with fragments remain valid. The actual saved response now parses as 12 records, offset 2425, next null. A complete loader fixture establishes 2437 records and 98 source pages. Raw account HTML remains outside the repository; the public fixture has invented identities.
+
+All 51 tests, syntax and whitespace checks pass. An independent reviewer found no actionable findings and separately verified the six new regressions. Source c912e6b293b97569a69c64d0780859d507830d8a is pinned in the launcher. Our controls now have names and the page-jump form/input disable autocomplete.
+
+The separate generic layout failure screenshot has no matching response yet. Fatal layout messages now identify the category and requested offset; no claim is made that an unrelated session, rate-limit or layout response is resolved. No CSP settings were changed and the external launcher still contains no eval.
