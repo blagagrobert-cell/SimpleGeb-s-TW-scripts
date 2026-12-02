@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.8.0
+/* Simple Geb — Combined daily records v0.8.1
  * Script Library review candidate. No third-party requests or automatic game actions.
  * Records may have been achieved on different dates; this is not one day's income.
  */
@@ -453,6 +453,12 @@
         return minutes ? `${minutes}m ${(seconds-minutes*60).toFixed(1)}s` : `${seconds.toFixed(1)}s`;
     }
     function mount(window, cache, loader = loadRankings) {
+        const launchURL=new URL(window.location.href);
+        if(launchURL.pathname.endsWith('/game.php') && (launchURL.searchParams.get('screen')!=='ranking' || launchURL.searchParams.get('mode')!=='in_a_day')) {
+            // Full game navigation ends this execution; click the quickbar again after arrival.
+            window.location.assign(gameURL(launchURL.href,{screen:'ranking',mode:'in_a_day',type:'scavenge'}));
+            return;
+        }
         const document = window.document;
         const existing = document.getElementById('sg-combined-records');
         if (existing) {existing.scrollIntoView?.();return;}
@@ -483,11 +489,14 @@
         const ownTribe=viewer?.ally!=null && /^[1-9]\d*$/.test(String(viewer.ally))?String(viewer.ally):null;
         let selectedTribe=ownTribe||'';
         const updateTribeFilter=()=>{
-            const tribes=new Map((model?.datasets.tribes||[]).map(row=>[row.id,row.name]));
-            if(ownTribe&&!tribes.has(ownTribe))tribes.set(ownTribe,'Your tribe');
-            if(selectedTribe&&!tribes.has(selectedTribe))tribes.set(selectedTribe,'Selected tribe');
+            // The aggregate dataset already follows combined totals, including competition-rank ties.
+            const tribes=new Map((model?.datasets.tribes||[]).map(row=>[row.id,row]));
+            if(ownTribe&&!tribes.has(ownTribe))tribes.set(ownTribe,{id:ownTribe,name:'Your tribe'});
+            if(selectedTribe&&!tribes.has(selectedTribe))tribes.set(selectedTribe,{id:selectedTribe,name:'Selected tribe'});
+            const ordered=[...tribes.values()];
+            if(ownTribe&&tribes.has(ownTribe)){const index=ordered.findIndex(row=>row.id===ownTribe);ordered.unshift(...ordered.splice(index,1));}
             tribeSelect.replaceChildren();const blank=add('option','Select tribe',tribeSelect);blank.value='';
-            for(const [id,name] of [...tribes].sort((a,b)=>a[1].localeCompare(b[1])||a[0].localeCompare(b[0]))){const option=add('option',name,tribeSelect);option.value=id;}
+            for(const row of ordered){const title=model?.complete&&row.rank?`${row.rank}. ${row.name}`:row.name;const option=add('option',title,tribeSelect);option.value=row.id;}
             tribeSelect.value=selectedTribe;only.checked=tribeOnly;only.disabled=!selectedTribe;
             only.title=only.disabled?'Select a tribe to filter its members.':'';
             tribeFilter.hidden=viewName==='tribes';tribeFilter.style.display=tribeFilter.hidden?'none':'inline-flex';
