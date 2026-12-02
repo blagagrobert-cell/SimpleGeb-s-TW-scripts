@@ -40,7 +40,7 @@ function ui() {
   if(!holdNext){now+=120;return Promise.resolve(response);}holdNext=false;
   return new Promise((resolve,reject)=>{
    const abort=()=>{pending=null;reject(new Error('Loading cancelled.'));};options.signal.addEventListener('abort',abort,{once:true});
-   pending={finish:failure=>{options.signal.removeEventListener('abort',abort);pending=null;resolve(failure?{ok:false,status:503}:response);}};
+   pending={finish:failure=>{options.signal.removeEventListener('abort',abort);pending=null;resolve(failure?{ok:false,status:400}:response);}};
   });
  };
  w.eval(fs.readFileSync('scripts/combined-records.js','utf8'));

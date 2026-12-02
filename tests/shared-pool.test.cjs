@@ -89,7 +89,7 @@ for(const action of ['failure','cancel','timeout'])test(`${action} during specul
  await until(()=>s.pending.some(p=>p.offset===3)&&s.pending.some(p=>p.offset===5));
  s.pending.find(p=>p.offset===3).finish();await until(()=>s.pending.length===3);
  if(action==='failure')s.pending.find(p=>p.offset===7).finish(Error('original speculative failure'));
- else if(action==='cancel')controller.abort();else t.mock.timers.tick(20000);
+ else if(action==='cancel')controller.abort();else for(let attempt=0;attempt<3;attempt++){t.mock.timers.tick(20000);await tick();}
  await rejected;assert.equal(s.pending.length,0);assert.equal(s.active(),0);const count=s.calls.length;await tick();assert.equal(s.calls.length,count);
 });
 

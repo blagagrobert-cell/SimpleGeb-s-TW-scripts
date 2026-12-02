@@ -74,6 +74,8 @@ The repository must be public for this hosted launcher to work. A private reposi
 
 ### Saved world rankings and Refresh
 
+Your preferences are remembered separately for each world in this browser: page size, player/tribe view, tribe filter and selected tribe, village counts, request interval and maximum requests. Search text and the current page are not saved. Restoring settings adds no ranking requests and preserves your selected request pace. Invalid or unavailable browser storage falls back to usable defaults.
+
 The first successful full load saves a snapshot in this browser's IndexedDB storage, separated by world. On later launches, the saved table appears automatically without reloading the full ranking. The personal today row uses separate fresh values, as described below. One compact status line shows the player count, **last loaded** time and village-count mode. Hover over the snapshot information for storage and date details. Relative record dates such as “yesterday” refer to that snapshot's load time, not necessarily today.
 
 Use **Refresh** for fresh values. Your complete saved table remains usable while loading, and view/page-size choices are preserved. Fresh data replaces it only after successful full loading. Failed or cancelled refreshes do not overwrite the previous good snapshot. There is no automatic expiration or refresh; the displayed timestamp tells you how old the data is.
@@ -126,6 +128,8 @@ The plundered record, scavenged record and combined total each show a percentage
 
 ### Plundered village records
 
+Click a village count to expand its separate record date and snapshot context. **Record information** beside the snapshot explains storage and relative dates. These native disclosures work by click or keyboard without hover. The panel also registers its dynamic tooltip text with Tribal Wars' tooltip API when available; mobile or unavailable tooltip support does not hide the clickable information.
+
 Plundered resources are displayed as **resources (percentage of resource leader)**, for example `153,751 (80.53%)`. **Villages plundered** has its own adjacent column, before **Resource date** in the individual view. Resource date belongs to the resource-plunder record; hover over the village count for its separate record date. The village count is the player's separate best-ever **Villages plundered** daily record, joined by player ID. It may come from a different day than the resource record; hover over the village count for its date. Village counts do not contribute to resource totals or affect rank. A player with only a villages-plundered record is not added to the combined resource ranking.
 
 ### Loading time and controls
@@ -146,9 +150,11 @@ All categories share the selected request pool and one gate enforcing the select
 
 Each category begins collection as soon as its own page-count discovery finishes. A discovered count never ends collection by itself: native next links still control traversal, and a newer link into a previously empty boundary requires verification. Cancellation or a fatal source failure stops and drains queued and active work before the run settles. Actual speed gains depend on response latency and available parallel work.
 
-Full and resource-only snapshots are saved separately, so a resource-only refresh never replaces a good full cache. Snapshot notices identify whether village counts are included. Changing the option checks the relevant local cache without network requests; if none exists, the displayed snapshot remains and the next Refresh uses the selected mode. On launch the option defaults on, preferring a full cache and clearly labeling a resource-only fallback if that is the only saved data.
+Full and resource-only snapshots are saved separately, so a resource-only refresh never replaces a good full cache. Snapshot notices identify whether village counts are included. Changing the option checks the relevant local cache without network requests; if none exists, the displayed snapshot remains and the next Refresh uses the selected mode. First use defaults to village counts on; subsequent launches restore your choice before cache lookup.
 
 ### Loading progress
+
+Temporary network errors, request timeouts and HTTP 429/502/503/504 responses receive at most two retries. Every attempt uses the same selected request-start interval and concurrency limit, with additional 1-second/2-second backoff. Server Retry-After delays are respected across new starts; delays beyond the bounded recovery window stop the run rather than retrying early. Detected authentication/CAPTCHA pages, unexpected response origins and malformed rankings do not retry. Browsers can report both network and blocked-request failures as TypeError; those receive the same bounded recovery without following redirects. Cancel interrupts recovery waits. Exhausted retries preserve the previous complete snapshot; incomplete data never becomes a complete ranking.
 
 The script first attempts to discover how many source pages each category contains using bounded, sequential page probes. Pagination is read only from the native navigation table, so unrelated action links cannot become false next pages. Out-of-range requests clamped to the last page are verified at their actual returned position. It parses localized ranks (including thousands separators) and finds the boundary between the last occupied page and a validated empty page, even when the game retains a mechanical next link. It reuses valid probed pages when collecting the rankings. Once counts are known, progress shows loaded pages out of total pages, both for the current category and overall. Discovery requests are separate from collected-page progress.
 

@@ -59,8 +59,8 @@ test('external cancellation and request timeouts drain all personal bodies',asyn
   const controller=new AbortController(),s=heldServer({deferAbort:true});
   const loading=loadPersonalToday({url:base,...s,signal:controller.signal,parseHTML});const rejected=assert.rejects(loading,/cancel|abort/i);
   try{
-   await until(()=>s.pending.length===3);if(timeout)t.mock.timers.tick(20000);else controller.abort();await rejected;
-   assert.equal(s.active(),0);assert.equal(s.pending.length,0);await tick();assert.equal(s.calls.length,3);
+   await until(()=>s.pending.length===3);if(timeout)for(let attempt=0;attempt<3;attempt++){t.mock.timers.tick(20000);await tick();}else controller.abort();await rejected;
+   assert.equal(s.active(),0);assert.equal(s.pending.length,0);await tick();assert.equal(s.calls.length,timeout?9:3);
   }finally{controller.abort();await loading.catch(()=>{});}
  }
 });
@@ -74,6 +74,6 @@ test('an early pacing wakeup rechecks the remaining start interval',async()=>{
 test('a failed HTTP response aborts its own unread body as well as sibling requests',async()=>{
  const signals=[];
  await assert.rejects(loadPersonalToday({url:base,delay:0,parseHTML,fetch:async(url,{signal})=>{signals.push(signal);return {ok:false,status:503,url};}}),/503/);
- assert.ok(signals.length>=1&&signals.length<=3);
+ assert.ok(signals.length>=3&&signals.length<=9);
  assert.ok(signals.every(signal=>signal.aborted),'failed responses must not leave unread bodies downloading');
 });

@@ -133,11 +133,11 @@ test('failed personal village supplement does not discard a valid resource-only 
  let writes=0,reads=0;
  const {dom,panel}=setup({cache:{read:async()=>({rows:[row],loadedAt:Date.now()}),write:async()=>{writes++;}},loader:async options=>{
   for(const type of ['scavenge','loot_res'])options.onFirstPage({type,document:new JSDOM(html(type,1)).window.document});return [row];
- },todayLoader:options=>source.loadPersonalToday(options)});
+ },todayLoader:options=>{let now=0;return source.loadPersonalToday({...options,clock:()=>now,wait:async ms=>{now+=ms;}});}});
  dom.window.fetch=async()=>{reads++;return {ok:false,status:503};};
  try{
   await tick();const include=panel.querySelector('[data-field="include-villages"]');include.checked=false;include.dispatchEvent(new dom.window.Event('change'));await tick();panel.querySelector('[data-action="refresh"]').click();await tick();
-  assert.equal(reads,1);assert.equal(writes,1);assert.match(panel.querySelector('[role="status"]').textContent,/Complete/);assert.deepEqual(cells(panel).slice(1),['—','—','—','—']);assert.match(panel.querySelector('[data-role="today-status"]').textContent,/Unavailable.*503/);
+  assert.equal(reads,3);assert.equal(writes,1);assert.match(panel.querySelector('[role="status"]').textContent,/Complete/);assert.deepEqual(cells(panel).slice(1),['—','—','—','—']);assert.match(panel.querySelector('[data-role="today-status"]').textContent,/Unavailable.*503/);
  }finally{dom.window.close();}
 });
 

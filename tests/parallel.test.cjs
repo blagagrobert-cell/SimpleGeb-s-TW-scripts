@@ -56,15 +56,15 @@ test('cancellation while category starts are queued prevents their fetches',asyn
  const loading=loadRankings({url:base,fetch:s.fetch,parseHTML,signal:controller.signal,clock:s.clock,wait:async(ms,signal)=>{waits++;controller.abort();assert.equal(signal.aborted,true);}});
  await assert.rejects(loading,/cancel|abort/i);assert.equal(waits,1);assert.equal(s.calls.length,1);assert.equal(s.pending.length,0);
 });
-test('a request timeout aborts and drains all sibling requests without later starts',async t=>{
+test('exhausted request timeouts abort and drain all sibling requests without later starts',async t=>{
  t.mock.timers.enable({apis:['setTimeout']});
  const s=heldServer();
  const loading=loadRankings({url:base,fetch:s.fetch,parseHTML,clock:s.clock,wait:s.wait});
  const rejected=assert.rejects(loading,/cancel|abort/i);
  await tick();assert.equal(s.pending.length,3);
- t.mock.timers.tick(20000);
- await rejected;assert.equal(s.active(),0);assert.equal(s.pending.length,0);assert.equal(s.calls.length,3);
- await tick();assert.equal(s.calls.length,3);
+ for(let attempt=0;attempt<3;attempt++){t.mock.timers.tick(20000);await tick();}
+ await rejected;assert.equal(s.active(),0);assert.equal(s.pending.length,0);assert.equal(s.calls.length,9);
+ await tick();assert.equal(s.calls.length,9);
 });
 test('parallel collection stays globally paced, bounded and equal to serial collection',async()=>{
  let now=0,active=0,maxActive=0;const calls=[],progress=[];
