@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.3.2
+/* Simple Geb — Combined daily records v0.4.0
  * Script Library review candidate. No third-party requests or automatic game actions.
  * Records may have been achieved on different dates; this is not one day's income.
  */
@@ -96,6 +96,24 @@
             return {...row, total};
         }).sort((a,b) => b.total - a.total || a.id.localeCompare(b.id, 'en', {numeric:true}));
         result.forEach((row,i) => { row.rank = i && row.total === result[i-1].total ? result[i-1].rank : i+1; });
+        return result;
+    }
+    function aggregateTribes(rows) {
+        const tribes = new Map();
+        for (const row of rows) {
+            if (!row.tribe || !row.tribe.id || String(row.tribe.id) === '0') continue;
+            const id = String(row.tribe.id);
+            const tribe = tribes.get(id) || {...row.tribe, id, scavenge:0, loot:0, total:0, villages:0, members:0};
+            for (const key of ['scavenge','loot','total','villages']) {
+                const value = row[key];
+                if (!Number.isSafeInteger(value) || value < 0 || !Number.isSafeInteger(tribe[key] + value)) throw new Error('Tribe record sum exceeds the supported safe integer range.');
+                tribe[key] += value;
+            }
+            tribe.members++;
+            tribes.set(id, tribe);
+        }
+        const result = [...tribes.values()].sort((a,b) => b.total - a.total || a.id.localeCompare(b.id, 'en', {numeric:true}));
+        result.forEach((row,i) => {row.rank = i && row.total === result[i-1].total ? result[i-1].rank : i+1;});
         return result;
     }
     function aborted(signal) { if (signal && signal.aborted) throw new Error('Loading cancelled.'); }
@@ -241,7 +259,7 @@
         if (existing) { existing.scrollIntoView?.(); return; }
         const panel = document.createElement('section'); panel.id = 'sg-combined-records'; panel.className = 'vis';
         panel.style.cssText = 'padding:12px;margin:12px 0;overflow-x:auto;';
-        const add = (tag,text,parent=panel) => { const el=document.createElement(tag); if (text !== undefined) el.textContent=text; if (tag === 'td') el.className='lit-item'; parent.append(el); return el; };
+        const add = (tag,text,parent=panel) => { const el=document.createElement(tag); if (text !== undefined) el.textContent=text; if (tag === 'td') el.className='lit-item'; if (tag === 'button') el.className='btn'; parent.append(el); return el; };
         add('h2','Combined daily records');
         add('p','Best scavenging day + best plundering day. These records may be from different dates. Only players with at least one listed record are included.');
         const status=add('p','Ready. Load all three full rankings to calculate totals and village records.'); status.setAttribute('role','status'); status.setAttribute('aria-live','polite');
@@ -265,64 +283,92 @@
                     }});
                 const completed = new Date().toLocaleString();
                 status.textContent=`Complete: ${rows.length} players. Loaded ${completed}. Records can change while loading; this is not an atomic snapshot.`;
-                let page=0, pageSize=25;
+                let page=0, pageSize=25, viewName='players';
                 const viewer=window.game_data?.player;
-                // Maxima must come from the complete dataset, not the visible output page.
-                const maxima=rows.reduce((max,row)=>({scavenge:Math.max(max.scavenge,row.scavenge),loot:Math.max(max.loot,row.loot),total:Math.max(max.total,row.total)}),{scavenge:0,loot:0,total:0});
+                const datasets={players:rows, tribes:aggregateTribes(rows)};
+                const unaffiliated=rows.length-datasets.tribes.reduce((sum,row)=>sum+row.members,0);
+                // Each view compares with its own complete dataset, never its visible page.
+                const maxima={};
+                for(const name of ['players','tribes']) maxima[name]=datasets[name].reduce((max,row)=>({scavenge:Math.max(max.scavenge,row.scavenge),loot:Math.max(max.loot,row.loot),total:Math.max(max.total,row.total)}),{scavenge:0,loot:0,total:0});
                 const withPercentage=(value,maximum)=>{
                     const percent=maximum === 0 ? '—' : value === maximum ? '100%' : `${Math.min(99.99,value/maximum*100).toLocaleString(undefined,{maximumFractionDigits:2})}%`;
                     return `${value.toLocaleString()} (${percent})`;
                 };
                 const render=()=>{
                     output.replaceChildren();
-                    const pages=Math.max(1,Math.ceil(rows.length/pageSize));
+                    const isTribe=viewName === 'tribes', entries=datasets[viewName], max=maxima[viewName];
+                    const viewerId=isTribe ? viewer?.ally : viewer?.id;
+                    const viewerIndex=viewerId == null || String(viewerId) === '0' ? -1 : entries.findIndex(row=>row.id === String(viewerId));
+                    const pages=Math.max(1,Math.ceil(entries.length/pageSize));
+                    const viewLabel=add('label','View ',output), view=add('select',undefined,viewLabel);view.dataset.field='view';
+                    for(const [value,title] of [['players','Individual players'],['tribes','Per tribe']]) {const option=add('option',title,view);option.value=value;}
+                    view.value=viewName;view.onchange=()=>{if(datasets[view.value]){viewName=view.value;page=0;render();}};
+                    if(isTribe) {
+                        add('p',"Tribe totals sum listed members' personal daily records, potentially from different dates. Players listed counts resource-record contributors, not the full tribe roster.",output);
+                        add('p',`${unaffiliated} player${unaffiliated === 1 ? '' : 's'} without a tribe excluded from the tribe ranking.`,output);
+                    }
                     const table=add('table',undefined,output); table.className='vis'; table.style.width='100%';
                     const head=add('thead',undefined,table), hr=add('tr',undefined,head);
-                    for (const title of ['Rank','Player','Tribe','Combined total','Plundered record','Date','Scavenged record','Date']) add('th',title,hr);
+                    const headers=isTribe ? ['Rank','Tribe','Combined total','Plundered record','Scavenged record','Players listed'] : ['Rank','Player','Tribe','Combined total','Plundered record','Date','Scavenged record','Date'];
+                    for (const title of headers) add('th',title,hr);
                     const body=add('tbody',undefined,table);
+                    let selfRow=null;
                     const link=(cell,record)=>{
                         cell.classList.add('nowrap');
                         if(record?.href){const a=add('a',record.name,cell);a.href=record.href;a.classList.add(...(record.classes || []));}
                         else cell.textContent='—';
                     };
-                    for(const row of rows.slice(page*pageSize,(page+1)*pageSize)) {
+                    for(const row of entries.slice(page*pageSize,(page+1)*pageSize)) {
                         const tr=add('tr',undefined,body);
-                        if(viewer && row.id === String(viewer.id)) {tr.className='lit';tr.title='Your player';}
-                        else if(viewer?.ally && String(viewer.ally) !== '0' && row.tribe?.id === String(viewer.ally)) {tr.className='lit2';tr.title='Your tribe';}
-                        add('td',String(row.rank),tr); link(add('td',undefined,tr),row); link(add('td',undefined,tr),row.tribe);
-                        const total=add('td',undefined,tr);total.classList.add('nowrap');add('strong',withPercentage(row.total,maxima.total),total);
+                        if(isTribe && viewer?.ally && String(viewer.ally) !== '0' && row.id === String(viewer.ally)) {tr.className='lit2';tr.title='Your tribe';tr.tabIndex=-1;selfRow=tr;}
+                        else if(!isTribe && viewer && row.id === String(viewer.id)) {tr.className='lit';tr.title='Your player';tr.tabIndex=-1;selfRow=tr;}
+                        else if(!isTribe && viewer?.ally && String(viewer.ally) !== '0' && row.tribe?.id === String(viewer.ally)) {tr.className='lit2';tr.title='Your tribe';}
+                        add('td',String(row.rank),tr);link(add('td',undefined,tr),row);
+                        if(!isTribe) link(add('td',undefined,tr),row.tribe);
+                        const total=add('td',undefined,tr);total.classList.add('nowrap');add('strong',withPercentage(row.total,max.total),total);
                         const plunder=add('td',undefined,tr);plunder.classList.add('nowrap');
-                        const villageDetail=`Best daily villages plundered record: ${row.villages.toLocaleString()}; date: ${row.villagesDate}. This record may be from a different day than the resource record.`;
-                        add('span',withPercentage(row.loot,maxima.loot)+' - ',plunder);
+                        const villageDetail=isTribe ? `Sum of listed members' separate best daily villages plundered records: ${row.villages.toLocaleString()}. These records may come from different dates; there is no single tribe record date.` : `Best daily villages plundered record: ${row.villages.toLocaleString()}; date: ${row.villagesDate}. This record may be from a different day than the resource record.`;
+                        add('span',withPercentage(row.loot,max.loot)+' - ',plunder);
                         const villageCount=add('span',row.villages.toLocaleString(),plunder);villageCount.title=villageDetail;
-                        plunder.title=villageDetail;plunder.setAttribute('aria-label',`${withPercentage(row.loot,maxima.loot)}. ${villageDetail}`);add('td',row.lootDate,tr);
-                        add('td',withPercentage(row.scavenge,maxima.scavenge),tr).classList.add('nowrap');add('td',row.scavengeDate,tr);
+                        plunder.title=villageDetail;plunder.setAttribute('aria-label',`${withPercentage(row.loot,max.loot)}. ${villageDetail}`);
+                        if(!isTribe) add('td',row.lootDate,tr);
+                        add('td',withPercentage(row.scavenge,max.scavenge),tr).classList.add('nowrap');
+                        add('td',isTribe ? String(row.members) : row.scavengeDate,tr);
                     }
                     const controls=add('div',undefined,output);
                     const prev=add('button','Previous',controls);prev.type='button';prev.dataset.action='previous';prev.disabled=page===0;prev.onclick=()=>{page--;render();};
                     add('span',` Page ${page+1} of ${pages} `,controls);
                     const next=add('button','Next',controls);next.type='button';next.dataset.action='next';next.disabled=page+1>=pages;next.onclick=()=>{page++;render();};
-                    const sizeLabel=add('label',' Players per page ',controls),size=add('select',undefined,sizeLabel);size.dataset.field='page-size';
+                    const sizeLabel=add('label',isTribe ? ' Tribes per page ' : ' Players per page ',controls),size=add('select',undefined,sizeLabel);size.dataset.field='page-size';
                     for(const count of [25,50,100,250]) {const option=add('option',String(count),size);option.value=String(count);}
                     size.value=String(pageSize);size.onchange=()=>{const value=Number(size.value);if([25,50,100,250].includes(value)){pageSize=value;page=0;render();}};
                     const jump=add('form',undefined,controls);jump.style.display='inline-block';
                     const jumpLabel=add('label',' Go to page ',jump),input=add('input',undefined,jumpLabel);
                     input.type='number';input.min='1';input.max=String(pages);input.step='1';input.value=String(page+1);input.dataset.field='page-number';input.style.width='5em';
                     const go=add('button','Go',jump);go.type='submit';go.dataset.action='go';
+                    const self=add('button',isTribe ? 'Go to your tribe' : 'Go to yourself',controls);self.type='button';self.dataset.action='self';self.style.marginLeft='4px';self.disabled=viewerIndex<0;
+                    if(self.disabled) self.title=isTribe ? (!viewer?.ally || String(viewer.ally) === '0' ? 'Current tribe identity is unavailable.' : 'Your tribe is not listed in these records.') : (viewer?.id == null ? 'Current player identity is unavailable.' : 'Your player is not listed in these records.');
+                    self.onclick=()=>{
+                        if(viewerIndex<0) return;
+                        page=Math.floor(viewerIndex/pageSize);
+                        const row=render();
+                        row?.scrollIntoView?.({block:'center',behavior:'smooth'});
+                        row?.focus({preventScroll:true});
+                    };
                     const error=add('span','',controls);error.dataset.role='page-error';error.setAttribute('role','alert');
                     const navigate=()=>{
                         const value=Number(input.value);
                         if(!input.value.trim() || !Number.isInteger(value) || value<1 || value>pages) {error.textContent=` Enter a whole page number between 1 and ${pages}.`;return;}
                         page=value-1;render();
                     };
-                    // Validate ourselves so invalid values receive an inline explanation in every browser.
                     jump.noValidate=true;jump.onsubmit=event=>{event.preventDefault();navigate();};
+                    return selfRow;
                 }; render();
             } catch(error) { status.textContent=`No ranking produced: ${error.message}`; }
             finally { load.disabled=false;cancel.disabled=true;controller=null; }
         };
         (document.getElementById('content_value') || document.body).prepend(panel);
     }
-    if (typeof module !== 'undefined' && module.exports) module.exports = {parseScore, gameURL, parsePage, combine, loadRankings, mount};
+    if (typeof module !== 'undefined' && module.exports) module.exports = {parseScore, gameURL, parsePage, combine, aggregateTribes, loadRankings, mount};
     else mount(window);
 }());

@@ -382,3 +382,40 @@ test('localized ordinal evidence yields exact multi-page totals above one thousa
  const first=progress.find(p=>p.phase==='load');
  assert.equal(first.totalPages,42);assert.equal(first.overallTotalPages,44);assert.equal(result.length,1050);
 });
+
+test('Go to yourself uses the sorted player index across ties and page sizes without refetching',async()=>{
+ const input=Array.from({length:61},(_,i)=>[String(i+1),'100']);
+ const {dom,panel,requests}=await loadedUI(input,{player:{id:51,ally:5}});
+ try {
+  const scrolled=[];
+  dom.window.HTMLElement.prototype.scrollIntoView=function(){scrolled.push(this);};
+  const go=()=>panel.querySelector('[data-action="self"]');
+  assert.ok(go(),'self navigation button is rendered');assert.equal(go().textContent,'Go to yourself');assert.equal(go().disabled,false);
+  go().click();
+  assert.equal(panel.querySelector('[data-field="page-number"]').value,'3');
+  let self=panel.querySelector('tbody tr.lit');assert.equal(self.cells[1].textContent,'Player 51');
+  assert.equal(self.cells[0].textContent,'1','competition rank must not determine page');
+  assert.equal(scrolled.at(-1),self);assert.equal(dom.window.document.activeElement,self);
+  change(dom.window,panel.querySelector('[data-field="page-size"]'),'50');
+  go().click();
+  assert.equal(panel.querySelector('[data-field="page-number"]').value,'2');
+  assert.equal(panel.querySelector('[data-field="page-size"]').value,'50');
+  assert.equal(panel.querySelector('tbody tr.lit').cells[1].textContent,'Player 51');
+  change(dom.window,panel.querySelector('[data-field="page-size"]'),'250');
+  go().click();
+  assert.equal(panel.querySelector('[data-field="page-number"]').value,'1');
+  assert.equal(panel.querySelector('[data-field="page-size"]').value,'250');
+  assert.equal(requests(),3);
+ } finally {dom.window.close();}
+});
+test('Go to yourself is disabled with an explanation when identity or record is unavailable',async()=>{
+ for(const player of [undefined,{id:99,ally:5}]) {
+  const {dom,panel}=await loadedUI([['1','100']],{player});
+  try {
+   const go=panel.querySelector('[data-action="self"]');
+   assert.ok(go);assert.equal(go.disabled,true);
+   assert.match(go.title,player ? /not.*listed|no.*record/i : /identity|unavailable|identify/i);
+   assert.equal(panel.querySelector('[data-field="page-number"]').value,'1');
+  } finally {dom.window.close();}
+ }
+});
