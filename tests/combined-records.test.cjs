@@ -284,7 +284,7 @@ test('known category mismatch remains fatal during structurally unsupported disc
  assert.equal(progress.some(p=>p.phase==='load'),false);
 });
 
-test('unsupported forward navigation on an empty count probe keeps totals unknown and collection working',async()=>{
+test('empty count probe with mechanical forward navigation establishes the real boundary',async()=>{
  const data={scavenge:Array.from({length:8},(_,i)=>[String(i+1),String(100-i)]),loot_res:[],loot_vil:[]};
  const server=rankingServer(data),progress=[];
  const result=await source.loadRankings({url:base,parseHTML:doc,delay:0,onProgress:p=>progress.push(p),fetch:async(url,opts)=>{
@@ -297,7 +297,7 @@ test('unsupported forward navigation on an empty count probe keeps totals unknow
  }});
  assert.equal(result.length,8);
  const collection=progress.filter(p=>p.phase==='load' && p.type==='scavenge');
- assert.equal(collection[0].totalPages,null);
+ assert.equal(collection[0].totalPages,4);
  assert.equal(collection.at(-1).totalPages,4);
 });
 test('collection pagination gaps remain fatal and expose numeric context without account data',()=>{
@@ -312,4 +312,73 @@ test('collection pagination gaps remain fatal and expose numeric context without
  assert.match(failure.message,/rows=1/);
  assert.match(failure.message,/next offset=50/);
  assert.doesNotMatch(failure.message,/village=|Player 1|https:/);
+});
+test('localized source ranks remain ordinal across the thousand boundary',()=>{
+ for(const separator of ['.',',',' ','\u00a0','\u202f']) {
+  const html=page([['1','100'],['2','90'],['3','80']],1001,'scavenge',998)
+   .replace(/<tr><td>(\d+)<\/td>/g,(_,rank)=>`<tr><td>${rank.length>3?rank.slice(0,-3)+separator+rank.slice(-3):rank}</td>`);
+  const parsed=source.parsePage(doc(html),base+'&offset=998','scavenge',true,3);
+  assert.equal(parsed.ordinal,true);assert.equal(parsed.actualOffset,998);
+  assert.deepEqual(parsed.rows.map(row=>row.sourceRank),[999,1000,1001]);
+ }
+});
+test('mechanical next links on full, short and empty pages still yield exact totals before loading',async()=>{
+ for(const length of [8,7]) {
+  const data={scavenge:Array.from({length},(_,i)=>[String(i+1),String(100-i)]),loot_res:[['1','3'],['2','2'],['3','1']],loot_vil:[]};
+  const progress=[],calls=[];
+  const result=await source.loadRankings({url:base,parseHTML:doc,delay:0,onProgress:p=>progress.push(p),fetch:async(url)=>{
+   const u=new URL(url),type=u.searchParams.get('type'),offset=Number(u.searchParams.get('offset'));
+   calls.push(type+':'+offset);
+   return {ok:true,url,text:async()=>page(data[type].slice(offset,offset+2),offset+2,type,offset)};
+  }});
+  const loading=progress.filter(p=>p.phase==='load');
+  assert.equal(result.length,length);
+  assert.equal(loading[0].totalPages,4);assert.equal(loading[0].overallTotalPages,7);
+  assert.equal(loading.at(-1).overallPages,7);assert.equal(loading.at(-1).overallTotalPages,7);
+  assert.equal(new Set(calls).size,calls.length,'validated empty probe pages should be reused');
+ }
+});
+test('unrecognized source ranks explain the unknown count without exposing player data',async()=>{
+ const server=rankingServer({scavenge:[['1','10'],['2','9'],['3','8']],loot_res:[],loot_vil:[]},{invalidRanks:true}),progress=[];
+ await source.loadRankings({url:base,parseHTML:doc,delay:0,fetch:server.fetch,onProgress:p=>progress.push(p)});
+ const first=progress.find(p=>p.phase==='load');
+ assert.equal(first.totalPages,null);assert.deepEqual(first.discoveryReason,{code:'non-ordinal-ranks',offset:0});
+ assert.doesNotMatch(JSON.stringify(first.discoveryReason),/Player|village|https:/);
+});
+test('known fixed source page size permits a short last page but rejects real skips',()=>{
+ const short=page([['3','80']],4,'scavenge',2);
+ const parsed=source.parsePage(doc(short),base+'&offset=2','scavenge',false,2);
+ assert.equal(new URL(parsed.next).searchParams.get('offset'),'4');
+ assert.throws(()=>source.parsePage(doc(page([['3','80']],5,'scavenge',2)),base+'&offset=2','scavenge',false,2),/pagination gap/i);
+});
+test('short occupied source page followed by another occupied page is rejected as a hole',async()=>{
+ const progress=[];
+ await assert.rejects(source.loadRankings({url:base,parseHTML:doc,delay:0,onProgress:p=>progress.push(p),fetch:async(url)=>{
+  const u=new URL(url),type=u.searchParams.get('type'),offset=Number(u.searchParams.get('offset'));
+  const rows=type!=='scavenge'?[]:offset===0?[['1','10'],['2','9']]:offset===2?[['3','8']]:offset===4?[['5','7']]:[];
+  return {ok:true,url,text:async()=>page(rows,type==='scavenge' && offset<6?offset+2:'',type,offset)};
+ }}),/short|incomplete|hole/i);
+});
+test('overall unknown progress identifies a different category with missing ordinal evidence',async()=>{
+ const server=rankingServer({scavenge:[['1','10']],loot_res:[['1','10'],['2','9'],['3','8']],loot_vil:[]}),progress=[];
+ await source.loadRankings({url:base,parseHTML:doc,delay:0,onProgress:p=>progress.push(p),fetch:async(url,opts)=>{
+  const response=await server.fetch(url,opts);
+  if(new URL(url).searchParams.get('type')==='loot_res') {const original=response.text;response.text=async()=>(await original()).replace(/<tr><td>\d+<\/td>/g,'<tr><td>?</td>');}
+  return response;
+ }});
+ const first=progress.find(p=>p.phase==='load');
+ assert.equal(first.type,'scavenge');assert.equal(first.totalPages,1);assert.equal(first.overallTotalPages,null);
+ assert.deepEqual(first.unknownReasons,[{type:'loot_res',code:'non-ordinal-ranks',offset:0}]);
+});
+test('localized ordinal evidence yields exact multi-page totals above one thousand records',async()=>{
+ const input=Array.from({length:1050},(_,i)=>[String(i+1),String(2000-i)]),progress=[];
+ const result=await source.loadRankings({url:base,parseHTML:doc,delay:0,onProgress:p=>progress.push(p),fetch:async(url)=>{
+  const u=new URL(url),type=u.searchParams.get('type'),offset=Number(u.searchParams.get('offset'));
+  const rows=type==='scavenge'?input.slice(offset,offset+25):[];
+  const html=page(rows,type==='scavenge' && offset+25<input.length?offset+25:'',type,offset)
+   .replace(/<tr><td>(\d+)<\/td>/g,(_,rank)=>`<tr><td>${Number(rank).toLocaleString('de-DE')}</td>`);
+  return {ok:true,url,text:async()=>html};
+ }});
+ const first=progress.find(p=>p.phase==='load');
+ assert.equal(first.totalPages,42);assert.equal(first.overallTotalPages,44);assert.equal(result.length,1050);
 });

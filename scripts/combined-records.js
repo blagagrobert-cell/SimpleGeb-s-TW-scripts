@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.3.1
+/* Simple Geb — Combined daily records v0.3.2
  * Script Library review candidate. No third-party requests or automatic game actions.
  * Records may have been achieved on different dates; this is not one day's income.
  */
@@ -30,7 +30,7 @@
         const classes = screen === 'info_player' ? [...anchor.classList].filter(name => /^(?:cosmetic-name|cosmetic-name-animated|cosmetic-name-(?:pink|green|turquoise|blue|red|purple|brown))$/.test(name)) : [];
         return {id: url.searchParams.get('id'), name: anchor.textContent.trim(), classes, href: gameURL(base, {screen, id: url.searchParams.get('id')})};
     }
-    function parsePage(document, base, type, probe = false) {
+    function parsePage(document, base, type, probe = false, pageSize = null) {
         if (document.querySelector('#bot_check, #bot_protection, .g-recaptcha, iframe[src*="captcha"], #login_form, input[type="password"], .error_box')) throw new Error('Game returned a login, verification or error page. Stop and check the game.');
         const select = [...document.querySelectorAll('select')].find(el => el.querySelector('option[value="scavenge"], option[value="loot_res"], option[value="loot_vil"]'));
         // Observable category failures must stay fatal even when a probe has no table.
@@ -54,10 +54,13 @@
             const date = cells[4].textContent.trim();
             if (!date) throw new Error('Missing record date.');
             const rankText=cells[0].textContent.trim();
-            const sourceRank=/^\d+$/.test(rankText) && Number.isSafeInteger(Number(rankText)) ? Number(rankText) : null;
+            let sourceRank=null;
+            try {sourceRank=parseScore(rankText);} catch (_) { /* Invalid ordinal evidence leaves count discovery unknown. */ }
             rows.push({...player, tribe, score: parseScore(cells[3].textContent), date, sourceRank});
         }
         const offset = Number(new URL(base).searchParams.get('offset') || 0);
+        // A validated empty category table is a boundary even when the game retains mechanical next links.
+        if(!rows.length) return {rows,ordinal:false,actualOffset:null,next:null,empty:true};
         const ordinal = rows.length > 0 && rows.every((row,i)=>row.sourceRank !== null && row.sourceRank === rows[0].sourceRank+i) && rows[0].sourceRank > 0;
         const actualOffset = ordinal ? rows[0].sourceRank-1 : null;
         const navigationOffset = probe && actualOffset !== null ? actualOffset : offset;
@@ -69,7 +72,8 @@
             if (raw && /^\d+$/.test(raw) && Number(raw) > navigationOffset) candidates.push(Number(raw));
         }
         const nextOffset = candidates.length ? Math.min(...candidates) : null;
-        if (nextOffset !== null && nextOffset !== navigationOffset + rows.length) {
+        const step=pageSize === null ? rows.length : pageSize;
+        if (nextOffset !== null && (rows.length>step || nextOffset !== navigationOffset + step)) {
             const error=new Error(`Unsupported pagination gap [category=${type}; phase=${probe ? 'count-probe' : 'ranking-page'}; requested offset=${offset}; returned offset=${actualOffset === null ? 'unknown' : actualOffset}; rows=${rows.length}; next offset=${nextOffset}]; no complete ranking can be produced.`);
             error.code='UNSUPPORTED_RANKING_PAGINATION';throw error;
         }
@@ -107,9 +111,9 @@
     async function loadRankings(options) {
         const {url, fetch: fetchPage, parseHTML, signal, onProgress = () => {}, delay = 300} = options;
         let requests=0, overallPages=0;
-        const states=TYPES.map(type=>({type,cache:new Map(),total:null,probes:0}));
+        const states=TYPES.map(type=>({type,cache:new Map(),total:null,probes:0,pageSize:null,discoveryReason:null}));
         const overallTotal=()=>states.every(state=>state.total !== null) ? states.reduce((sum,state)=>sum+state.total,0) : null;
-        const emit=(state,phase,pages=0,players=0)=>onProgress({phase,type:state.type,pages,totalPages:state.total,overallPages,overallTotalPages:overallTotal(),players,requests});
+        const emit=(state,phase,pages=0,players=0)=>onProgress({phase,type:state.type,pages,totalPages:state.total,overallPages,overallTotalPages:overallTotal(),players,requests,discoveryReason:state.discoveryReason,unknownReasons:states.filter(item=>item.total === null && item.discoveryReason).map(item=>({type:item.type,...item.discoveryReason}))});
         const pageURL=(type,offset)=>gameURL(url,{screen:'ranking',mode:'in_a_day',type,offset});
         // Every probe and collection request shares the same spacing, timeout and cancellation.
         async function request(state,offset,probe=false) {
@@ -134,82 +138,96 @@
             }
             aborted(signal);
             let parsed;
-            try {parsed=parsePage(parseHTML(html),next,state.type,probe);}
+            try {parsed=parsePage(parseHTML(html),next,state.type,probe,state.pageSize);}
             catch(error) {
                 // Optional count probes may encounter unsupported navigation beyond the real list.
                 // Keep the denominator unknown; ordinary collection errors remain fatal.
-                if(probe && ['UNSUPPORTED_RANKING_LAYOUT','UNSUPPORTED_RANKING_PAGINATION'].includes(error.code)) return {unsupported:true};
+                if(probe && ['UNSUPPORTED_RANKING_LAYOUT','UNSUPPORTED_RANKING_PAGINATION'].includes(error.code)) return {unsupported:true,reason:error.code};
                 throw error;
             }
             // Never cache a clamped/ignored-offset response under the requested offset.
-            if(!probe || parsed.ordinal && parsed.actualOffset === offset) state.cache.set(offset,parsed);
+            if(!probe || parsed.empty || parsed.ordinal && parsed.actualOffset === offset) state.cache.set(offset,parsed);
             return parsed;
         }
         async function discover(state) {
             emit(state,'discover');
             const first=await request(state,0);
-            if(!first.next) {state.total=1;emit(state,'discover');return;}
             const size=first.rows.length;
-            if(!size || !first.ordinal || first.actualOffset !== 0 || Number(new URL(first.next).searchParams.get('offset')) !== size) return;
+            state.pageSize=size || null;
+            const unknown=(code,offset)=>{state.discoveryReason={code,offset};return {unknown:true};};
+            const total=value=>{state.total=value;state.discoveryReason=null;};
+            if(!first.next) {total(1);emit(state,'discover');return;}
+            if(!first.ordinal) {unknown('non-ordinal-ranks',0);return;}
+            if(!size || first.actualOffset !== 0 || Number(new URL(first.next).searchParams.get('offset')) !== size) {unknown('unsupported-first-page',0);return;}
             let lower=0,upper=null,index=1;
             async function probe(page) {
-                if(state.probes>=MAX_DISCOVERY_PROBES) return null;
+                const offset=page*size;
+                if(state.probes>=MAX_DISCOVERY_PROBES) return unknown('probe-limit',offset);
                 state.probes++;emit(state,'discover');
-                const parsed=await request(state,page*size,true);
-                if(parsed.unsupported) return {unknown:true};
-                if(!parsed.rows.length) return parsed.next ? {unknown:true} : {empty:true};
-                if(!parsed.ordinal || parsed.rows.length>size) return {unknown:true};
-                if(parsed.actualOffset === page*size) {
+                const parsed=await request(state,offset,true);
+                if(parsed.unsupported) return unknown(parsed.reason === 'UNSUPPORTED_RANKING_PAGINATION' ? 'unsupported-pagination' : 'unsupported-layout',offset);
+                if(parsed.empty) return {empty:true};
+                if(!parsed.ordinal) return unknown('non-ordinal-ranks',offset);
+                if(parsed.rows.length>size) return unknown('changed-page-size',offset);
+                if(parsed.actualOffset === offset) {
                     if(!parsed.next) return {terminal:page+1};
-                    if(parsed.rows.length !== size) return {unknown:true};
+                    // A short occupied page can also retain a mechanical next link; verify its empty successor.
                     return {present:true};
                 }
                 // A terminal clamp is useful only after confirming that page directly.
-                if(parsed.actualOffset<page*size && parsed.actualOffset%size===0 && !parsed.next) {
-                    if(state.probes>=MAX_DISCOVERY_PROBES) return {unknown:true};
+                if(parsed.actualOffset<offset && parsed.actualOffset%size===0 && !parsed.next) {
+                    if(state.probes>=MAX_DISCOVERY_PROBES) return unknown('probe-limit',offset);
                     state.probes++;
                     const verified=await request(state,parsed.actualOffset,true);
                     if(!verified.unsupported && verified.ordinal && verified.actualOffset===parsed.actualOffset && !verified.next && verified.rows.length===parsed.rows.length && verified.rows.every((row,i)=>row.id===parsed.rows[i].id)) return {terminal:parsed.actualOffset/size+1};
                 }
-                return {unknown:true};
+                return unknown('unverified-offset',offset);
             }
             while(state.probes<MAX_DISCOVERY_PROBES) {
                 const found=await probe(index);
-                if(!found || found.unknown) return;
-                if(found.terminal) {state.total=found.terminal;return;}
+                if(found.unknown) return;
+                if(found.terminal) {total(found.terminal);return;}
                 if(found.empty) {upper=index;break;}
                 lower=index;
-                if(index===MAX_PAGES_PER_CATEGORY-1) return;
+                if(index===MAX_PAGES_PER_CATEGORY-1) {unknown('page-limit',index*size);return;}
                 index=Math.min(index*2,MAX_PAGES_PER_CATEGORY-1);
             }
             while(upper !== null && upper-lower>1 && state.probes<MAX_DISCOVERY_PROBES) {
                 const middle=Math.floor((lower+upper)/2),found=await probe(middle);
-                if(!found || found.unknown) return;
-                if(found.terminal) {state.total=found.terminal;return;}
+                if(found.unknown) return;
+                if(found.terminal) {total(found.terminal);return;}
                 if(found.empty) upper=middle;else lower=middle;
             }
-            if(upper !== null && upper-lower===1) state.total=upper;
+            if(upper !== null && upper-lower===1) total(upper);
+            else unknown('probe-limit',index*size);
         }
         // Discover all three denominators before collection so overall progress is meaningful.
         for(const state of states) await discover(state);
         const lists=[];
         for(const state of states) {
             const rows=[],players=new Set(),visited=new Set();
-            let next=pageURL(state.type,0),pages=0;
+            let next=pageURL(state.type,0),pages=0,previousShort=false;
             while(next) {
                 aborted(signal);
                 if(visited.has(next) || visited.size>=MAX_PAGES_PER_CATEGORY) throw new Error('Repeated or excessive ranking pages.');
                 visited.add(next);
                 const offset=Number(new URL(next).searchParams.get('offset'));
                 const parsed=await request(state,offset);
+                // Empty boundary probes are not extra loaded record pages.
+                if(parsed.empty && pages>0) {state.total=pages;state.discoveryReason=null;emit(state,'load',pages,rows.length);break;}
+                if(previousShort && !parsed.empty) throw new Error(`Incomplete source page followed by records [category=${state.type}; phase=ranking-page; offset=${offset}]; no complete ranking can be produced.`);
                 for(const row of parsed.rows) {
                     if(players.has(row.id)) throw new Error('Repeated player across ranking pages; reload once the rankings settle.');
                     players.add(row.id);rows.push(row);
                 }
                 if(!parsed.rows.length && parsed.next) throw new Error('Empty page with more ranking pages.');
-                next=parsed.next;pages++;overallPages++;
+                next=parsed.next;
+                // Reuse a verified empty boundary instead of following a mechanical next link into it.
+                if(next && state.cache.get(Number(new URL(next).searchParams.get('offset')))?.empty) next=null;
+                previousShort=Boolean(next && state.pageSize !== null && parsed.rows.length<state.pageSize);
+                pages++;overallPages++;
                 // Follow native navigation even when the discovered boundary has changed.
-                if(!next) state.total=pages;
+                if(!next) {state.total=pages;state.discoveryReason=null;}
                 else if(state.total !== null && pages>=state.total) state.total=null;
                 emit(state,'load',pages,rows.length);
             }
@@ -240,7 +258,10 @@
                 const rows=await loadRankings({url:current.href, fetch:window.fetch.bind(window), parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'), signal:controller.signal,
                     onProgress:p=>{
                         if(p.phase === 'discover') status.textContent=`Discovering page totals: ${CATEGORY_NAMES[p.type]}; ${p.requests} requests made.`;
-                        else status.textContent=`Loading ${CATEGORY_NAMES[p.type]}: ${p.pages} of ${p.totalPages === null ? 'unknown' : p.totalPages} pages; overall ${p.overallPages} of ${p.overallTotalPages === null ? 'unknown' : p.overallTotalPages} pages; ${p.players} records in this category.`;
+                        else {
+                            const reason=p.unknownReasons.length ? ` Totals unavailable: ${p.unknownReasons.map(item=>`${CATEGORY_NAMES[item.type]} (${item.code} at offset ${item.offset})`).join('; ')}.` : '';
+                            status.textContent=`Loading ${CATEGORY_NAMES[p.type]}: ${p.pages} of ${p.totalPages === null ? 'unknown' : p.totalPages} pages; overall ${p.overallPages} of ${p.overallTotalPages === null ? 'unknown' : p.overallTotalPages} pages; ${p.players} records in this category.${reason}`;
+                        }
                     }});
                 const completed = new Date().toLocaleString();
                 status.textContent=`Complete: ${rows.length} players. Loaded ${completed}. Records can change while loading; this is not an atomic snapshot.`;
