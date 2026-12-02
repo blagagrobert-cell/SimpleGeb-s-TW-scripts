@@ -5,7 +5,7 @@ const vm = require('node:vm');
 
 const launchers = fs.readFileSync('README.md', 'utf8').split(/\r?\n/).filter(line => line.startsWith('javascript:'));
 const latestSource = 'https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@codex%2Fcombined-records/scripts/combined-records.js';
-const pinnedSource = 'https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@5e7aaedeca9cbf5428087f98e3658bf5d3f7a247/scripts/combined-records.js';
+const pinnedSource = 'https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@5bd79b279a9587bdc46b4d2ab814a8a3da88da8d/scripts/combined-records.js';
 
 function runLauncher(index, stamp = 1700000000000, percentDecoded = false) {
  const launcher = launchers[index];
