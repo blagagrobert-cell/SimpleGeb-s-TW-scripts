@@ -86,3 +86,10 @@ Up to three source workers run category discovery/collection phases concurrently
 The selected-tribe checkbox/dropdown are directly after View, default to the current tribe with filtering off, and hide in Per tribe while retaining state. Other tribes can be selected, including by unaffiliated players. Search, ranks and global maxima remain local and unchanged.
 
 All 111 tests, syntax and whitespace checks pass. An independent reviewer verified loader, cache-mode and UI components with no actionable findings. Source 4951b9b7c0e014e8f92e57b298a7642cfb02fc2c is pinned in the launcher. GitHub Status now reports Actions operational; current-head CI is checked during delivery. No live performance multiplier or game-team approval is claimed.
+
+## Version 0.8.1 navigation and ranked tribe options
+Launching from another game screen redirects to the current world's In a day ranking before panel creation, cache access or ranking requests. Village and sitter context are preserved; unrelated screen parameters are removed. A second quickbar click opens the panel after the full navigation. Existing In a day category/pagination is retained, and non-game URLs are not redirected. Saved native game navigation has no verified resume hook; no automatic continuation is claimed.
+
+The tribe dropdown places the viewer's tribe first among tribe options, then retains aggregateTribes combined-total order and global competition-rank labels, including ties. Preview options omit numerical ranks until complete. Missing own/selected tribe placeholders and all existing filter state remain intact.
+
+Scoped navigation, tribe selector and search checks pass (15 tests), as do the pinned-launcher checks (2 tests), syntax and whitespace checks. Independent redirect review found no actionable issues. The launcher pins source 013533f01779d33b8972c1ee51fbb795b0193941. Current-head CI and public CDN delivery are checked after push; no live-game execution is claimed.
