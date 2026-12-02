@@ -10,7 +10,7 @@ function page(type,offset=0,length=1) {
 }
 for(const work of [100,200,500]) test(`start pacing counts ${work}ms fetch/parse work without overlapping requests`,async()=>{
  let now=0,active=0,maxActive=0;const starts=[],waits=[];
- const result=await source.loadRankings({url:base,delay:300,clock:()=>now,wait:async(ms)=>{waits.push(ms);now+=ms;},
+ const result=await source.loadRankings({url:base,concurrency:1,delay:300,clock:()=>now,wait:async(ms)=>{waits.push(ms);now+=ms;},
   fetch:async(url)=>{starts.push(now);active++;maxActive=Math.max(maxActive,active);now+=work/2;return {ok:true,url,text:async()=>{active--;return page(new URL(url).searchParams.get('type'));}};},
   parseHTML:html=>{now+=work/2;return new JSDOM(html).window.document;}});
  assert.deepEqual(starts,[0,Math.max(300,work),2*Math.max(300,work)]);
@@ -19,7 +19,7 @@ for(const work of [100,200,500]) test(`start pacing counts ${work}ms fetch/parse
 });
 test('cached discovered pages incur no waits or timestamp resets before an uncached page',async()=>{
  let now=0;const starts=[],waits=[];
- await source.loadRankings({url:base,delay:300,clock:()=>now,wait:async(ms)=>{waits.push(ms);now+=ms;},
+ await source.loadRankings({url:base,concurrency:1,delay:300,clock:()=>now,wait:async(ms)=>{waits.push(ms);now+=ms;},
  fetch:async(url)=>{starts.push(now);now+=80;const u=new URL(url),type=u.searchParams.get('type');return {ok:true,url,text:async()=>page(type,Number(u.searchParams.get('offset')),type==='scavenge'?5:1)};},
  parseHTML:html=>{now+=20;return new JSDOM(html).window.document;}});
  assert.deepEqual(starts,[0,300,600,900,1200,1500,1800]);assert.deepEqual(waits,[200,200,200,200,200,200]);
@@ -45,7 +45,7 @@ function ui() {
  };
  w.eval(fs.readFileSync('scripts/combined-records.js','utf8'));
  const panel=w.document.getElementById('sg-combined-records'),status=panel.querySelector('[role="status"]');
- return {dom,panel,status,intervals,timeouts,advance:ms=>{now+=ms;for(const tick of [...intervals.values()])tick();},finish:failure=>pending.finish(failure),hold:()=>{holdNext=true;}};
+ return {dom,panel,status,intervals,timeouts,elapsed:()=>now,advance:ms=>{now+=ms;for(const tick of [...intervals.values()])tick();},finish:failure=>pending.finish(failure),hold:()=>{holdNext=true;}};
 }
 async function settled(h) {for(let i=0;i<60 && h.panel.querySelector('[data-action="load"]').disabled;i++)await new Promise(resolve=>setImmediate(resolve));assert.equal(h.panel.querySelector('[data-action="load"]').disabled,false);}
 test('elapsed timer updates during a pending request, freezes after completion and starts fresh on retry',async()=>{
@@ -65,7 +65,7 @@ for(const action of ['cancel','error','close']) test(`elapsed timer is stopped a
   if(action==='error')h.finish(true);else h.panel.querySelector(`[data-action="${action}"]`).click();
   if(action==='close')assert.equal(h.intervals.size,0);
   await settled(h);assert.equal(h.intervals.size,0);assert.equal(h.timeouts.size,0);
-  if(action!=='close'){assert.match(h.status.textContent,/after 1\.6s/);assert.doesNotMatch(h.status.textContent,/Complete:/);}
+  if(action!=='close'){assert.ok(h.status.textContent.includes(`after ${(h.elapsed()/1000).toFixed(1)}s`));assert.doesNotMatch(h.status.textContent,/Complete:/);}
   else assert.equal(h.dom.window.document.getElementById('sg-combined-records'),null);
   const stopped=h.status.textContent;h.advance(10000);assert.equal(h.status.textContent,stopped);
  } finally {h.dom.window.close();}
@@ -96,6 +96,6 @@ test('tribe explanatory notes precede top pagination and table without duplicate
 
 test('early pacing wakeups recheck remaining time before starting a request',async()=>{
  let now=0;const starts=[],waits=[];
- await source.loadRankings({url:base,delay:300,clock:()=>now,wait:async(ms)=>{waits.push(ms);now+=waits.length===1?ms/2:ms;},fetch:async(url)=>{starts.push(now);now+=100;return {ok:true,url,text:async()=>page(new URL(url).searchParams.get('type'))};},parseHTML:html=>new JSDOM(html).window.document});
+ await source.loadRankings({url:base,concurrency:1,delay:300,clock:()=>now,wait:async(ms)=>{waits.push(ms);now+=waits.length===1?ms/2:ms;},fetch:async(url)=>{starts.push(now);now+=100;return {ok:true,url,text:async()=>page(new URL(url).searchParams.get('type'))};},parseHTML:html=>new JSDOM(html).window.document});
  assert.deepEqual(starts,[0,300,600]);assert.deepEqual(waits,[200,100,200]);
 });

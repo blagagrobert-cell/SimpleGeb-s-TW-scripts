@@ -44,7 +44,43 @@ test('worlds are isolated and an empty complete snapshot can replace a full snap
  assert.equal(await cache.read(other),null);
  await cache.write(other,[record('7',50,70)],loadedAt+1000,{complete:true});
  assert.equal((await cache.read(base)).rows[0].id,'1');assert.equal((await cache.read(other)).rows[0].id,'7');
- await cache.write(base,[],loadedAt+2000,{complete:true});assert.deepEqual(await cache.read(base),{rows:[],loadedAt:loadedAt+2000});
+ await cache.write(base,[],loadedAt+2000,{complete:true});assert.deepEqual(await cache.read(base),{rows:[],loadedAt:loadedAt+2000,includeVillages:true});
+});
+test('full and resource-only snapshots use isolated keys and retain their mode',async()=>{
+ const browser=env(),cache=createRankingCache(browser);
+ await cache.write(base,[record('1')],loadedAt,{complete:true});
+ assert.equal(await cache.read(base,{includeVillages:false}),null);
+ const resources={...record('2'),villages:0,villagesDate:'—'};
+ await cache.write(base,[resources],loadedAt+1000,{complete:true,includeVillages:false});
+ const full=await cache.read(base),resourceOnly=await cache.read(base,{includeVillages:false});
+ assert.equal(full.rows[0].id,'1');assert.equal(full.includeVillages,true);assert.equal(full.loadedAt,loadedAt);
+ assert.equal(resourceOnly.rows[0].id,'2');assert.equal(resourceOnly.includeVillages,false);assert.equal(resourceOnly.loadedAt,loadedAt+1000);
+ const fullStored=await raw(browser,'readonly',store=>store.get(world));
+ const resourceStored=await raw(browser,'readonly',store=>store.get(world+'|resources'));
+ assert.equal(fullStored.includeVillages,true);assert.equal(resourceStored.includeVillages,false);assert.equal(resourceStored.world,world);
+ await cache.write(base,[record('3')],loadedAt+2000,{complete:true,includeVillages:true});
+ assert.equal((await cache.read(base)).rows[0].id,'3');assert.equal((await cache.read(base,{includeVillages:false})).rows[0].id,'2');
+});
+test('legacy snapshots without mode metadata remain full snapshots',async()=>{
+ const browser=env(),cache=createRankingCache(browser);
+ await cache.write(base,[record()],loadedAt,{complete:true});
+ const legacy=await raw(browser,'readonly',store=>store.get(world));delete legacy.includeVillages;
+ await raw(browser,'readwrite',store=>store.put(legacy,world));
+ assert.equal((await cache.read(base)).includeVillages,true);
+ assert.equal(await cache.read(base,{includeVillages:false}),null);
+});
+test('snapshot metadata must match its requested cache mode',async()=>{
+ const browser=env(),cache=createRankingCache(browser);
+ await cache.write(base,[record()],loadedAt,{complete:true});
+ const full=await raw(browser,'readonly',store=>store.get(world));
+ await raw(browser,'readwrite',store=>store.put({...full,includeVillages:false},world));
+ assert.equal(await cache.read(base),null);
+ for(const includeVillages of [true,undefined,'false',null,0]) {
+  await raw(browser,'readwrite',store=>store.put({...full,includeVillages},world+'|resources'));
+  assert.equal(await cache.read(base,{includeVillages:false}),null);
+ }
+ await raw(browser,'readwrite',store=>store.put({...full,includeVillages:'true'},world));
+ assert.equal(await cache.read(base),null);
 });
 test('incomplete previews and invalid rows cannot overwrite a good complete cache',async()=>{
  const browser=env(),cache=createRankingCache(browser);await cache.write(base,[record()],loadedAt,{complete:true});

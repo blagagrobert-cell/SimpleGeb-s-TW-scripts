@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.7.0
+/* Simple Geb — Combined daily records v0.8.0
  * Script Library review candidate. No third-party requests or automatic game actions.
  * Records may have been achieved on different dates; this is not one day's income.
  */
@@ -135,55 +135,93 @@
         });
     }
     async function loadRankings(options) {
-        const {url, fetch: fetchPage, parseHTML, signal, onProgress = () => {}, onPreview, delay = 300, clock = () => performance.now(), wait = pause} = options;
+        const {url, fetch: fetchPage, parseHTML, signal, onProgress = () => {}, onPreview, includeVillages = true, concurrency = 3, delay = 300, clock = () => performance.now(), wait = pause} = options;
+        if(!Number.isInteger(concurrency) || concurrency<1) throw new Error('Invalid ranking concurrency.');
+        const controller=new AbortController(),runSignal=controller.signal;
+        let failure=null;
+        const stop=error=>{if(!failure) failure=error;controller.abort();};
+        const cancel=()=>stop(new Error('Loading cancelled.'));
+        if(signal) signal.addEventListener('abort',cancel,{once:true});
+        if(signal?.aborted) cancel();
         let requests=0, overallPages=0, lastStartedAt=null, lastPreviewAt=null, lastPreviewPages=0;
-        const states=TYPES.map(type=>({type,cache:new Map(),total:null,probes:0,pageSize:null,discoveryReason:null,previewRows:new Map(),done:false}));
+        const states=TYPES.filter(type=>includeVillages || type!=='loot_vil').map(type=>({type,cache:new Map(),total:null,probes:0,pageSize:null,discoveryReason:null,previewRows:new Map(),done:false,pages:0}));
         const overallTotal=()=>states.every(state=>state.total !== null) ? states.reduce((sum,state)=>sum+state.total,0) : null;
-        const emit=(state,phase,pages=0,players=0)=>onProgress({phase,type:state.type,pages,totalPages:state.total,overallPages,overallTotalPages:overallTotal(),players,requests,discoveryReason:state.discoveryReason,unknownReasons:states.filter(item=>item.total === null && item.discoveryReason).map(item=>({type:item.type,...item.discoveryReason}))});
+        const emit=(state,phase,pages=0,players=0)=>onProgress({phase,type:state.type,pages,totalPages:state.total,overallPages,overallTotalPages:overallTotal(),players,requests,discoveryReason:state.discoveryReason,categoryProgress:states.map(item=>({type:item.type,pages:item.pages,total:item.total,done:item.done})),unknownReasons:states.filter(item=>item.total === null && item.discoveryReason).map(item=>({type:item.type,...item.discoveryReason}))});
         // Preview rows are separate from traversal duplicate checks and are never definitive results.
         function emitPreview(force=false) {
             if(typeof onPreview !== 'function' || states.every(state=>state.done)) return;
-            aborted(signal);
+            aborted(runSignal);
             const now=clock();
             if(!force && (overallPages-lastPreviewPages<10 || lastPreviewAt !== null && now-lastPreviewAt<1000)) return;
-            const rows=combine(...states.map(state=>[...state.previewRows.values()]));
+            const rows=combine(...TYPES.map(type=>[...(states.find(state=>state.type===type)?.previewRows.values() || [])]));
             for(const row of rows) {
-                const known=states.map(state=>state.done || state.previewRows.has(row.id));
+                const known=TYPES.map(type=>{const state=states.find(item=>item.type===type);return Boolean(state && (state.done || state.previewRows.has(row.id)));});
                 row.pending={scavenge:!known[0],loot:!known[1],villages:!known[2],total:!known[0] || !known[1]};
             }
             lastPreviewAt=now;lastPreviewPages=overallPages;
-            onPreview({rows,complete:false,completedSources:Object.fromEntries(states.map(state=>[state.type,state.done])),loadedPages:overallPages,totalPages:overallTotal()});
+            onPreview({rows,complete:false,includeVillages,completedSources:Object.fromEntries(TYPES.map(type=>[type,states.find(state=>state.type===type)?.done || false])),loadedPages:overallPages,totalPages:overallTotal()});
         }
         const pageURL=(type,offset)=>gameURL(url,{screen:'ranking',mode:'in_a_day',type,offset});
+        // A single gate owns the clock check AND actual fetch invocation, across all workers.
+        // It releases after starting a fetch, allowing response latency to overlap safely.
+        const startQueue=[];let starting=false;
+        function scheduleStart(start) {
+            return new Promise((resolve,reject)=>{startQueue.push({start,resolve,reject});pump();});
+        }
+        function pump() {
+            if(starting || !startQueue.length) return;
+            starting=true;
+            const entry=startQueue.shift();
+            async function invoke() {
+                aborted(runSignal);
+                while(lastStartedAt !== null) {
+                    const remaining=delay-(clock()-lastStartedAt);
+                    if(remaining<=0) break;
+                    await wait(remaining,runSignal);
+                    aborted(runSignal);
+                }
+                aborted(runSignal);
+                entry.start();
+            }
+            invoke().then(entry.resolve,error=>{stop(error);entry.reject(error);}).finally(()=>{starting=false;pump();});
+        }
+        async function phase(work) {
+            let index=0;
+            const worker=async()=>{
+                while(index<states.length) {
+                    try {aborted(runSignal);await work(states[index++]);}
+                    catch(error) {stop(error);throw error;}
+                }
+            };
+            await Promise.allSettled(Array.from({length:Math.min(concurrency,3,states.length)},()=>worker()));
+            if(failure) throw failure;
+        }
         // Every probe and collection request shares the same spacing, timeout and cancellation.
         async function request(state,offset,probe=false) {
-            aborted(signal);
+            aborted(runSignal);
             if(state.cache.has(offset)) return state.cache.get(offset);
-            // Response and parsing time count toward the minimum start-to-start interval.
-            while(lastStartedAt !== null) {
-                const remaining=delay-(clock()-lastStartedAt);
-                if(remaining<=0) break;
-                await wait(remaining,signal);
-                aborted(signal);
-            }
-            aborted(signal);
-            const controller=new AbortController(),cancel=()=>controller.abort();
-            if(signal) signal.addEventListener('abort',cancel,{once:true});
-            const timeout=setTimeout(cancel,REQUEST_TIMEOUT_MS);
             const next=pageURL(state.type,offset);
-            let html;
+            let html,requestController,timeout,responsePromise;
+            const cancelRequest=()=>requestController.abort();
             try {
-                lastStartedAt=clock();
-                requests++;
-                const response=await fetchPage(next,{credentials:'same-origin',signal:controller.signal,redirect:'error'});
+                await scheduleStart(()=>{
+                    requestController=new AbortController();
+                    runSignal.addEventListener('abort',cancelRequest,{once:true});
+                    timeout=setTimeout(cancelRequest,REQUEST_TIMEOUT_MS);
+                    lastStartedAt=clock();requests++;
+                    responsePromise=Promise.resolve(fetchPage(next,{credentials:'same-origin',signal:requestController.signal,redirect:'error'}));
+                    responsePromise.catch(stop);
+                });
+                const response=await responsePromise;
                 if(!response.ok) throw new Error(`Ranking request failed (${response.status}).`);
                 if(response.url && new URL(response.url).origin !== new URL(url).origin) throw new Error('Unexpected ranking redirect.');
                 html=await response.text();
-            } finally {
+            } catch(error) {stop(error);throw error;}
+            finally {
                 clearTimeout(timeout);
-                if(signal) signal.removeEventListener('abort',cancel);
+                runSignal.removeEventListener('abort',cancelRequest);
             }
-            aborted(signal);
+            aborted(runSignal);
             let parsed;
             try {parsed=parsePage(parseHTML(html),next,state.type,probe,state.pageSize);}
             catch(error) {
@@ -249,49 +287,54 @@
             if(upper !== null && upper-lower===1) total(upper);
             else unknown('probe-limit',index*size);
         }
-        // A first-load preview can show known records before count discovery finishes.
-        if(typeof onPreview === 'function') {
-            for(const state of states) {
-                const first=await request(state,0);
-                for(const row of first.rows) state.previewRows.set(row.id,row);
+        try {
+            // A first-load preview can show known records before count discovery finishes.
+            if(typeof onPreview === 'function') {
+                await phase(async state=>{
+                    const first=await request(state,0);
+                    for(const row of first.rows) state.previewRows.set(row.id,row);
+                });
+                emitPreview(true);
             }
-            emitPreview(true);
-        }
-        // Discover all three denominators before collection so overall progress is meaningful.
-        for(const state of states) await discover(state);
-        const lists=[];
-        for(const state of states) {
-            const rows=[],players=new Set(),visited=new Set();
-            let next=pageURL(state.type,0),pages=0,previousShort=false;
-            while(next) {
-                aborted(signal);
-                if(visited.has(next) || visited.size>=MAX_PAGES_PER_CATEGORY) throw new Error('Repeated or excessive ranking pages.');
-                visited.add(next);
-                const offset=Number(new URL(next).searchParams.get('offset'));
-                const parsed=await request(state,offset);
-                // Empty boundary probes are not extra loaded record pages.
-                if(parsed.empty && pages>0) {state.total=pages;state.discoveryReason=null;state.done=true;emit(state,'load',pages,rows.length);emitPreview(true);break;}
-                if(previousShort && !parsed.empty) throw new Error(`Incomplete source page followed by records [category=${state.type}; phase=ranking-page; offset=${offset}]; no complete ranking can be produced.`);
-                for(const row of parsed.rows) {
-                    if(players.has(row.id)) throw new Error('Repeated player across ranking pages; reload once the rankings settle.');
-                    players.add(row.id);rows.push(row);
-                    if(typeof onPreview === 'function') state.previewRows.set(row.id,row);
+            // Discover selected denominators together, then traverse each source sequentially.
+            await phase(discover);
+            const lists=new Map();
+            await phase(async state=>{
+                const rows=[],players=new Set(),visited=new Set();
+                let next=pageURL(state.type,0),pages=0,previousShort=false;
+                while(next) {
+                    aborted(runSignal);
+                    if(visited.has(next) || visited.size>=MAX_PAGES_PER_CATEGORY) throw new Error('Repeated or excessive ranking pages.');
+                    visited.add(next);
+                    const offset=Number(new URL(next).searchParams.get('offset'));
+                    const parsed=await request(state,offset);
+                    // Empty boundary probes are not extra loaded record pages.
+                    if(parsed.empty && pages>0) {state.total=pages;state.discoveryReason=null;state.done=true;emit(state,'load',pages,rows.length);emitPreview(true);break;}
+                    if(previousShort && !parsed.empty) throw new Error(`Incomplete source page followed by records [category=${state.type}; phase=ranking-page; offset=${offset}]; no complete ranking can be produced.`);
+                    for(const row of parsed.rows) {
+                        if(players.has(row.id)) throw new Error('Repeated player across ranking pages; reload once the rankings settle.');
+                        players.add(row.id);rows.push(row);
+                        if(typeof onPreview === 'function') state.previewRows.set(row.id,row);
+                    }
+                    if(!parsed.rows.length && parsed.next) throw new Error('Empty page with more ranking pages.');
+                    next=parsed.next;
+                    // Reuse a verified empty boundary instead of following a mechanical next link into it.
+                    if(next && state.cache.get(Number(new URL(next).searchParams.get('offset')))?.empty) next=null;
+                    previousShort=Boolean(next && state.pageSize !== null && parsed.rows.length<state.pageSize);
+                    pages++;state.pages=pages;overallPages++;
+                    // Follow native navigation even when the discovered boundary has changed.
+                    if(!next) {state.total=pages;state.discoveryReason=null;state.done=true;}
+                    else if(state.total !== null && pages>=state.total) state.total=null;
+                    emit(state,'load',pages,rows.length);
+                    emitPreview(state.done);
                 }
-                if(!parsed.rows.length && parsed.next) throw new Error('Empty page with more ranking pages.');
-                next=parsed.next;
-                // Reuse a verified empty boundary instead of following a mechanical next link into it.
-                if(next && state.cache.get(Number(new URL(next).searchParams.get('offset')))?.empty) next=null;
-                previousShort=Boolean(next && state.pageSize !== null && parsed.rows.length<state.pageSize);
-                pages++;overallPages++;
-                // Follow native navigation even when the discovered boundary has changed.
-                if(!next) {state.total=pages;state.discoveryReason=null;state.done=true;}
-                else if(state.total !== null && pages>=state.total) state.total=null;
-                emit(state,'load',pages,rows.length);
-                emitPreview(state.done);
-            }
-            lists.push(rows);
+                lists.set(state.type,rows);
+            });
+            aborted(runSignal);
+            return combine(...TYPES.map(type=>lists.get(type) || []));
+        } finally {
+            if(signal) signal.removeEventListener('abort',cancel);
         }
-        return combine(...lists);
     }
     function createRankingCache(window) {
         const databaseName='sg-combined-ranking-cache',storeName='snapshots',schema=1;
@@ -382,19 +425,25 @@
             });
         }
         return {
-            async read(base) {
-                const world=worldFor(base),snapshot=await transaction('readonly',store=>store.get(world));
+            async read(base,{includeVillages=true}={}) {
+                if(typeof includeVillages!=='boolean') throw new Error('Invalid ranking cache mode.');
+                const world=worldFor(base),key=includeVillages ? world : world+'|resources';
+                const snapshot=await transaction('readonly',store=>store.get(key));
                 if(!snapshot || snapshot.schema!==schema || snapshot.complete!==true || snapshot.world!==world || !validTime(snapshot.loadedAt)) return null;
-                try {return {rows:normalizeRows(snapshot.rows,base),loadedAt:snapshot.loadedAt};}
+                const storedMode=snapshot.includeVillages===undefined ? true : snapshot.includeVillages;
+                if(storedMode!==includeVillages) return null;
+                try {return {rows:normalizeRows(snapshot.rows,base),loadedAt:snapshot.loadedAt,includeVillages};}
                 catch(_) {return null;}
             },
             async write(base,rows,loadedAt,options) {
                 aborted(options?.signal);
                 if(options?.complete!==true) throw new Error('Only a complete ranking snapshot can be cached.');
                 if(!validTime(loadedAt)) throw new Error('Invalid ranking cache load time.');
-                const world=worldFor(base),normalized=normalizeRows(rows,base);
+                const includeVillages=options.includeVillages===undefined ? true : options.includeVillages;
+                if(typeof includeVillages!=='boolean') throw new Error('Invalid ranking cache mode.');
+                const world=worldFor(base),key=includeVillages ? world : world+'|resources',normalized=normalizeRows(rows,base);
                 const records=normalized.map(row=>({id:row.id,name:row.name,classes:row.classes,tribe:row.tribe ? {id:row.tribe.id,name:row.tribe.name} : null,scavenge:row.scavenge,loot:row.loot,villages:row.villages,total:row.total,scavengeDate:row.scavengeDate,lootDate:row.lootDate,villagesDate:row.villagesDate}));
-                await transaction('readwrite',store=>store.put({schema,world,complete:true,loadedAt,rows:records},world),options.signal);
+                await transaction('readwrite',store=>store.put({schema,world,complete:true,loadedAt,includeVillages,rows:records},key),options.signal);
             }
         };
     }
@@ -423,26 +472,44 @@
         const close=add('button','Close',buttons);close.dataset.action='close';close.type='button';
         const viewLabel=add('label','View ',actions),view=add('select',undefined,viewLabel);view.dataset.field='view';view.name='sg-record-view';view.disabled=true;
         for(const [value,title] of [['players','Individual players'],['tribes','Per tribe']]){const option=add('option',title,view);option.value=value;}
+        const tribeFilter=add('div',undefined,actions);tribeFilter.dataset.role='tribe-filter';tribeFilter.style.cssText='display:inline-flex;align-items:center;gap:4px;';
+        const tribeLabel=add('label',undefined,tribeFilter),only=add('input',undefined,tribeLabel);only.type='checkbox';only.name='sg-tribe-members';only.dataset.field='tribe-only';tribeLabel.append(document.createTextNode('Show just tribe members'));
+        const tribeSelect=add('select',undefined,tribeFilter);tribeSelect.dataset.field='tribe';tribeSelect.name='sg-filter-tribe';tribeSelect.setAttribute('aria-label','Filter tribe');
+        const villageLabel=add('label',undefined,actions),includeVillages=add('input',undefined,villageLabel);includeVillages.type='checkbox';includeVillages.name='sg-include-villages';includeVillages.dataset.field='include-villages';includeVillages.checked=true;villageLabel.append(document.createTextNode('Load village counts'));
         const output=add('div');
         let controller=null,ticker=null,epoch=0,model=null,lastComplete=null,refreshing=false,page=0,pageSize=25,viewName='players',tribeOnly=false;
         const queries={players:'',tribes:''},drafts={players:'',tribes:''};
         const viewer=window.game_data?.player,currentURL=window.location.href;
+        const ownTribe=viewer?.ally!=null && /^[1-9]\d*$/.test(String(viewer.ally))?String(viewer.ally):null;
+        let selectedTribe=ownTribe||'';
+        const updateTribeFilter=()=>{
+            const tribes=new Map((model?.datasets.tribes||[]).map(row=>[row.id,row.name]));
+            if(ownTribe&&!tribes.has(ownTribe))tribes.set(ownTribe,'Your tribe');
+            if(selectedTribe&&!tribes.has(selectedTribe))tribes.set(selectedTribe,'Selected tribe');
+            tribeSelect.replaceChildren();const blank=add('option','Select tribe',tribeSelect);blank.value='';
+            for(const [id,name] of [...tribes].sort((a,b)=>a[1].localeCompare(b[1])||a[0].localeCompare(b[0]))){const option=add('option',name,tribeSelect);option.value=id;}
+            tribeSelect.value=selectedTribe;only.checked=tribeOnly;only.disabled=!selectedTribe;
+            only.title=only.disabled?'Select a tribe to filter its members.':'';
+            tribeFilter.hidden=viewName==='tribes';tribeFilter.style.display=tribeFilter.hidden?'none':'inline-flex';
+        };
         try {if(cache === undefined)cache=createRankingCache(window);}
         catch(error){cache={read:async()=>{throw error;},write:async()=>{throw error;}};}
         const notice=message=>{if(panel.isConnected){cacheNotice.textContent=message;cacheNotice.hidden=!message;cacheNotice.style.display=message?'':'none';}};
         const clearTicker=()=>{if(ticker !== null){window.clearInterval(ticker);ticker=null;}};
-        const updateActions=()=>{load.hidden=Boolean(lastComplete);refresh.hidden=!lastComplete;load.style.display=load.hidden?'none':'';refresh.style.display=refresh.hidden?'none':'';load.disabled=refresh.disabled=controller !== null;cancel.disabled=controller === null;};
+        const updateActions=()=>{load.hidden=Boolean(lastComplete);refresh.hidden=!lastComplete;load.style.display=load.hidden?'none':'';refresh.style.display=refresh.hidden?'none':'';load.disabled=refresh.disabled=controller !== null;cancel.disabled=controller === null;includeVillages.disabled=controller !== null;};
         const updateSnapshotInfo=()=>{
             snapshotInfo.hidden=!model;snapshotInfo.style.display=model?'':'none';
             if(!model)return;
-            if(!model.complete){snapshotInfo.textContent=model.stopped?'Incomplete preview — loading stopped. No complete snapshot was saved. World ranks and leader percentages are unavailable.':'Incomplete preview — loading continues in this page. Missing values are pending; world ranks and leader percentages appear only after completion.';return;}
+            const mode=model.includeVillages?'Village counts included.':'Village counts not loaded.';
+            const nextMode=model.includeVillages!==includeVillages.checked?` Next refresh: village counts ${includeVillages.checked?'included':'not loaded'}.`:'';
+            if(!model.complete){snapshotInfo.textContent=mode+nextMode+' '+(model.stopped?'Incomplete preview — loading stopped. No complete snapshot was saved. World ranks and leader percentages are unavailable.':'Incomplete preview — loading continues in this page. Missing values are pending; world ranks and leader percentages appear only after completion.');return;}
             const when=new Date(model.loadedAt).toLocaleString();
-            snapshotInfo.textContent=`${refreshing?'Refreshing; displaying ':''}${model.cached?'Cached snapshot — last loaded':'Last loaded'} ${when}. ${model.saved?'Saved in this browser.':'Not saved in this browser.'} Relative dates such as yesterday refer to this snapshot's load time.`;
+            snapshotInfo.textContent=mode+nextMode+' '+`${refreshing?'Refreshing; displaying ':''}${model.cached?'Cached snapshot — last loaded':'Last loaded'} ${when}. ${model.saved?'Saved in this browser.':'Not saved in this browser.'} Relative dates such as yesterday refer to this snapshot's load time.`;
         };
         const prepare=(rows,meta)=>{
             const datasets={players:rows,tribes:aggregateTribes(rows)},maxima={};
             for(const name of ['players','tribes'])maxima[name]=datasets[name].reduce((max,row)=>({scavenge:Math.max(max.scavenge,row.scavenge),loot:Math.max(max.loot,row.loot),total:Math.max(max.total,row.total)}),{scavenge:0,loot:0,total:0});
-            return {...meta,rows,datasets,maxima,unaffiliated:rows.length-datasets.tribes.reduce((sum,row)=>sum+row.members,0)};
+            return {includeVillages:true,...meta,rows,datasets,maxima,unaffiliated:rows.length-datasets.tribes.reduce((sum,row)=>sum+row.members,0)};
         };
         const withPercentage=(value,maximum)=>{
             const percent=maximum===0?'—':value===maximum?'100%':`${Math.min(99.99,value/maximum*100).toLocaleString(undefined,{maximumFractionDigits:2})}%`;
@@ -452,12 +519,11 @@
             const previousSearch=output.querySelector('[data-field="search"]');
             const restoreSearchFocus=previousSearch===document.activeElement;
             const caret=restoreSearchFocus?[previousSearch.selectionStart,previousSearch.selectionEnd]:null;
-            output.replaceChildren();
+            output.replaceChildren();updateTribeFilter();
             if(!model){view.disabled=true;return null;}
             const isTribe=viewName==='tribes',allEntries=model.datasets[viewName],max=model.maxima[viewName],preview=!model.complete;
-            const ownTribe=viewer?.ally!=null && /^[1-9]\d*$/.test(String(viewer.ally))?String(viewer.ally):null;
             const query=queries[viewName].toLowerCase();
-            const entries=allEntries.filter(row=>(isTribe||!tribeOnly||!ownTribe||row.tribe?.id===ownTribe)&&(!query||row.name.toLowerCase().includes(query)||(!isTribe&&row.tribe?.name.toLowerCase().includes(query))));
+            const entries=allEntries.filter(row=>(isTribe||!tribeOnly||!selectedTribe||row.tribe?.id===selectedTribe)&&(!query||row.name.toLowerCase().includes(query)||(!isTribe&&row.tribe?.name.toLowerCase().includes(query))));
             const viewerId=isTribe?viewer?.ally:viewer?.id;
             const identified=viewerId!=null&&String(viewerId)!=='0';
             const viewerIndex=identified?entries.findIndex(row=>row.id===String(viewerId)):-1;
@@ -468,7 +534,7 @@
                 add('p',"Tribe totals sum listed members' personal daily records, potentially from different dates. Players listed counts resource-record contributors, not the full tribe roster.",output);
                 add('p',`${model.unaffiliated} ${preview?'loaded ':''}player${model.unaffiliated===1?'':'s'} without a tribe excluded from the tribe ranking.${preview?' Tribe sums and player counts are provisional.':''}`,output);
             }
-            if(query||(!isTribe&&tribeOnly&&ownTribe)) {
+            if(query||(!isTribe&&tribeOnly&&selectedTribe)) {
                 const summary=add('p',`${entries.length} of ${allEntries.length} ${isTribe?'tribes':'players'} match the current filters.${preview?' These loaded results are provisional.':' World ranks and leader percentages remain unchanged.'}`,output);summary.dataset.role='search-results';
             }
             const controls=add('div',undefined,output);controls.dataset.role='pagination';controls.style.cssText='display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-bottom:6px;';
@@ -495,8 +561,8 @@
                 const total=add('td',undefined,tr);total.classList.add('nowrap');add('strong',number(row,'total'),total);
                 add('td',number(row,'loot'),tr).classList.add('nowrap');
                 const villagePending=preview&&!isTribe&&row.pending?.villages;
-                const villageText=villagePending?'…':(preview&&isTribe?'≥ ':'')+row.villages.toLocaleString();
-                let villageDetail=villagePending?'Pending — this village record has not loaded yet.':isTribe?`Sum of listed members' separate best daily villages plundered records: ${row.villages.toLocaleString()}. These records may come from different dates; there is no single tribe record date.`:`Best daily villages plundered record: ${row.villages.toLocaleString()}; date: ${row.villagesDate}. This record may be from a different day than the resource record.`;
+                const villageText=!model.includeVillages?'Not loaded':villagePending?'…':(preview&&isTribe?'≥ ':'')+row.villages.toLocaleString();
+                let villageDetail=!model.includeVillages?'Village counts were not loaded in this snapshot.':villagePending?'Pending — this village record has not loaded yet.':isTribe?`Sum of listed members' separate best daily villages plundered records: ${row.villages.toLocaleString()}. These records may come from different dates; there is no single tribe record date.`:`Best daily villages plundered record: ${row.villages.toLocaleString()}; date: ${row.villagesDate}. This record may be from a different day than the resource record.`;
                 if(model.complete)villageDetail+=` Snapshot load time: ${new Date(model.loadedAt).toLocaleString()}; relative dates refer to that time.`;
                 const villages=add('td',villageText,tr);villages.classList.add('nowrap');villages.title=villageDetail;villages.setAttribute('aria-label',villageDetail);
                 if(!isTribe)dateCell(row,'lootDate','loot',tr);
@@ -520,21 +586,18 @@
             const searchGo=add('button','Go',searchForm);searchGo.type='submit';searchGo.dataset.action='search';
             searchForm.onsubmit=event=>{event.preventDefault();drafts[viewName]=search.value;queries[viewName]=search.value.trim();page=0;render();};
             const clearSearch=add('button','Clear',searchForm);clearSearch.type='button';clearSearch.dataset.action='clear-search';clearSearch.disabled=!drafts[viewName]&&!queries[viewName];clearSearch.onclick=()=>{queries[viewName]=drafts[viewName]='';page=0;render();};
-            if(!isTribe){
-                const tribeLabel=add('label',undefined,controls);tribeLabel.style.cssText='display:inline-flex;align-items:center;gap:4px;margin-left:6px;';
-                const only=add('input',undefined,tribeLabel);only.type='checkbox';only.name='sg-own-tribe';only.dataset.field='tribe-only';only.checked=tribeOnly;only.disabled=!ownTribe;if(only.disabled)only.title='Current tribe identity is unavailable; no own-tribe filter can be applied.';
-                tribeLabel.append(document.createTextNode('Show just tribe members'));only.onchange=()=>{tribeOnly=only.checked;page=0;render();};
-            }
             const error=add('span','',controls);error.dataset.role='page-error';error.setAttribute('role','alert');
             jump.noValidate=true;jump.onsubmit=event=>{event.preventDefault();const value=Number(input.value);if(!input.value.trim()||!Number.isInteger(value)||value<1||value>pages){error.textContent=` Enter a whole page number between 1 and ${pages}.`;return;}page=value-1;render();};
             if(restoreSearchFocus){search.focus({preventScroll:true});if(caret[0]!==null)search.setSelectionRange(Math.min(caret[0],search.value.length),Math.min(caret[1],search.value.length));}
             return selfRow;
         };
+        only.onchange=()=>{tribeOnly=only.checked;page=0;render();};
+        tribeSelect.onchange=()=>{selectedTribe=tribeSelect.value;page=0;render();};
         view.onchange=()=>{if(model&&model.datasets[view.value]){viewName=view.value;page=0;render();}};
         const install=prepared=>{model=prepared;if(model.complete)lastComplete=model;updateSnapshotInfo();render();updateActions();};
         const stop=()=>{clearTicker();controller?.abort();};cancel.onclick=stop;close.onclick=()=>{epoch++;stop();panel.remove();};
         const startLoad=async()=>{
-            const runEpoch=++epoch;notice('');refreshing=Boolean(lastComplete);
+            const runEpoch=++epoch,runIncludeVillages=includeVillages.checked;notice('');refreshing=Boolean(lastComplete);
             if(!lastComplete){model=null;output.replaceChildren();snapshotInfo.hidden=true;view.disabled=true;}
             controller=new AbortController();const runController=controller,startedAt=window.performance.now();updateActions();updateSnapshotInfo();
             const elapsed=()=>formatDuration(window.performance.now()-startedAt);let progressText=refreshing?'Refreshing rankings; displaying the previous complete snapshot.':'Starting ranking load.';
@@ -544,16 +607,21 @@
             try {
                 const current=new URL(window.location.href);
                 if(current.pathname!=='/game.php'||current.searchParams.get('screen')!=='ranking'||current.searchParams.get('mode')!=='in_a_day')throw new Error('Open Rankings → In a day before running this script.');
-                const options={url:current.href,fetch:window.fetch.bind(window),parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,onProgress:p=>{
+                const options={url:current.href,includeVillages:runIncludeVillages,concurrency:3,fetch:window.fetch.bind(window),parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,onProgress:p=>{
                     if(p.phase==='discover')progressText=`Discovering page totals: ${CATEGORY_NAMES[p.type]}; ${p.requests} requests made.`;
-                    else {const reason=p.unknownReasons.length?` Totals unavailable: ${p.unknownReasons.map(item=>`${CATEGORY_NAMES[item.type]} (${item.code} at offset ${item.offset})`).join('; ')}.`:'';progressText=`Loading ${CATEGORY_NAMES[p.type]}: ${p.pages} of ${p.totalPages===null?'unknown':p.totalPages} pages; overall ${p.overallPages} of ${p.overallTotalPages===null?'unknown':p.overallTotalPages} pages; ${p.players} records in this category.${reason}`;}
+                    else {const reason=p.unknownReasons?.length?` Totals unavailable: ${p.unknownReasons.map(item=>`${CATEGORY_NAMES[item.type]} (${item.code} at offset ${item.offset})`).join('; ')}.`:'';progressText=`Loading ${CATEGORY_NAMES[p.type]}: ${p.pages} of ${p.totalPages===null?'unknown':p.totalPages} pages; overall ${p.overallPages} of ${p.overallTotalPages===null?'unknown':p.overallTotalPages} pages; ${p.players} records in this category.${reason}`;}
+                    if(p.categoryProgress?.length){
+                        const counts=p.categoryProgress.map(item=>`${CATEGORY_NAMES[item.type]}: ${item.pages||0} of ${(item.total??item.totalPages)==null?'unknown':(item.total??item.totalPages)} pages${item.done?' (complete)':''}`).join('; ');
+                        progressText=`${p.phase==='discover'?'Discovering page totals':'Loading'} — ${counts}; overall ${p.overallPages||0} of ${p.overallTotalPages==null?'unknown':p.overallTotalPages} pages.${p.phase==='discover'?` ${p.requests} requests made.`:''}`;
+                        if(p.unknownReasons?.length)progressText+=` Totals unavailable: ${p.unknownReasons.map(item=>`${CATEGORY_NAMES[item.type]} (${item.code} at offset ${item.offset})`).join('; ')}.`;
+                    }
                     updateStatus();
                 }};
-                if(!lastComplete)options.onPreview=snapshot=>{if(active()&&snapshot.complete===false){install(prepare(snapshot.rows,{complete:false,cached:false,loadedAt:null,stopped:false}));}};
+                if(!lastComplete)options.onPreview=snapshot=>{if(active()&&snapshot.complete===false){install(prepare(snapshot.rows,{complete:false,cached:false,loadedAt:null,stopped:false,includeVillages:runIncludeVillages}));}};
                 const rows=await loader(options);aborted(runController.signal);if(!active())return;
-                const loadedAt=Date.now(),prepared=prepare(rows,{complete:true,cached:false,loadedAt,saved:false});
+                const loadedAt=Date.now(),prepared=prepare(rows,{complete:true,cached:false,loadedAt,saved:false,includeVillages:runIncludeVillages});
                 progressText='Saving complete ranking snapshot.';updateStatus();
-                try {await cache.write(current.href,rows,loadedAt,{complete:true,signal:runController.signal});prepared.saved=true;}
+                try {await cache.write(current.href,rows,loadedAt,{complete:true,includeVillages:runIncludeVillages,signal:runController.signal});prepared.saved=true;}
                 catch(error){if(runController.signal.aborted)throw error;notice(`Cache could not be saved: ${error.message}. Fresh results are available; any previous saved snapshot remains unchanged.`);}
                 aborted(runController.signal);if(!active())return;
                 refreshing=false;install(prepared);clearTicker();
@@ -565,11 +633,18 @@
         };
         load.onclick=startLoad;refresh.onclick=startLoad;
         (document.getElementById('content_value')||document.body).prepend(panel);
-        const hydrationEpoch=epoch;
-        Promise.resolve().then(()=>cache.read(currentURL)).then(saved=>{
-            if(!saved||!panel.isConnected||epoch!==hydrationEpoch||controller)return;
-            install(prepare(saved.rows,{complete:true,cached:true,loadedAt:saved.loadedAt,saved:true}));status.textContent=`Cached snapshot ready: ${saved.rows.length} players. Use Refresh for fresh values.`;
-        }).catch(error=>{if(panel.isConnected&&epoch===hydrationEpoch&&!controller)notice(`Saved rankings unavailable: ${error.message}. Manual loading is still available.`);});
+        const restoreCached=async(startup=false)=>{
+            const hydrationEpoch=epoch,requested=includeVillages.checked;
+            try {
+                let saved=await cache.read(currentURL,{includeVillages:requested});
+                if(startup&&!saved&&requested&&panel.isConnected&&epoch===hydrationEpoch&&!controller)saved=await cache.read(currentURL,{includeVillages:false});
+                if(!saved||!panel.isConnected||epoch!==hydrationEpoch||controller)return;
+                install(prepare(saved.rows,{complete:true,cached:true,loadedAt:saved.loadedAt,saved:true,includeVillages:saved.includeVillages!==false}));
+                status.textContent=`Cached snapshot ready: ${saved.rows.length} players. Use Refresh for fresh values.`;
+            } catch(error){if(panel.isConnected&&epoch===hydrationEpoch&&!controller)notice(`Saved rankings unavailable: ${error.message}. Manual loading is still available.`);}
+        };
+        includeVillages.onchange=()=>{if(controller)return;epoch++;updateSnapshotInfo();restoreCached();};
+        updateTribeFilter();restoreCached(true);
     }
     if (typeof module !== 'undefined' && module.exports) module.exports = {parseScore, gameURL, parsePage, combine, aggregateTribes, loadRankings, createRankingCache, mount};
     else mount(window);

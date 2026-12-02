@@ -41,17 +41,17 @@ test('own tribe checkbox composes with search, resets page and preserves page si
 test('each view remembers its query and tribe matching does not change aggregate leader percentages',async()=>{
  const {dom,panel,requests,writes}=await loaded(rows(),{id:2,ally:5},true);
  try {
-  apply(dom,panel,'alpha');check(dom,panel,true);change(dom,panel.querySelector('[data-field="view"]'),'tribes');assert.equal(panel.querySelector('[data-field="tribe-only"]'),null);assert.equal(panel.querySelector('[data-field="search"]').value,'');
+  apply(dom,panel,'alpha');check(dom,panel,true);change(dom,panel.querySelector('[data-field="view"]'),'tribes');assert.equal(panel.querySelector('[data-role="tribe-filter"]').style.display,'none');assert.equal(panel.querySelector('[data-field="search"]').value,'');
   const original=[...panel.querySelectorAll('tbody tr')].find(row=>row.cells[1].textContent==='My Tribe');const rank=original.cells[0].textContent,total=original.cells[2].textContent;
   apply(dom,panel,'MY tri');const match=panel.querySelector('tbody tr');assert.equal(panel.querySelectorAll('tbody tr').length,1);assert.equal(match.cells[0].textContent,rank);assert.equal(match.cells[2].textContent,total);
   change(dom,panel.querySelector('[data-field="view"]'),'players');assert.equal(panel.querySelector('[data-field="search"]').value,'alpha');assert.equal(panel.querySelector('[data-field="tribe-only"]').checked,true);assert.equal(panel.querySelectorAll('tbody tr').length,1);
   change(dom,panel.querySelector('[data-field="view"]'),'tribes');assert.equal(panel.querySelector('[data-field="search"]').value,'MY tri');assert.equal(requests(),0);assert.equal(writes(),0);
  } finally {dom.window.close();}
 });
-test('own tribe checkbox is disabled when the current player has no usable tribe',async()=>{
+test('tribe member checkbox waits for a selected tribe when the current player has no usable tribe',async()=>{
  for(const player of [null,{id:1,ally:0},{id:1},{id:1,ally:'not-an-id'}]){
   const {dom,panel}=await loaded(rows(2),player);
-  try {const field=panel.querySelector('[data-field="tribe-only"]');assert.ok(field);assert.equal(field.disabled,true);assert.match(field.title,/tribe.*unavailable|no.*tribe/i);}
+  try {const field=panel.querySelector('[data-field="tribe-only"]');assert.ok(field);assert.equal(field.disabled,true);assert.match(field.title,/select a tribe/i);}
   finally {dom.window.close();}
  }
 });

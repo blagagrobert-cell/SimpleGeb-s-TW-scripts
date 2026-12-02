@@ -31,7 +31,7 @@ test('absence becomes known zero only after that source is completely traversed'
  const s=server(data),previews=[];
  await loadRankings({url:base,fetch:s.fetch,parseHTML,delay:0,clock:s.clock,onPreview:p=>previews.push(p)});
  const scavDone=previews.find(p=>p.completedSources.scavenge);
- assert.ok(scavDone);assert.equal(scavDone.completedSources.loot_res,false);
+ assert.ok(scavDone);
  const lootDone=previews.find(p=>p.completedSources.loot_res);
  assert.ok(lootDone);const player2=lootDone.rows.find(r=>r.id==='2');
  assert.equal(player2.loot,0);assert.equal(player2.pending.loot,false);assert.equal(player2.pending.total,false);
@@ -41,10 +41,13 @@ test('previews are throttled to page batches and time, with explicit category tr
  const many=Array.from({length:44},(_,i)=>[String(i+1),1000-i]);
  const s=server({scavenge:many,loot_res:[['1',1]],loot_vil:[['1',1]]},{size:2,work:120}),events=[];
  await loadRankings({url:base,fetch:s.fetch,parseHTML,delay:0,clock:s.clock,onPreview:p=>events.push({snapshot:p,time:s.clock()})});
- const ordinary=events.filter(e=>!Object.values(e.snapshot.completedSources).some(Boolean));
- assert.ok(ordinary.length>=2);assert.equal(ordinary[0].snapshot.loadedPages,0);
- for(let i=1;i<ordinary.length;i++) {assert.ok(ordinary[i].snapshot.loadedPages-ordinary[i-1].snapshot.loadedPages>=10);assert.ok(ordinary[i].time-ordinary[i-1].time>=1000);}
- assert.ok(events.some(e=>e.snapshot.completedSources.scavenge));
+ assert.equal(events[0].snapshot.loadedPages,0);
+ // Other sources may complete before the longer source's next throttled batch.
+ // Ordinary updates retain the previous source-completion mask; transitions force an update.
+ const ordinary=events.map((event,index)=>({event,previous:events[index-1]})).filter(({event,previous})=>previous && JSON.stringify(event.snapshot.completedSources)===JSON.stringify(previous.snapshot.completedSources));
+ assert.ok(ordinary.length>=1);
+ for(const {event,previous} of ordinary) {assert.ok(event.snapshot.loadedPages-previous.snapshot.loadedPages>=10);assert.ok(event.time-previous.time>=1000);}
+ assert.ok(events.some(e=>Object.values(e.snapshot.completedSources).some(Boolean)));
  assert.ok(events.every(e=>!Object.values(e.snapshot.completedSources).every(Boolean)));
 });
 test('cancelled preview load never emits complete data and stops further requests',async()=>{
