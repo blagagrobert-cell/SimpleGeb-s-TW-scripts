@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.8.1
+/* Simple Geb — Combined daily records v0.8.2
  * Script Library review candidate. No third-party requests or automatic game actions.
  * Records may have been achieved on different dates; this is not one day's income.
  */
@@ -9,6 +9,7 @@
     const MAX_DISCOVERY_PROBES = 30;
     const MAX_PAGES_PER_CATEGORY = 10000;
     const REQUEST_TIMEOUT_MS = 20000;
+    const numericIDs=new Intl.Collator('en',{numeric:true});
     function parseScore(value) {
         const text = value.trim();
         if (!/^(?:\d+|\d{1,3}(?:([.,\s\u00a0\u202f])\d{3})+)$/.test(text)) throw new Error('Invalid resource score.');
@@ -102,7 +103,7 @@
             const total = row.scavenge + row.loot;
             if (!Number.isSafeInteger(total)) throw new Error('Combined total exceeds the supported range.');
             return {...row, total};
-        }).sort((a,b) => b.total - a.total || a.id.localeCompare(b.id, 'en', {numeric:true}));
+        }).sort((a,b) => b.total - a.total || numericIDs.compare(a.id,b.id));
         result.forEach((row,i) => { row.rank = i && row.total === result[i-1].total ? result[i-1].rank : i+1; });
         return result;
     }
@@ -120,7 +121,7 @@
             tribe.members++;
             tribes.set(id, tribe);
         }
-        const result = [...tribes.values()].sort((a,b) => b.total - a.total || a.id.localeCompare(b.id, 'en', {numeric:true}));
+        const result = [...tribes.values()].sort((a,b) => b.total - a.total || numericIDs.compare(a.id,b.id));
         result.forEach((row,i) => {row.rank = i && row.total === result[i-1].total ? result[i-1].rank : i+1;});
         return result;
     }
@@ -135,8 +136,10 @@
         });
     }
     async function loadRankings(options) {
-        const {url, fetch: fetchPage, parseHTML, signal, onProgress = () => {}, onPreview, includeVillages = true, concurrency = 3, delay = 300, clock = () => performance.now(), wait = pause} = options;
+        const {url, fetch: fetchPage, parseHTML, signal, onProgress = () => {}, onPreview, onMetrics, includeVillages = true, concurrency = 3, delay = 300, clock = () => performance.now(), wait = pause} = options;
         if(!Number.isInteger(concurrency) || concurrency<1) throw new Error('Invalid ranking concurrency.');
+        const startedAt=clock();
+        let responseMs=0,parseMs=0,mergeMs=0,previews=0,inFlight=0,maxInFlight=0;
         const controller=new AbortController(),runSignal=controller.signal;
         let failure=null;
         const stop=error=>{if(!failure) failure=error;controller.abort();};
@@ -153,12 +156,16 @@
             aborted(runSignal);
             const now=clock();
             if(!force && (overallPages-lastPreviewPages<10 || lastPreviewAt !== null && now-lastPreviewAt<1000)) return;
-            const rows=combine(...TYPES.map(type=>[...(states.find(state=>state.type===type)?.previewRows.values() || [])]));
-            for(const row of rows) {
-                const known=TYPES.map(type=>{const state=states.find(item=>item.type===type);return Boolean(state && (state.done || state.previewRows.has(row.id)));});
-                row.pending={scavenge:!known[0],loot:!known[1],villages:!known[2],total:!known[0] || !known[1]};
-            }
+            const mergeStarted=clock();let rows;
+            try {
+                rows=combine(...TYPES.map(type=>[...(states.find(state=>state.type===type)?.previewRows.values() || [])]));
+                for(const row of rows) {
+                    const known=TYPES.map(type=>{const state=states.find(item=>item.type===type);return Boolean(state && (state.done || state.previewRows.has(row.id)));});
+                    row.pending={scavenge:!known[0],loot:!known[1],villages:!known[2],total:!known[0] || !known[1]};
+                }
+            } finally {mergeMs+=clock()-mergeStarted;}
             lastPreviewAt=now;lastPreviewPages=overallPages;
+            previews++;
             onPreview({rows,complete:false,includeVillages,completedSources:Object.fromEntries(TYPES.map(type=>[type,states.find(state=>state.type===type)?.done || false])),loadedPages:overallPages,totalPages:overallTotal()});
         }
         const pageURL=(type,offset)=>gameURL(url,{screen:'ranking',mode:'in_a_day',type,offset});
@@ -201,7 +208,7 @@
             aborted(runSignal);
             if(state.cache.has(offset)) return state.cache.get(offset);
             const next=pageURL(state.type,offset);
-            let html,requestController,timeout,responsePromise;
+            let html,requestController,timeout,responsePromise,responseStarted=null;
             const cancelRequest=()=>requestController.abort();
             try {
                 await scheduleStart(()=>{
@@ -209,6 +216,7 @@
                     runSignal.addEventListener('abort',cancelRequest,{once:true});
                     timeout=setTimeout(cancelRequest,REQUEST_TIMEOUT_MS);
                     lastStartedAt=clock();requests++;
+                    responseStarted=lastStartedAt;inFlight++;maxInFlight=Math.max(maxInFlight,inFlight);
                     responsePromise=Promise.resolve(fetchPage(next,{credentials:'same-origin',signal:requestController.signal,redirect:'error'}));
                     responsePromise.catch(stop);
                 });
@@ -220,9 +228,10 @@
             finally {
                 clearTimeout(timeout);
                 runSignal.removeEventListener('abort',cancelRequest);
+                if(responseStarted !== null){responseMs+=clock()-responseStarted;inFlight--;}
             }
             aborted(runSignal);
-            let parsed;
+            let parsed;const parseStarted=clock();
             try {parsed=parsePage(parseHTML(html),next,state.type,probe,state.pageSize);}
             catch(error) {
                 if(error.code === 'UNSUPPORTED_RANKING_LAYOUT') error.message += ` [category=${state.type}; phase=${probe ? 'count-probe' : 'ranking-page'}; requested offset=${offset}]`;
@@ -230,7 +239,7 @@
                 // Keep the denominator unknown; ordinary collection errors remain fatal.
                 if(probe && ['UNSUPPORTED_RANKING_LAYOUT','UNSUPPORTED_RANKING_PAGINATION'].includes(error.code)) return {unsupported:true,reason:error.code};
                 throw error;
-            }
+            } finally {parseMs+=clock()-parseStarted;}
             // Never cache a clamped/ignored-offset response under the requested offset.
             if(!probe || parsed.empty || parsed.ordinal && parsed.actualOffset === offset) state.cache.set(offset,parsed);
             return parsed;
@@ -331,9 +340,15 @@
                 lists.set(state.type,rows);
             });
             aborted(runSignal);
-            return combine(...TYPES.map(type=>lists.get(type) || []));
+            const mergeStarted=clock();
+            try {return combine(...TYPES.map(type=>lists.get(type) || []));}
+            finally {mergeMs+=clock()-mergeStarted;}
         } finally {
             if(signal) signal.removeEventListener('abort',cancel);
+            if(typeof onMetrics === 'function') {
+                try {onMetrics({requests,responseMs,parseMs,mergeMs,previews,maxInFlight,elapsedMs:clock()-startedAt});}
+                catch(_) { /* Performance observers must not change ranking results or errors. */ }
+            }
         }
     }
     function createRankingCache(window) {
@@ -365,7 +380,7 @@
                     tribe={id:row.tribe.id,name:row.tribe.name,href:gameURL(base,{screen:'info_ally',id:row.tribe.id})};
                 }
                 return {id:row.id,name:row.name,classes,tribe,href:gameURL(base,{screen:'info_player',id:row.id}),scavenge:row.scavenge,loot:row.loot,villages:row.villages,total,scavengeDate:row.scavengeDate,lootDate:row.lootDate,villagesDate:row.villagesDate};
-            }).sort((a,b)=>b.total-a.total || a.id.localeCompare(b.id,'en',{numeric:true}));
+            }).sort((a,b)=>b.total-a.total || numericIDs.compare(a.id,b.id));
             result.forEach((row,index)=>{row.rank=index && row.total===result[index-1].total ? result[index-1].rank : index+1;});
             return result;
         }
@@ -470,6 +485,8 @@
         const status=add('p','Ready. Load all three full rankings to calculate totals and village records.');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
         const snapshotInfo=add('p');snapshotInfo.dataset.role='snapshot';snapshotInfo.hidden=true;snapshotInfo.style.display='none';
         const cacheNotice=add('p');cacheNotice.dataset.role='cache-notice';cacheNotice.hidden=true;cacheNotice.style.display='none';
+        const loadDetails=add('details');loadDetails.dataset.role='load-details';loadDetails.hidden=true;loadDetails.style.cssText='display:none;margin-bottom:12px;';
+        add('summary','Loading details',loadDetails);const timingText=add('p',undefined,loadDetails);
         const actions=add('div');actions.dataset.role='actions';actions.style.cssText='display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;';
         const buttons=add('div',undefined,actions);buttons.style.cssText='display:flex;align-items:center;gap:4px;';
         const load=add('button','Load rankings',buttons);load.dataset.action='load';load.type='button';
@@ -512,16 +529,17 @@
             const mode=model.includeVillages?'Village counts included.':'Village counts not loaded.';
             const nextMode=model.includeVillages!==includeVillages.checked?` Next refresh: village counts ${includeVillages.checked?'included':'not loaded'}.`:'';
             if(!model.complete){snapshotInfo.textContent=mode+nextMode+' '+(model.stopped?'Incomplete preview — loading stopped. No complete snapshot was saved. World ranks and leader percentages are unavailable.':'Incomplete preview — loading continues in this page. Missing values are pending; world ranks and leader percentages appear only after completion.');return;}
-            const when=new Date(model.loadedAt).toLocaleString();
+            const when=model.loadedTimeText;
             snapshotInfo.textContent=mode+nextMode+' '+`${refreshing?'Refreshing; displaying ':''}${model.cached?'Cached snapshot — last loaded':'Last loaded'} ${when}. ${model.saved?'Saved in this browser.':'Not saved in this browser.'} Relative dates such as yesterday refer to this snapshot's load time.`;
         };
         const prepare=(rows,meta)=>{
             const datasets={players:rows,tribes:aggregateTribes(rows)},maxima={};
             for(const name of ['players','tribes'])maxima[name]=datasets[name].reduce((max,row)=>({scavenge:Math.max(max.scavenge,row.scavenge),loot:Math.max(max.loot,row.loot),total:Math.max(max.total,row.total)}),{scavenge:0,loot:0,total:0});
-            return {includeVillages:true,...meta,rows,datasets,maxima,unaffiliated:rows.length-datasets.tribes.reduce((sum,row)=>sum+row.members,0)};
+            return {includeVillages:true,...meta,rows,datasets,maxima,loadedTimeText:meta.complete?new Date(meta.loadedAt).toLocaleString():'',unaffiliated:rows.length-datasets.tribes.reduce((sum,row)=>sum+row.members,0)};
         };
+        const percentageFormat=new Intl.NumberFormat(undefined,{maximumFractionDigits:2});
         const withPercentage=(value,maximum)=>{
-            const percent=maximum===0?'—':value===maximum?'100%':`${Math.min(99.99,value/maximum*100).toLocaleString(undefined,{maximumFractionDigits:2})}%`;
+            const percent=maximum===0?'—':value===maximum?'100%':`${percentageFormat.format(Math.min(99.99,value/maximum*100))}%`;
             return `${value.toLocaleString()} (${percent})`;
         };
         const render=()=>{
@@ -560,7 +578,7 @@
                 if(key!=='total'&&row.pending?.[key])return '…';
                 return (key==='total'&&row.pending?.total?'≥ ':'')+row[key].toLocaleString();
             };
-            const dateCell=(row,key,pending,tr)=>{const cell=add('td',preview&&row.pending?.[pending]?'…':row[key],tr);if(model.complete)cell.title=`Record date as displayed at snapshot load time: ${new Date(model.loadedAt).toLocaleString()}. Relative dates refer to that snapshot.`;return cell;};
+            const dateCell=(row,key,pending,tr)=>{const cell=add('td',preview&&row.pending?.[pending]?'…':row[key],tr);if(model.complete)cell.title=`Record date as displayed at snapshot load time: ${model.loadedTimeText}. Relative dates refer to that snapshot.`;return cell;};
             for(const row of entries.slice(page*pageSize,(page+1)*pageSize)){
                 const tr=add('tr',undefined,body);
                 if(isTribe&&viewer?.ally&&String(viewer.ally)!=='0'&&row.id===String(viewer.ally)){tr.className='lit2';tr.title='Your tribe';tr.tabIndex=-1;selfRow=tr;}
@@ -572,7 +590,7 @@
                 const villagePending=preview&&!isTribe&&row.pending?.villages;
                 const villageText=!model.includeVillages?'Not loaded':villagePending?'…':(preview&&isTribe?'≥ ':'')+row.villages.toLocaleString();
                 let villageDetail=!model.includeVillages?'Village counts were not loaded in this snapshot.':villagePending?'Pending — this village record has not loaded yet.':isTribe?`Sum of listed members' separate best daily villages plundered records: ${row.villages.toLocaleString()}. These records may come from different dates; there is no single tribe record date.`:`Best daily villages plundered record: ${row.villages.toLocaleString()}; date: ${row.villagesDate}. This record may be from a different day than the resource record.`;
-                if(model.complete)villageDetail+=` Snapshot load time: ${new Date(model.loadedAt).toLocaleString()}; relative dates refer to that time.`;
+                if(model.complete)villageDetail+=` Snapshot load time: ${model.loadedTimeText}; relative dates refer to that time.`;
                 const villages=add('td',villageText,tr);villages.classList.add('nowrap');villages.title=villageDetail;villages.setAttribute('aria-label',villageDetail);
                 if(!isTribe)dateCell(row,'lootDate','loot',tr);
                 add('td',number(row,'scavenge'),tr).classList.add('nowrap');
@@ -609,6 +627,14 @@
             const runEpoch=++epoch,runIncludeVillages=includeVillages.checked;notice('');refreshing=Boolean(lastComplete);
             if(!lastComplete){model=null;output.replaceChildren();snapshotInfo.hidden=true;view.disabled=true;}
             controller=new AbortController();const runController=controller,startedAt=window.performance.now();updateActions();updateSnapshotInfo();
+            let metrics=null,uiMs=0,savingMs=0;
+            loadDetails.hidden=false;loadDetails.style.display='';timingText.textContent='Collecting timings for this load.';
+            const displayWork=work=>{const start=window.performance.now();try{return work();}finally{uiMs+=window.performance.now()-start;}};
+            const updateDetails=()=>{
+                if(!panel.isConnected||epoch!==runEpoch)return;
+                const parts=metrics?[`${metrics.requests} requests`,`average response ${Math.round(metrics.responseMs/Math.max(1,metrics.requests))} ms (including download)`,`up to ${metrics.maxInFlight} in flight`,`page parsing ${formatDuration(metrics.parseMs)}`,`merging ${formatDuration(metrics.mergeMs)}`,`${metrics.previews} previews`]:['Request timings unavailable'];
+                timingText.textContent=parts.concat([`table updates ${formatDuration(uiMs)}`,`saving ${formatDuration(savingMs)}`]).join('; ')+'. Requests overlap, so response averages and processing times are not separate wall-clock phases. Timings are for this load only.';
+            };
             const elapsed=()=>formatDuration(window.performance.now()-startedAt);let progressText=refreshing?'Refreshing rankings; displaying the previous complete snapshot.':'Starting ranking load.';
             const active=()=>panel.isConnected&&epoch===runEpoch&&controller===runController&&!runController.signal.aborted;
             const updateStatus=()=>{if(active())status.textContent=`${progressText} Elapsed: ${elapsed()}.`;};
@@ -616,7 +642,7 @@
             try {
                 const current=new URL(window.location.href);
                 if(current.pathname!=='/game.php'||current.searchParams.get('screen')!=='ranking'||current.searchParams.get('mode')!=='in_a_day')throw new Error('Open Rankings → In a day before running this script.');
-                const options={url:current.href,includeVillages:runIncludeVillages,concurrency:3,fetch:window.fetch.bind(window),parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,onProgress:p=>{
+                const options={url:current.href,includeVillages:runIncludeVillages,concurrency:3,fetch:window.fetch.bind(window),parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,onMetrics:value=>{if(panel.isConnected&&epoch===runEpoch){metrics=value;updateDetails();}},onProgress:p=>{
                     if(p.phase==='discover')progressText=`Discovering page totals: ${CATEGORY_NAMES[p.type]}; ${p.requests} requests made.`;
                     else {const reason=p.unknownReasons?.length?` Totals unavailable: ${p.unknownReasons.map(item=>`${CATEGORY_NAMES[item.type]} (${item.code} at offset ${item.offset})`).join('; ')}.`:'';progressText=`Loading ${CATEGORY_NAMES[p.type]}: ${p.pages} of ${p.totalPages===null?'unknown':p.totalPages} pages; overall ${p.overallPages} of ${p.overallTotalPages===null?'unknown':p.overallTotalPages} pages; ${p.players} records in this category.${reason}`;}
                     if(p.categoryProgress?.length){
@@ -626,19 +652,21 @@
                     }
                     updateStatus();
                 }};
-                if(!lastComplete)options.onPreview=snapshot=>{if(active()&&snapshot.complete===false){install(prepare(snapshot.rows,{complete:false,cached:false,loadedAt:null,stopped:false,includeVillages:runIncludeVillages}));}};
+                if(!lastComplete)options.onPreview=snapshot=>{if(active()&&snapshot.complete===false){displayWork(()=>install(prepare(snapshot.rows,{complete:false,cached:false,loadedAt:null,stopped:false,includeVillages:runIncludeVillages})));}};
                 const rows=await loader(options);aborted(runController.signal);if(!active())return;
-                const loadedAt=Date.now(),prepared=prepare(rows,{complete:true,cached:false,loadedAt,saved:false,includeVillages:runIncludeVillages});
+                const loadedAt=Date.now(),prepared=displayWork(()=>prepare(rows,{complete:true,cached:false,loadedAt,saved:false,includeVillages:runIncludeVillages}));
                 progressText='Saving complete ranking snapshot.';updateStatus();
+                const savingStarted=window.performance.now();
                 try {await cache.write(current.href,rows,loadedAt,{complete:true,includeVillages:runIncludeVillages,signal:runController.signal});prepared.saved=true;}
                 catch(error){if(runController.signal.aborted)throw error;notice(`Cache could not be saved: ${error.message}. Fresh results are available; any previous saved snapshot remains unchanged.`);}
+                finally{savingMs=window.performance.now()-savingStarted;}
                 aborted(runController.signal);if(!active())return;
-                refreshing=false;install(prepared);clearTicker();
+                refreshing=false;displayWork(()=>install(prepared));clearTicker();
                 status.textContent=`Complete: ${rows.length} players. Loaded in ${elapsed()} (${new Date(loadedAt).toLocaleString()}). Records can change while loading; this is not an atomic snapshot.`;
             } catch(error) {
                 clearTicker();refreshing=false;
                 if(panel.isConnected&&epoch===runEpoch){if(model&&!model.complete)model.stopped=true;updateSnapshotInfo();const retained=lastComplete?' Previous complete snapshot remains displayed.':model?' Incomplete preview remains displayed; no complete snapshot was saved.':' No ranking produced.';status.textContent=runController.signal.aborted?`Cancelled after ${elapsed()}.${retained}`:`No ranking produced after ${elapsed()}: ${error.message}.${retained}`;}
-            } finally {clearTicker();if(controller===runController)controller=null;updateActions();}
+            } finally {clearTicker();updateDetails();if(controller===runController)controller=null;updateActions();}
         };
         load.onclick=startLoad;refresh.onclick=startLoad;
         (document.getElementById('content_value')||document.body).prepend(panel);
