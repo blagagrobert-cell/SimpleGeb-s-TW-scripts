@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.9.4
+/* Simple Geb — Combined daily records v0.9.5
  * Script Library review candidate. Standalone ranking reads stay on the game origin.
  * The optional hosted entry resolves a public GitHub release and loads it through jsDelivr.
  * No automatic game actions.
@@ -6,10 +6,13 @@
  */
 (function () {
     'use strict';
+    const VERSION='0.9.5',UPDATE_LAUNCH_KEY='__sgCombinedRecordsUpdateV1';
     // Keep this protocol stable: an older cached entry can launch a newer immutable file.
     const LATEST_LAUNCH_KEY='__sgCombinedRecordsLatestV1';
     const browser=typeof module!=='undefined'&&module.exports?null:typeof window!=='undefined'?window:null;
     const entry=browser?.document?.currentScript,entryLaunch=entry?.[LATEST_LAUNCH_KEY];
+    const entryUpdate=entry?.[UPDATE_LAUNCH_KEY];
+    if(entryUpdate&&(entryUpdate.cancelled||browser[UPDATE_LAUNCH_KEY]!==entryUpdate||entryUpdate.version!==VERSION||!entryUpdate.panel?.isConnected))return;
     if(entryLaunch&&(entryLaunch.cancelled||browser[LATEST_LAUNCH_KEY]!==entryLaunch))return;
     if(browser&&isAutomaticEntry(entry)){launchLatest(browser);return;}
     function isAutomaticEntry(script){
@@ -645,7 +648,7 @@
             aborted(runSignal);return pairPersonalToday(values);
         }finally{signal?.removeEventListener('abort',cancel);}
     }
-    function mount(window, cache, loader = loadRankings, todayLoader = loadPersonalToday) {
+    function mount(window, cache, loader = loadRankings, todayLoader = loadPersonalToday, updateLaunch=null) {
         const launchURL=new URL(window.location.href);
         if(launchURL.pathname.endsWith('/game.php') && (launchURL.searchParams.get('screen')!=='ranking' || launchURL.searchParams.get('mode')!=='in_a_day')) {
             // Full game navigation ends this execution; click the quickbar again after arrival.
@@ -654,11 +657,15 @@
         }
         const document = window.document;
         const existing = document.getElementById('sg-combined-records');
-        if (existing) {existing.scrollIntoView?.();return;}
+        if (existing) {if(updateLaunch&&window[UPDATE_LAUNCH_KEY]===updateLaunch&&!updateLaunch.cancelled&&updateLaunch.panel===existing)existing.remove();else{existing.scrollIntoView?.();return;}}
         const panel=document.createElement('section');panel.id='sg-combined-records';panel.className='vis';
+        let panelClosed=false;
         panel.style.cssText='padding:12px;margin:12px 0;overflow-x:auto;';
         const add=(tag,text,parent=panel)=>{const el=document.createElement(tag);if(text !== undefined)el.textContent=text;if(tag==='td')el.className='lit-item';if(tag==='button')el.className='btn';parent.append(el);return el;};
-        add('h2','Combined daily records');
+        const heading=add('h2','Combined daily records');heading.append(document.createTextNode(' '));
+        const version=add('small',`v${VERSION}`,heading);version.dataset.role='version';version.setAttribute('aria-label',`Script version ${VERSION}`);version.style.cssText='font-size:60%;font-weight:normal;white-space:nowrap;';
+        const update=add('button','Update',heading);update.type='button';update.dataset.action='update';update.style.cssText='margin-left:8px;vertical-align:middle;';
+        const updateStatus=add('small',updateLaunch?`Updated to v${VERSION}.`:'',heading);updateStatus.dataset.role='update-status';updateStatus.setAttribute('aria-live','polite');updateStatus.style.cssText='font-size:60%;font-weight:normal;margin-left:8px;';
         const description=add('p','Best-ever scavenged + plundered records; dates may differ.');description.style.margin='6px 0';description.title='Only players with at least one listed resource record are included.';
         const summary=add('p');summary.style.margin='6px 0 10px';
         const status=add('span','Ready. Load rankings to calculate totals.',summary);status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.title='Records can change while loading; this is not an atomic snapshot.';
@@ -682,8 +689,8 @@
         for(const [value,title] of [[18,'18 (trial)'],[6,'6'],[3,'3 (previous)']]){const option=add('option',title,maximumRequests);option.value=String(value);}
         const output=add('div');
         let controller=null,todayController=null,ticker=null,epoch=0,todayEpoch=0,model=null,lastComplete=null,refreshing=false,page=0,pageSize=25,viewName='players',tribeOnly=false,lastFetchStartedAt=null,requestDelay=100,requestMaximum=18;
-        requestInterval.onchange=()=>{const value=Number(requestInterval.value);if(!controller&&!todayController&&[100,300].includes(value))requestDelay=value;requestInterval.value=String(requestDelay);};
-        maximumRequests.onchange=()=>{const value=Number(maximumRequests.value);if(!controller&&!todayController&&[3,6,18].includes(value))requestMaximum=value;maximumRequests.value=String(requestMaximum);};
+        requestInterval.onchange=()=>{const value=Number(requestInterval.value);if(!controller&&!todayController&&!updateController&&[100,300].includes(value))requestDelay=value;requestInterval.value=String(requestDelay);};
+        maximumRequests.onchange=()=>{const value=Number(maximumRequests.value);if(!controller&&!todayController&&!updateController&&[3,6,18].includes(value))requestMaximum=value;maximumRequests.value=String(requestMaximum);};
         const queries={players:'',tribes:''},drafts={players:'',tribes:''};
         const viewer=window.game_data?.player,currentURL=window.location.href;
         const nativeTodayContext=Boolean(document.querySelector('#in_a_day_ranking_table'));
@@ -766,7 +773,33 @@
         catch(error){cache={read:async()=>{throw error;},write:async()=>{throw error;}};}
         const notice=message=>{if(panel.isConnected){cacheNotice.textContent=message;cacheNotice.hidden=!message;cacheNotice.style.display=message?'':'none';}};
         const clearTicker=()=>{if(ticker !== null){window.clearInterval(ticker);ticker=null;}};
-        const updateActions=()=>{const busy=controller!==null||todayController!==null;load.hidden=Boolean(lastComplete);refresh.hidden=!lastComplete;load.style.display=load.hidden?'none':'';refresh.style.display=refresh.hidden?'none':'';load.disabled=refresh.disabled=todayRefresh.disabled=busy;cancel.disabled=!busy;includeVillages.disabled=requestInterval.disabled=maximumRequests.disabled=busy;};
+        let updateController=null;
+        const updateActions=()=>{const busy=controller!==null||todayController!==null||updateController!==null;load.hidden=Boolean(lastComplete);refresh.hidden=!lastComplete;load.style.display=load.hidden?'none':'';refresh.style.display=refresh.hidden?'none':'';load.disabled=refresh.disabled=todayRefresh.disabled=update.disabled=busy;cancel.disabled=!busy;includeVillages.disabled=requestInterval.disabled=maximumRequests.disabled=busy;};
+        update.onclick=async()=>{
+            if(controller||todayController||updateController||!panel.isConnected||window[UPDATE_LAUNCH_KEY])return;
+            const control=new AbortController(),state={panel,cancelled:false,version:null};updateController=control;window[UPDATE_LAUNCH_KEY]=state;
+            let script,timer,rejectUpdate;
+            const active=()=>!state.cancelled&&!control.signal.aborted&&window[UPDATE_LAUNCH_KEY]===state;
+            const abortedUpdate=()=>{state.cancelled=true;rejectUpdate?.(Error('Update cancelled or timed out.'));};control.signal.addEventListener('abort',abortedUpdate,{once:true});
+            const timeout=new Promise((_,reject)=>{rejectUpdate=reject;timer=window.setTimeout(()=>control.abort(),20000);});
+            updateStatus.textContent='Checking for updates…';updateActions();
+            const read=async url=>{const response=await window.fetch(url,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal:control.signal});if(!response.ok)throw Error(`Update request failed (HTTP ${response.status}).`);const value=await response.json();if(!active())throw Error('Update cancelled.');return value;};
+            const perform=async()=>{
+                const release=await read('https://api.github.com/repos/blagagrobert-cell/SimpleGeb-s-TW-scripts/git/ref/heads/release/combined-records?sg_update='+Date.now()+'-'+Math.random().toString(36).slice(2));
+                if(release?.ref!=='refs/heads/release/combined-records'||release.object?.type!=='commit'||typeof release.object.sha!=='string'||!/^[a-f0-9]{40}$/.test(release.object.sha))throw Error('Invalid release metadata.');
+                const prefix='https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@'+release.object.sha+'/';
+                const metadata=await read(prefix+'package.json');
+                if(metadata?.name!=='simplegeb-tw-scripts'||!/^\d+\.\d+\.\d+$/.test(metadata.version||''))throw Error('Invalid release version.');
+                const compare=metadata.version.split('.').map(Number),current=VERSION.split('.').map(Number);let order=0;
+                for(let i=0;i<3;i++){if(!Number.isSafeInteger(compare[i]))throw Error('Invalid release version.');if(!order&&compare[i]!==current[i])order=compare[i]>current[i]?1:-1;}
+                if(order<=0){updateStatus.textContent=order===0?`Already latest (v${VERSION}).`:`Running v${VERSION}; published version is older.`;return;}
+                state.version=metadata.version;updateStatus.textContent=`Updating to v${state.version}…`;
+                await new Promise((resolve,reject)=>{script=document.createElement('script');script[UPDATE_LAUNCH_KEY]=state;script.src=prefix+'scripts/combined-records.js';script.crossOrigin='anonymous';script.referrerPolicy='no-referrer';script.onload=()=>{const replacement=document.getElementById('sg-combined-records');if(replacement===panel||state.mounted!==replacement||replacement?.querySelector('[data-role="version"]')?.textContent!==`v${state.version}`)reject(Error('The new script could not replace the panel.'));else resolve();};script.onerror=()=>reject(Error('The updated script could not load.'));document.head.appendChild(script);});
+            };
+            try{await Promise.race([perform(),timeout]);}
+            catch(error){if(!panelClosed&&!state.closedByUser){if(!panel.isConnected){document.getElementById('sg-combined-records')?.remove();(document.getElementById('content_value')||document.body).prepend(panel);}updateStatus.textContent=control.signal.aborted?'Update cancelled or timed out.':`Update failed: ${error.message}`;}state.cancelled=true;control.abort();}
+            finally{window.clearTimeout(timer);control.signal.removeEventListener('abort',abortedUpdate);if(script){script.onload=script.onerror=null;script.remove();}if(window[UPDATE_LAUNCH_KEY]===state)delete window[UPDATE_LAUNCH_KEY];if(updateController===control)updateController=null;updateActions();}
+        };
         const updateSnapshotInfo=()=>{
             snapshotInfo.hidden=!model;snapshotInfo.style.display=model?'':'none';
             if(!model)return;
@@ -868,9 +901,9 @@
         tribeSelect.onchange=()=>{selectedTribe=tribeSelect.value;page=0;render();};
         view.onchange=()=>{if(model&&model.datasets[view.value]){viewName=view.value;page=0;render();}};
         const install=prepared=>{model=prepared;if(model.complete)lastComplete=model;updateSnapshotInfo();updateToday();render();updateActions();};
-        const stop=()=>{clearTicker();controller?.abort();todayController?.abort();if(todayPhase==='loading')setToday('unavailable',null,'Today loading was cancelled.');};cancel.onclick=stop;close.onclick=()=>{epoch++;todayEpoch++;stop();panel.remove();};
+        const stop=()=>{clearTicker();controller?.abort();todayController?.abort();updateController?.abort();if(todayPhase==='loading')setToday('unavailable',null,'Today loading was cancelled.');};cancel.onclick=stop;close.onclick=()=>{panelClosed=true;if(updateLaunch){updateLaunch.closedByUser=true;updateLaunch.cancelled=true;}epoch++;todayEpoch++;stop();panel.remove();};
         const startToday=async()=>{
-            if(controller||todayController||!panel.isConnected)return;
+            if(controller||todayController||updateController||!panel.isConnected)return;
             const runEpoch=epoch,token=++todayEpoch,runDelay=requestDelay,runController=new AbortController();todayController=runController;todayEnabled=true;setToday('loading');updateActions();
             const current=()=>panel.isConnected&&epoch===runEpoch&&todayEpoch===token&&todayController===runController&&!runController.signal.aborted;
             try{
@@ -883,7 +916,7 @@
         };
         todayRefresh.onclick=startToday;
         const startLoad=async()=>{
-            if(controller||todayController)return;
+            if(controller||todayController||updateController)return;
             const runEpoch=++epoch,runIncludeVillages=includeVillages.checked,runDelay=requestDelay,runMaximum=requestMaximum;notice('');refreshing=Boolean(lastComplete);
             const todayToken=++todayEpoch,todayValues=new Map();let todayFailed=false;setToday('loading');
             if(!lastComplete){model=null;output.replaceChildren(todaySection);snapshotInfo.hidden=true;view.disabled=true;}
@@ -948,9 +981,10 @@
                 status.textContent=`Cached snapshot: ${saved.rows.length.toLocaleString()} players.`;
             } catch(error){if(panel.isConnected&&epoch===hydrationEpoch&&!controller)notice(`Saved rankings unavailable: ${error.message}. Manual loading is still available.`);}
         };
-        includeVillages.onchange=()=>{if(controller||todayController)return;epoch++;updateSnapshotInfo();restoreCached();};
+        includeVillages.onchange=()=>{if(controller||todayController||updateController)return;epoch++;updateSnapshotInfo();restoreCached();};
         const initialEpoch=epoch,initialTodayEpoch=todayEpoch;updateTribeFilter();updateToday();render();restoreCached(true).then(()=>{if(nativeTodayContext&&panel.isConnected&&epoch===initialEpoch&&todayEpoch===initialTodayEpoch&&!controller&&!todayController)startToday();});
+        if(updateLaunch)updateLaunch.mounted=panel;
     }
     if (typeof module !== 'undefined' && module.exports) module.exports = {parseScore, gameURL, parsePage, combine, aggregateTribes, loadRankings, createRankingCache, parsePersonalToday, loadPersonalToday, mount};
-    else mount(window);
+    else mount(window,undefined,undefined,undefined,entryUpdate);
 }());

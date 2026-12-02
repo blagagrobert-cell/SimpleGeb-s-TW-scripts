@@ -44,6 +44,10 @@ This is the **latest-version launcher**. Keep your existing automatic snippet: i
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
+The panel title includes its running version, for example **Combined daily records v0.9.5**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
+
+Use **Update** beside the version to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
+
 The saved URL loads a small bootstrap in the readable script. The bootstrap checks the public GitHub release ref, validates its commit ID, and loads a standard immutable jsDelivr script without eval. The release pointer advances only after tests and an exact CDN/source byte comparison pass. It never silently falls back to bundled old code when lookup fails. GitHub lookup uses no credentials, game/account context or referrer; it is not polling and does not change ranking request settings.
 
 **One-time migration delay:** jsDelivr may still serve the old script without this bootstrap until its branch cache refreshes, which can take up to 12 hours. Its maintainer confirms that [branch purging is not reliable](https://github.com/jsdelivr/jsdelivr/issues/18491#issuecomment-1546728124). The saved snippet needs no change; after that initial refresh, cached bootstrap code can load future releases without waiting for a branch refresh each time. The timestamp alone does not bypass CDN caching. The optional fixed launcher below remains available for immediate testing of its named version.
@@ -152,7 +156,7 @@ The native pages do not always provide a reliable total. If the script cannot ve
 
 ### Privacy and maintenance
 
-The standalone script reads ranking pages from the current game origin only. The optional automatic quickbar route additionally downloads code from jsDelivr and checks GitHub's public release ref; its lookup and immutable script request omit credentials and referrers. Only the fixed public repository/ref and a cache nonce are used, with no game/account context. Fixed-version quickbar launches load only their immutable jsDelivr script. There is no telemetry or external stat service. Player names are rendered as text. Raw saved game pages, which may contain account/session data, must never be committed. Test fixtures use synthetic public-style records.
+Ranking loading reads pages from the current game origin only. The optional automatic quickbar route and explicit **Update** button additionally check GitHub's public release ref and load code from jsDelivr; lookup and immutable requests omit credentials and referrers. Only the fixed public repository/ref and cache nonce are used, with no game/account context. Fixed-version launches remain pinned until you explicitly press Update. There is no telemetry or external stat service. Player names are rendered as text. Raw saved game pages, which may contain account/session data, must never be committed. Test fixtures use synthetic public-style records.
 
 ### Development
 
