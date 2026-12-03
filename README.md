@@ -34,6 +34,20 @@ The combined total is a loading-time snapshot, since records can change while pa
 
 Your own row and other members of your current tribe use the native game highlighting when current-player information is available.
 
+### Acceptance quickbar — latest candidate
+
+Name a separate quickbar entry **Combined records — Acceptance**, paste this entire line into its URL/script field and save it once. Open **Rankings → In a day** before clicking it.
+
+<!-- acceptance-launcher:start -->
+```javascript
+javascript:(async function(){if(document.getElementById('sg-combined-records')){alert('Close the existing panel before loading latest acceptance.');return;}if(window.__sgAcceptanceLoading)return;window.__sgAcceptanceLoading=true;var c=new AbortController(),t=setTimeout(function(){c.abort();},20000),s;try{var r=await fetch('https://api.github.com/repos/blagagrobert-cell/SimpleGeb-s-TW-scripts/git/ref/heads/acceptance?launch='+Date.now(),{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal:c.signal});if(!r.ok)throw Error('GitHub HTTP '+r.status);var d=await r.json();if(d.ref!=='refs/heads/acceptance'||d.object?.type!=='commit'||typeof d.object.sha!=='string'||!/^[0-9a-f]{40}$/.test(d.object.sha))throw Error('Invalid acceptance reference');clearTimeout(t);if(document.getElementById('sg-combined-records'))throw Error('Close the existing panel first');await new Promise(function(resolve,reject){s=document.createElement('script');s.referrerPolicy='no-referrer';s.crossOrigin='anonymous';s.src='https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@'+d.object.sha+'/scripts/library/combined-records.js';s.onload=resolve;s.onerror=function(){reject(Error('CDN script could not load'));};document.head.appendChild(s);});}catch(e){alert('Acceptance loader: '+(c.signal.aborted?'GitHub request timed out':e.message));}finally{clearTimeout(t);if(s)s.remove();window.__sgAcceptanceLoading=false;}})();void(0);
+```
+<!-- acceptance-launcher:end -->
+
+Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
+
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. The pinned v0.10.8 ZIP remains available for reproducible testing of that exact candidate; this launcher follows later acceptance changes.
+
 ### Quickbar installation and use
 
 Use this launcher only in an environment where the Tribal Wars team permits development testing. It does not grant Script Library approval.
