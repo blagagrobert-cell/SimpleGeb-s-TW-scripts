@@ -1,19 +1,22 @@
 module.exports={
   "output": "scripts/library/combined-records.js",
   "profile": {
-    "maximumConcurrency": 3,
-    "minimumDelay": 300,
-    "defaultDelay": 300,
-    "defaultConcurrency": 3,
+    "maximumConcurrency": 64,
+    "minimumDelay": 25,
+    "defaultDelay": 50,
+    "defaultConcurrency": 32,
     "delayOptions": [
-      1000,
-      500,
-      300
+      300,
+      100,
+      50,
+      25
     ],
     "concurrencyOptions": [
-      3,
-      2,
-      1
+      64,
+      32,
+      18,
+      6,
+      3
     ],
     "settingsNamespace": "sg-combined-records:library-settings:v1",
     "automaticToday": false,
@@ -34,5 +37,5 @@ module.exports={
     "src/shared/exports.js",
     "src/entries/library.js"
   ],
-  "header": "UNAPPROVED Script Library acceptance candidate.\n * Proposed review bounds: 300 ms minimum, three requests maximum; not approved limits.\n * Same-origin ranking reads only. Today reads require an explicit button press."
+  "header": "UNAPPROVED Script Library acceptance candidate.\n * Configurable review profile: default 50 ms/32 requests; minimum 25 ms/maximum 64; not approved limits.\n * Same-origin ranking reads only. Today reads require an explicit button press."
 };

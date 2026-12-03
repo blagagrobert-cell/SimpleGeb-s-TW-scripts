@@ -10,7 +10,7 @@ Both delivered scripts are generated, readable standalone files. They need no mo
 
 `src/development/` contains the external bootstrap and panel updater. The Library entry does not include them. `src/editions/` explicitly selects each edition's modules and settings; changing edition behavior belongs there rather than in source-text replacements.
 
-The development profile retains its existing 50 ms/32 first-use choices, experimental options and automatic opening Today read. The Library profile retains separate preferences, a hard minimum 300 ms spacing and maximum three concurrent ranking requests, no opening requests and no external updater. These Library bounds are proposed settings, not official approved limits. Internal reader defaults and saved settings retain their existing semantics.
+Both profiles offer trial intervals of 300/100/50/25 ms and caps of 64/32/18/6/3, defaulting to 50 ms/32 requests. The Library profile keeps separate preferences, no opening requests, no external updater and the persistent hourly world-collection guard. These request settings are proposed for review, not official approved limits. Each job enforces its selected global start spacing and body-inclusive request cap. Internal reader defaults and saved settings retain their existing semantics; development still performs its automatic opening Today read.
 
 `package.json` supplies the release version. Both edition outputs must carry that same version. The cache and preference schemas do not change just because source files move.
 

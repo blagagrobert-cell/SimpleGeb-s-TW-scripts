@@ -13,12 +13,10 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parent.parent
-PACKET = "combined-daily-records-v0.10.7"
+PACKET = "combined-daily-records-v0.10.8"
 SOURCE = ROOT / "docs" / "submissions" / PACKET
-COMMIT = "4f19639e36e0c4d156bcb2f494b8042412747764"
 ARTIFACT = "scripts/library/combined-records.js"
-SHA256 = "d8bbd31b8c54f3264db5191fb495f01a951d647d531b93891e1cc86814c64ecd"
-VERSION = "0.10.7"
+VERSION = "0.10.8"
 
 
 def digest(data):
@@ -44,13 +42,17 @@ def read_required(path):
 def frozen_candidate():
     manifest_bytes = read_required(SOURCE / "candidate.json")
     manifest = json.loads(manifest_bytes)
-    if (manifest.get("sourceCommit") != COMMIT or manifest.get("version") != VERSION
-            or manifest.get("artifact") != {"path": ARTIFACT, "sha256": SHA256}):
-        raise ValueError("Candidate manifest differs from the frozen v0.10.7 identity")
-    result = subprocess.run(["git", "show", f"{COMMIT}:{ARTIFACT}"], cwd=ROOT,
+    commit = manifest.get("sourceCommit", "")
+    identity = manifest.get("artifact", {})
+    sha256 = identity.get("sha256", "")
+    if (not re.fullmatch(r"[a-f0-9]{40}", commit) or manifest.get("version") != VERSION
+            or identity != {"path": ARTIFACT, "sha256": sha256}
+            or not re.fullmatch(r"[a-f0-9]{64}", sha256)):
+        raise ValueError("Candidate manifest must identify an exact v0.10.8 commit and artifact SHA-256")
+    result = subprocess.run(["git", "show", f"{commit}:{ARTIFACT}"], cwd=ROOT,
                             check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     code = result.stdout
-    if digest(code) != SHA256:
+    if digest(code) != sha256:
         raise ValueError("Canonical Git artifact SHA-256 differs from candidate manifest")
     if not code.startswith(f"/* Simple Geb — Combined daily records v{VERSION}\n".encode()):
         raise ValueError("Canonical artifact has an unexpected version header")
@@ -72,7 +74,7 @@ def full_contents(manifest, files):
             data = data.replace(b"../../approval-workflow.md", b"approval-workflow.md")
             data = data.replace(b"../../script-library-review.md", b"candidate-notes.md")
             data = data.replace(b"script-library-review.md", b"candidate-notes.md")
-            data = data.replace(b"submissions/combined-daily-records-v0.10.7/README.md", b"README.md")
+            data = data.replace(f"submissions/{PACKET}/README.md".encode(), b"README.md")
             files[name] = data
     verify_markdown_links(files)
 
@@ -81,7 +83,8 @@ def full_contents(manifest, files):
     if (report.get("schema") != "combined-daily-records-offline-validation/v1"
             or report.get("status") != "passed" or report.get("version") != VERSION
             or report.get("sourceCommit") != manifest["sourceCommit"]
-            or artifact.get("sha256") != SHA256 or artifact.get("expectedSha256") != SHA256
+            or artifact.get("sha256") != manifest["artifact"]["sha256"]
+            or artifact.get("expectedSha256") != manifest["artifact"]["sha256"]
             or artifact.get("sourceGitBlobVerified") is not True
             or report.get("realNetworkAttempts") != 0
             or not report.get("cases")
@@ -166,7 +169,7 @@ def main():
     if not args.stage:
         full_contents(manifest, files)
     write_packet(directory, files)
-    print(f"Staged: {directory}\nArtifact SHA-256: {SHA256}")
+    print(f"Staged: {directory}\nArtifact SHA-256: {manifest['artifact']['sha256']}")
     if not args.stage:
         write_zip(directory.parent / f"{PACKET}-submission.zip", files)
     print("Files:\n" + "\n".join(f"  {name}" for name in sorted(files)))

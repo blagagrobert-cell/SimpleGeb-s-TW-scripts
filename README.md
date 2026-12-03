@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.10.7 submission packet](docs/submissions/combined-daily-records-v0.10.7/README.md) records the exact frozen Library file, in-game rules review, copy-ready message and offline validation. Build its ZIP with `python3 tools/prepare-submission.py`. Live runtime verification remains incomplete; the packet states that limitation and leaves author licence acceptance and final submission to the owner.
+The historical [v0.10.7 submission packet](docs/submissions/combined-daily-records-v0.10.7/README.md) records that version's exact frozen Library file, in-game rules review, copy-ready message and offline validation. Its 300 ms/3 profile predates the restored configurable acceptance settings; it is not the current candidate. Build its ZIP with `python3 tools/prepare-submission.py`. Live runtime verification remains incomplete; the packet states that limitation and leaves author licence acceptance and final submission to the owner.
 
 ## Combined daily records
 
@@ -26,7 +26,7 @@ The script is designed for worlds using the standard Tribal Wars in-a-day rankin
 
 **Development candidate — not approved for live game use or listed in the Script Library.** Follow your market’s current rules; do not assume public source code grants permission to run it. Development checks use offline sanitized fixtures.
 
-The development deliverable is `scripts/combined-records.js`; the separate readable Library candidate is `scripts/library/combined-records.js` on `acceptance`. It removes external bootstrap/update requests, isolates Library preferences, requests Today only by explicit action and proposes a constrained **300 ms / three-request** profile. **Those numbers are not approved limits.** Development keeps its existing request options and latest-version launcher.
+The development deliverable is `scripts/combined-records.js`; the separate readable Library candidate is `scripts/library/combined-records.js` on `acceptance`. It removes external bootstrap/update requests, isolates Library preferences, requests Today only by explicit action and offers the same trial request settings as development: **50 ms / 32 requests by default**, with intervals **300/100/50/25 ms** and caps **64/32/18/6/3**. **These settings are proposed for review, not approved limits.** Development keeps its latest-version launcher.
 
 For an authorized development or review environment, run the chosen artifact on an **In a day** ranking screen, then start loading. Full resource lists are needed for accurate placement, plus the optional village ranking for its detail. Cancel stops loading. The development edition reads three Today pages when opened on a native ranking page; the Library edition does not. Neither polls or performs gameplay actions.
 
@@ -56,7 +56,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel title includes its running version, for example **Combined daily records v0.10.7**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
+The panel title includes its running version, for example **Combined daily records v0.10.8**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
 
 Use **Update** beside the version to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -170,7 +170,7 @@ Elapsed time is shown during loading and the total duration is shown on completi
 
 Request starts are separated globally by at least the selected interval, with no more unfinished requests than the selected cap across all categories and pages, including response bodies. The interval controls new starts; the cap limits simultaneous unfinished work when responses slow down. Network/parsing time counts toward the interval. All source pages remain required for a fresh complete ranking. For 402 requests, the start-spacing floor is about 40 seconds at 100 ms versus 120 seconds at 300 ms; response latency, available parallel work and browser work can make either run longer. Today still needs only three independent reads, so higher ranking caps do not add personal requests.
 
-To compare the caps live, keep **100 ms** selected, choose **3**, click **Refresh** and note the completion time. Repeat with **6** and **18** on the same world with the same **Villages** setting. To compare intervals, keep the cap unchanged and compare **300 ms** with **100 ms**. Opening a cached snapshot is not a fresh-load comparison. Network/server conditions and changing source page counts can affect results. Offline equal-workload results and their limits are recorded in [performance-investigation.md](docs/performance-investigation.md).
+To compare the caps live, keep **100 ms** selected, choose **3**, click **Refresh** and note the completion time. Repeat with **6** and **18** on the same world with the same **Villages** setting. In the Library edition, wait for the next hourly world-refresh allowance between fresh collections. To compare intervals, keep the cap unchanged and compare **300 ms** with **100 ms**. Opening a cached snapshot is not a fresh-load comparison. Network/server conditions and changing source page counts can affect results. Offline equal-workload results and their limits are recorded in [performance-investigation.md](docs/performance-investigation.md).
 
 ### Village counts and parallel loading
 

@@ -2,7 +2,7 @@
 
 ## Identity and status
 
-- Script: Combined daily records, candidate **v0.10.7** by Simple Geb.
+- Script: Combined daily records, candidate **v0.10.8** by Simple Geb.
 - Submission artifact: `scripts/library/combined-records.js` on `acceptance`.
 - Maintained source: shared modules and explicit edition entries under `src/`. Generated development output: `scripts/combined-records.js`; its hosted launcher and Update feature are not the submission artifact.
 - Approval status: **not submitted or approved**. No scripts qualify for `live` yet.
@@ -20,11 +20,11 @@ An Individual players continent dropdown intersects current village-export prese
 
 ## Requests and proposed review profile
 
-**No numerical request interval or concurrency limit has been verified as approved.** The Library candidate proposes **300 ms between starts and three simultaneous requests**, with enforced minimum spacing/maximum concurrency. This is a conservative review proposal, not an InnoGames requirement or approval. Development's 50 ms/32 defaults and 25 ms/64 experiments are separate.
+**No numerical request interval or concurrency limit has been verified as approved.** The Library candidate restores the same configurable trial settings as development: **50 ms between starts and 32 simultaneous requests by default**. The selected global start interval and body-inclusive request cap are enforced. The settings are a review proposal, not an InnoGames requirement or approval.
 
 The in-game **Script Library Rules**, read on Beta zz1 on 2026-12-03, explicitly prohibit world-data collection more than once per hour. This is a collection-frequency restriction, not an approved per-request interval/concurrency. The Library edition now shares one persistent hourly allowance across ranking modes and standalone continent refresh. Full ranking plus its map tail is one admitted collection. A started collection consumes the allowance even if cancelled or failed. Atomic IndexedDB admission prevents competing tabs/reloads from starting a second collection; missing or invalid gate storage prevents world collection while retaining cached views and personal Today access. A local timer only re-enables buttons; it makes no requests. Whether personal Today page reads and batched collections satisfy all rule interpretations remains for reviewers to decide.
 
-Library controls offer intervals of 1,000/500/300 ms and request caps of 3/2/1, defaulting to 300 ms/3. Runtime helpers enforce at least 300 ms and at most three requests, including when called directly.
+Library controls offer intervals of **300/100/50/25 ms** and request caps of **64/32/18/6/3**, ordered high to low and defaulting to **50 ms/32 requests**. Saved valid per-world Library preferences take precedence. The hard concurrency ceiling is 64; the job uses the selected pace and cap without changing completeness checks.
 
 - Opening the Library panel restores local data only; it does not automatically request Today values.
 - Load/Refresh traverses both complete resource rankings and, by default, the village ranking. Turning villages off omits its full ranking; a missing personal Today village component may require one additional page after collection.
@@ -40,9 +40,9 @@ Please confirm whether one explicitly requested multi-page ranking collection, a
 
 ## Submission artifact security
 
-The explicit Library build excludes the development GitHub/CDN bootstrap, panel Update action and their handoff code. Both editions assemble shared modules into readable standalone files; the Library build does not remove features by matching development source text. It makes ranking reads only on the current game origin, with no external runtime dependencies or telemetry. Its settings use a separate namespace so development's faster preferences cannot become Library settings. Configuration remains in the panel, without code edits.
+The explicit Library build excludes the development GitHub/CDN bootstrap, panel Update action and their handoff code. Both editions assemble shared modules into readable standalone files; the Library build does not remove features by matching development source text. It makes ranking reads only on the current game origin, with no external runtime dependencies or telemetry. Its settings use a separate namespace so development preferences cannot overwrite Library choices. Configuration remains in the panel, without code edits.
 
-The preference namespace is `sg-combined-records:library-settings:v1:`. Shared sanitized world snapshots remain local data; runtime request settings are separately constrained.
+The preference namespace is `sg-combined-records:library-settings:v1:`. Shared sanitized world snapshots remain local data; runtime request settings are separately validated.
 
 Names and record details render as text; remaining native tooltip integration escapes HTML. Private saved game HTML is development input and is excluded from Git. Fixtures use synthetic records. Do not include account credentials or session/village/sitter URLs in the submission package.
 

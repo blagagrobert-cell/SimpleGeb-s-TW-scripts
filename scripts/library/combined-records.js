@@ -1,13 +1,13 @@
-/* Simple Geb — Combined daily records v0.10.7
+/* Simple Geb — Combined daily records v0.10.8
  * UNAPPROVED Script Library acceptance candidate.
- * Proposed review bounds: 300 ms minimum, three requests maximum; not approved limits.
+ * Configurable review profile: default 50 ms/32 requests; minimum 25 ms/maximum 64; not approved limits.
  * Same-origin ranking reads only. Today reads require an explicit button press.
  * Generated file. Edit src/ modules and run npm run build.
  */
 (function () {
     'use strict';
-    const VERSION='0.10.7';
-    const EDITION=Object.freeze({"maximumConcurrency":3,"minimumDelay":300,"defaultDelay":300,"defaultConcurrency":3,"delayOptions":[1000,500,300],"concurrencyOptions":[3,2,1],"settingsNamespace":"sg-combined-records:library-settings:v1","automaticToday":false,"worldRefreshInterval":3600000});
+    const VERSION='0.10.8';
+    const EDITION=Object.freeze({"maximumConcurrency":64,"minimumDelay":25,"defaultDelay":50,"defaultConcurrency":32,"delayOptions":[300,100,50,25],"concurrencyOptions":[64,32,18,6,3],"settingsNamespace":"sg-combined-records:library-settings:v1","automaticToday":false,"worldRefreshInterval":3600000});
     // Source: src/library/panel-controls.js
     function prepareExistingPanel(window,existing){existing.scrollIntoView?.();return false;}
     function addEditionHeading(){}
