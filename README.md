@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The historical [v0.10.7 submission packet](docs/submissions/combined-daily-records-v0.10.7/README.md) records that version's exact frozen Library file, in-game rules review, copy-ready message and offline validation. Its 300 ms/3 profile predates the restored configurable acceptance settings; it is not the current candidate. Build its ZIP with `python3 tools/prepare-submission.py`. Live runtime verification remains incomplete; the packet states that limitation and leaves author licence acceptance and final submission to the owner.
+The [v0.10.8 submission packet](docs/submissions/combined-daily-records-v0.10.8/README.md) freezes the current Library script with configurable request settings, its submission message and exact-artifact offline evidence. Build its ZIP with `python3 tools/prepare-submission.py`. Live runtime verification remains incomplete; author licence acceptance and final submission remain manual. The v0.10.7 packet is historical and has been superseded.
 
 ## Combined daily records
 

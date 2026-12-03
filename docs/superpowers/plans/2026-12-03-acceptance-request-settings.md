@@ -8,10 +8,10 @@
 
 **Tech stack:** Existing JavaScript edition builder, Node tests/jsdom/fake-indexeddb and Python packaging.
 
-- [ ] Restore Library profile controls and verify actual output defaults, selectable values and request bounds.
-- [ ] Update current documentation, retaining historical candidate evidence.
-- [ ] Build/check outputs and run affected artifact, settings and hourly tests.
-- [ ] Freeze the source commit/hash; validate exact 402-page ranking completeness and package v0.10.8.
+- [x] Restore Library profile controls and verify actual output defaults, selectable values and request bounds.
+- [x] Update current documentation, retaining historical candidate evidence.
+- [x] Build/check outputs and run affected artifact, settings and hourly tests.
+- [x] Freeze the source commit/hash; validate exact 402-page ranking completeness and package v0.10.8.
 - [ ] Review, publish the existing task PR, monitor CI/publication, advance acceptance and monitor acceptance CI. Leave live unchanged.
 
 Live Beta execution and game-team acceptance remain pending; author submission and licence acceptance are manual. No additional permission is required for this owner-directed restoration.
