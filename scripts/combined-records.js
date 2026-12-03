@@ -1,12 +1,16 @@
-/* Simple Geb — Combined daily records v0.10.2
+/* Simple Geb — Combined daily records v0.10.3
  * Script Library review candidate. Standalone ranking reads stay on the game origin.
  * The optional hosted entry resolves a public GitHub release and loads it through jsDelivr.
  * No automatic game actions.
  * Records may have been achieved on different dates; this is not one day's income.
+ * Generated file. Edit src/ modules and run npm run build.
  */
 (function () {
     'use strict';
-    const VERSION='0.10.2',UPDATE_LAUNCH_KEY='__sgCombinedRecordsUpdateV1';
+    const VERSION='0.10.3';
+    const EDITION=Object.freeze({"maximumConcurrency":64,"minimumDelay":null,"defaultDelay":50,"defaultConcurrency":32,"delayOptions":[300,100,50,25],"concurrencyOptions":[64,32,18,6,3],"settingsNamespace":"sg-combined-records:settings:v1","automaticToday":true});
+    // Source: src/development/bootstrap.js
+    const UPDATE_LAUNCH_KEY='__sgCombinedRecordsUpdateV1';
     // Keep this protocol stable: an older cached entry can launch a newer immutable file.
     const LATEST_LAUNCH_KEY='__sgCombinedRecordsLatestV1';
     const browser=typeof module!=='undefined'&&module.exports?null:typeof window!=='undefined'?window:null;
@@ -66,12 +70,118 @@
             if(window[LATEST_LAUNCH_KEY]===state)delete window[LATEST_LAUNCH_KEY];
         });
     }
+    // Source: src/development/panel-update.js
+    function prepareExistingPanel(window,existing,launchContext){
+        if(launchContext&&window[UPDATE_LAUNCH_KEY]===launchContext&&!launchContext.cancelled&&launchContext.panel===existing){existing.remove();return true;}
+        existing.scrollIntoView?.();return false;
+    }
+    function addEditionHeading(add,heading,launchContext){
+        const update=add('button','Update',heading);update.type='button';update.dataset.action='update';update.style.cssText='margin-left:8px;vertical-align:middle;';
+        const updateStatus=add('small',launchContext?`Updated to v${VERSION}.`:'',heading);updateStatus.dataset.role='update-status';updateStatus.setAttribute('aria-live','polite');updateStatus.style.cssText='font-size:60%;font-weight:normal;margin-left:8px;';
+        return {update,updateStatus};
+    }
+    function createEditionControls({window,document,panel,headingControls,isBusy,onActions,launchContext}){
+        const {update,updateStatus}=headingControls;
+        let panelClosed=false;
+        let updateController=null;
+        update.onclick=async()=>{
+            if(isBusy()||updateController||!panel.isConnected||window[UPDATE_LAUNCH_KEY])return;
+            const control=new AbortController(),state={panel,cancelled:false,version:null};updateController=control;window[UPDATE_LAUNCH_KEY]=state;
+            let script,timer,rejectUpdate;
+            const active=()=>!state.cancelled&&!control.signal.aborted&&window[UPDATE_LAUNCH_KEY]===state;
+            const abortedUpdate=()=>{state.cancelled=true;rejectUpdate?.(Error('Update cancelled or timed out.'));};control.signal.addEventListener('abort',abortedUpdate,{once:true});
+            const timeout=new Promise((_,reject)=>{rejectUpdate=reject;timer=window.setTimeout(()=>control.abort(),20000);});
+            updateStatus.textContent='Checking for updates…';onActions();
+            const read=async url=>{const response=await window.fetch(url,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal:control.signal});if(!response.ok)throw Error(`Update request failed (HTTP ${response.status}).`);const value=await response.json();if(!active())throw Error('Update cancelled.');return value;};
+            const perform=async()=>{
+                const release=await read('https://api.github.com/repos/blagagrobert-cell/SimpleGeb-s-TW-scripts/git/ref/heads/release/combined-records?sg_update='+Date.now()+'-'+Math.random().toString(36).slice(2));
+                if(release?.ref!=='refs/heads/release/combined-records'||release.object?.type!=='commit'||typeof release.object.sha!=='string'||!/^[a-f0-9]{40}$/.test(release.object.sha))throw Error('Invalid release metadata.');
+                const prefix='https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@'+release.object.sha+'/';
+                const metadata=await read(prefix+'package.json');
+                if(metadata?.name!=='simplegeb-tw-scripts'||!/^\d+\.\d+\.\d+$/.test(metadata.version||''))throw Error('Invalid release version.');
+                const compare=metadata.version.split('.').map(Number),current=VERSION.split('.').map(Number);let order=0;
+                for(let i=0;i<3;i++){if(!Number.isSafeInteger(compare[i]))throw Error('Invalid release version.');if(!order&&compare[i]!==current[i])order=compare[i]>current[i]?1:-1;}
+                if(order<=0){updateStatus.textContent=order===0?`Already latest (v${VERSION}).`:`Running v${VERSION}; published version is older.`;return;}
+                state.version=metadata.version;updateStatus.textContent=`Updating to v${state.version}…`;
+                await new Promise((resolve,reject)=>{script=document.createElement('script');script[UPDATE_LAUNCH_KEY]=state;script.src=prefix+'scripts/combined-records.js';script.crossOrigin='anonymous';script.referrerPolicy='no-referrer';script.onload=()=>{const replacement=document.getElementById('sg-combined-records');if(replacement===panel||state.mounted!==replacement||replacement?.querySelector('[data-role="version"]')?.textContent!==`v${state.version}`)reject(Error('The new script could not replace the panel.'));else resolve();};script.onerror=()=>reject(Error('The updated script could not load.'));document.head.appendChild(script);});
+            };
+            try{await Promise.race([perform(),timeout]);}
+            catch(error){if(!panelClosed&&!state.closedByUser){if(!panel.isConnected){document.getElementById('sg-combined-records')?.remove();(document.getElementById('content_value')||document.body).prepend(panel);}updateStatus.textContent=control.signal.aborted?'Update cancelled or timed out.':`Update failed: ${error.message}`;}state.cancelled=true;control.abort();}
+            finally{window.clearTimeout(timer);control.signal.removeEventListener('abort',abortedUpdate);if(script){script.onload=script.onerror=null;script.remove();}if(window[UPDATE_LAUNCH_KEY]===state)delete window[UPDATE_LAUNCH_KEY];if(updateController===control)updateController=null;onActions();}
+        };
+        return {
+            get busy(){return updateController!==null;},
+            setDisabled(value){update.disabled=value;},
+            abort(){updateController?.abort();},
+            close(){panelClosed=true;if(launchContext){launchContext.closedByUser=true;launchContext.cancelled=true;}},
+            mounted(){if(launchContext)launchContext.mounted=panel;}
+        };
+    }
+    // Source: src/shared/profile.js
+    function editionDelay(requestedDelay){
+        if(EDITION.minimumDelay===null)return requestedDelay;
+        if(!Number.isFinite(requestedDelay)||requestedDelay<0)throw new Error('Invalid request interval.');
+        return Math.max(EDITION.minimumDelay,requestedDelay);
+    }
+    // Source: src/shared/core.js
     const TYPES = ['scavenge', 'loot_res', 'loot_vil'];
     const CATEGORY_NAMES = {scavenge:'scavenging', loot_res:'plundered resources', loot_vil:'villages plundered'};
     const MAX_DISCOVERY_PROBES = 30;
     const MAX_PAGES_PER_CATEGORY = 10000;
     const REQUEST_TIMEOUT_MS = 20000;
     const numericIDs=new Intl.Collator('en',{numeric:true});
+    function combine(scavenge, loot, villages = []) {
+        const records = new Map();
+        for (const [list, key] of [[scavenge, 'scavenge'], [loot, 'loot']]) for (const row of list) {
+            const record = records.get(row.id) || {...row, scavenge:0, loot:0, scavengeDate:'—', lootDate:'—'};
+            record[key] = row.score; record[key + 'Date'] = row.date;
+            records.set(row.id, record);
+        }
+        const villageRecords = new Map(villages.map(row=>[row.id,row]));
+        const result = [...records.values()].map(row => {
+            const village = villageRecords.get(row.id);
+            row.villages = village ? village.score : 0;
+            row.villagesDate = village ? village.date : '—';
+            const total = row.scavenge + row.loot;
+            if (!Number.isSafeInteger(total)) throw new Error('Combined total exceeds the supported range.');
+            return {...row, total};
+        }).sort((a,b) => b.total - a.total || numericIDs.compare(a.id,b.id));
+        result.forEach((row,i) => { row.rank = i && row.total === result[i-1].total ? result[i-1].rank : i+1; });
+        return result;
+    }
+    function aggregateTribes(rows) {
+        const tribes = new Map();
+        for (const row of rows) {
+            if (!row.tribe || !row.tribe.id || String(row.tribe.id) === '0') continue;
+            const id = String(row.tribe.id);
+            const tribe = tribes.get(id) || {...row.tribe, id, scavenge:0, loot:0, total:0, villages:0, members:0};
+            for (const key of ['scavenge','loot','total','villages']) {
+                const value = row[key];
+                if (!Number.isSafeInteger(value) || value < 0 || !Number.isSafeInteger(tribe[key] + value)) throw new Error('Tribe record sum exceeds the supported safe integer range.');
+                tribe[key] += value;
+            }
+            tribe.members++;
+            tribes.set(id, tribe);
+        }
+        const result = [...tribes.values()].sort((a,b) => b.total - a.total || numericIDs.compare(a.id,b.id));
+        result.forEach((row,i) => {row.rank = i && row.total === result[i-1].total ? result[i-1].rank : i+1;});
+        return result;
+    }
+    function compareSnapshots(rows,previousRows) {
+        const ranked=list=>{
+            const sorted=[...list].sort((a,b)=>b.total-a.total||numericIDs.compare(String(a.id),String(b.id)));
+            let rank=0;
+            return sorted.map((row,index)=>{if(!index||row.total!==sorted[index-1].total)rank=index+1;return {...row,rank};});
+        };
+        const result={};
+        for(const name of ['players','tribes']){
+            const current=ranked(name==='players'?rows:aggregateTribes(rows)),previous=ranked(name==='players'?previousRows:aggregateTribes(previousRows));
+            const old=new Map(previous.map(row=>[String(row.id),row]));
+            result[name]=new Map(current.map(row=>{const before=old.get(String(row.id));return [String(row.id),before?{isNew:false,totalDelta:row.total-before.total,lootDelta:row.loot-before.loot,scavengeDelta:row.scavenge-before.scavenge,villagesDelta:row.villages-before.villages,rankDelta:before.rank-row.rank}:{isNew:true}];}));
+        }
+        return result;
+    }
+    // Source: src/shared/parser.js
     function parseScore(value) {
         const text = value.trim();
         if (!/^(?:\d+|\d{1,3}(?:([.,\s\u00a0\u202f])\d{3})+)$/.test(text)) throw new Error('Invalid resource score.');
@@ -150,57 +260,7 @@
         }
         return {rows, ordinal, actualOffset, next: nextOffset === null ? null : gameURL(base, {screen:'ranking', mode:'in_a_day', type, offset:nextOffset})};
     }
-    function combine(scavenge, loot, villages = []) {
-        const records = new Map();
-        for (const [list, key] of [[scavenge, 'scavenge'], [loot, 'loot']]) for (const row of list) {
-            const record = records.get(row.id) || {...row, scavenge:0, loot:0, scavengeDate:'—', lootDate:'—'};
-            record[key] = row.score; record[key + 'Date'] = row.date;
-            records.set(row.id, record);
-        }
-        const villageRecords = new Map(villages.map(row=>[row.id,row]));
-        const result = [...records.values()].map(row => {
-            const village = villageRecords.get(row.id);
-            row.villages = village ? village.score : 0;
-            row.villagesDate = village ? village.date : '—';
-            const total = row.scavenge + row.loot;
-            if (!Number.isSafeInteger(total)) throw new Error('Combined total exceeds the supported range.');
-            return {...row, total};
-        }).sort((a,b) => b.total - a.total || numericIDs.compare(a.id,b.id));
-        result.forEach((row,i) => { row.rank = i && row.total === result[i-1].total ? result[i-1].rank : i+1; });
-        return result;
-    }
-    function aggregateTribes(rows) {
-        const tribes = new Map();
-        for (const row of rows) {
-            if (!row.tribe || !row.tribe.id || String(row.tribe.id) === '0') continue;
-            const id = String(row.tribe.id);
-            const tribe = tribes.get(id) || {...row.tribe, id, scavenge:0, loot:0, total:0, villages:0, members:0};
-            for (const key of ['scavenge','loot','total','villages']) {
-                const value = row[key];
-                if (!Number.isSafeInteger(value) || value < 0 || !Number.isSafeInteger(tribe[key] + value)) throw new Error('Tribe record sum exceeds the supported safe integer range.');
-                tribe[key] += value;
-            }
-            tribe.members++;
-            tribes.set(id, tribe);
-        }
-        const result = [...tribes.values()].sort((a,b) => b.total - a.total || numericIDs.compare(a.id,b.id));
-        result.forEach((row,i) => {row.rank = i && row.total === result[i-1].total ? result[i-1].rank : i+1;});
-        return result;
-    }
-    function compareSnapshots(rows,previousRows) {
-        const ranked=list=>{
-            const sorted=[...list].sort((a,b)=>b.total-a.total||numericIDs.compare(String(a.id),String(b.id)));
-            let rank=0;
-            return sorted.map((row,index)=>{if(!index||row.total!==sorted[index-1].total)rank=index+1;return {...row,rank};});
-        };
-        const result={};
-        for(const name of ['players','tribes']){
-            const current=ranked(name==='players'?rows:aggregateTribes(rows)),previous=ranked(name==='players'?previousRows:aggregateTribes(previousRows));
-            const old=new Map(previous.map(row=>[String(row.id),row]));
-            result[name]=new Map(current.map(row=>{const before=old.get(String(row.id));return [String(row.id),before?{isNew:false,totalDelta:row.total-before.total,lootDelta:row.loot-before.loot,scavengeDelta:row.scavenge-before.scavenge,villagesDelta:row.villages-before.villages,rankDelta:before.rank-row.rank}:{isNew:true}];}));
-        }
-        return result;
-    }
+    // Source: src/shared/requests.js
     function aborted(signal) { if (signal && signal.aborted) throw new Error('Loading cancelled.'); }
     function pause(ms, signal) {
         return new Promise((resolve,reject) => {
@@ -227,8 +287,10 @@
         if([429,502,503,504].includes(response.status))error.transientResponse=response;
         return error;
     }
+    // Source: src/shared/ranking.js
     async function loadRankings(options) {
-        const {url, fetch: fetchPage, parseHTML, signal, onProgress = () => {}, onPreview, onFirstPage, includeVillages = true, concurrency = 3, delay = 300, clock = () => performance.now(), wait = pause} = options;
+        const {url, fetch: fetchPage, parseHTML, signal, onProgress = () => {}, onPreview, onFirstPage, includeVillages = true, concurrency = 3, delay: requestedDelay = 300, clock = () => performance.now(), wait = pause} = options;
+        const delay=editionDelay(requestedDelay);
         if(!Number.isInteger(concurrency) || concurrency<1) throw new Error('Invalid ranking concurrency.');
         const controller=new AbortController(),runSignal=controller.signal;
         let failure=null;
@@ -257,7 +319,7 @@
         const pageURL=(type,offset)=>gameURL(url,{screen:'ranking',mode:'in_a_day',type,offset});
         // All categories and lookahead pages share the start gate and response/body slots.
         // Larger opt-in pools divide a bounded window across the selected sources.
-        const limit=Math.min(concurrency,64),lookaheadLimit=limit<=18?Math.min(limit,6):Math.ceil(limit/states.length),startQueue=[],outstanding=new Set();let starting=false,activeRequests=0;
+        const limit=Math.min(concurrency,EDITION.maximumConcurrency),lookaheadLimit=limit<=18?Math.min(limit,6):Math.ceil(limit/states.length),startQueue=[],outstanding=new Set();let starting=false,activeRequests=0;
         function scheduleStart(ticket,start) {
             return new Promise((resolve,reject)=>{startQueue.push({ticket,start,resolve,reject});pump();});
         }
@@ -478,6 +540,7 @@
             runSignal.removeEventListener('abort',pump);
         }
     }
+    // Source: src/shared/cache.js
     function createRankingCache(window) {
         const databaseName='sg-combined-ranking-cache',storeName='snapshots',schema=1;
         const cosmetic=/^(?:cosmetic-name|cosmetic-name-animated|cosmetic-name-(?:pink|green|turquoise|blue|red|purple|brown))$/;
@@ -605,6 +668,7 @@
             }
         };
     }
+    // Source: src/shared/today.js
     function formatDuration(milliseconds) {
         const seconds=Math.round(Math.max(0,milliseconds)/100)/10;
         const minutes=Math.floor(seconds/60);
@@ -666,7 +730,8 @@
         return {scavenge:scavenge.value,loot:loot.value,villages:villages.value,total,date:scavenge.date,time:times[0]===times[2]?times[0]:times[0]+'–'+times[2]};
     }
     async function loadPersonalToday(options) {
-        const {url,fetch:fetchPage,parseHTML,signal,initialValues,clock=()=>performance.now(),wait=pause,delay=300}=options;
+        const {url,fetch:fetchPage,parseHTML,signal,initialValues,clock=()=>performance.now(),wait=pause,delay:requestedDelay=300}=options;
+        const delay=editionDelay(requestedDelay);
         aborted(signal);
         if(initialValues!==undefined&&!(initialValues instanceof Map))throw new Error('Invalid initial personal today values.');
         const values=new Map([...(initialValues||[])].map(([type,part])=>[type,validatePersonalTodayPart(part,type)]));let lastStartedAt=null,cooldownUntil=0;
@@ -722,7 +787,8 @@
             aborted(runSignal);return pairPersonalToday(values);
         }finally{signal?.removeEventListener('abort',cancel);}
     }
-    function mount(window, cache, loader = loadRankings, todayLoader = loadPersonalToday, updateLaunch=null) {
+    // Source: src/shared/panel.js
+    function mount(window, cache, loader = loadRankings, todayLoader = loadPersonalToday, launchContext=null) {
         const launchURL=new URL(window.location.href);
         if(launchURL.pathname.endsWith('/game.php') && (launchURL.searchParams.get('screen')!=='ranking' || launchURL.searchParams.get('mode')!=='in_a_day')) {
             // Full game navigation ends this execution; click the quickbar again after arrival.
@@ -733,15 +799,13 @@
         const tooltipValues=new WeakMap();
         const refreshPanelTooltips=()=>{if(typeof window.UI?.updateToolTip!=='function')return;for(const element of panel.querySelectorAll('[title]')){const text=element.title;if(tooltipValues.get(element)===text)continue;const escaped=text.replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));try{window.UI.updateToolTip(element,escaped);tooltipValues.set(element,element.title);}catch{/* Native tooltip support must never prevent access to record details. */}}};
         const existing = document.getElementById('sg-combined-records');
-        if (existing) {if(updateLaunch&&window[UPDATE_LAUNCH_KEY]===updateLaunch&&!updateLaunch.cancelled&&updateLaunch.panel===existing)existing.remove();else{existing.scrollIntoView?.();return;}}
+        if(existing&&!prepareExistingPanel(window,existing,launchContext))return;
         const panel=document.createElement('section');panel.id='sg-combined-records';panel.className='vis';
-        let panelClosed=false;
         panel.style.cssText='padding:12px;margin:12px 0;overflow-x:auto;';
         const add=(tag,text,parent=panel)=>{const el=document.createElement(tag);if(text !== undefined)el.textContent=text;if(tag==='td')el.className='lit-item';if(tag==='button')el.className='btn';parent.append(el);return el;};
         const heading=add('h2','Combined daily records');heading.append(document.createTextNode(' '));
         const version=add('small',`v${VERSION}`,heading);version.dataset.role='version';version.setAttribute('aria-label',`Script version ${VERSION}`);version.style.cssText='font-size:60%;font-weight:normal;white-space:nowrap;';
-        const update=add('button','Update',heading);update.type='button';update.dataset.action='update';update.style.cssText='margin-left:8px;vertical-align:middle;';
-        const updateStatus=add('small',updateLaunch?`Updated to v${VERSION}.`:'',heading);updateStatus.dataset.role='update-status';updateStatus.setAttribute('aria-live','polite');updateStatus.style.cssText='font-size:60%;font-weight:normal;margin-left:8px;';
+        const headingControls=addEditionHeading(add,heading,launchContext);
         const description=add('p','Best-ever scavenged + plundered records; dates may differ.');description.style.margin='6px 0';
         const summary=add('div');summary.style.margin='6px 0 10px';
         const status=add('span','Ready. Load rankings to calculate totals.',summary);status.setAttribute('role','status');status.setAttribute('aria-live','polite');
@@ -761,23 +825,23 @@
         const tribeSelect=add('select',undefined,tribeFilter);tribeSelect.dataset.field='tribe';tribeSelect.name='sg-filter-tribe';tribeSelect.setAttribute('aria-label','Filter tribe');
         const villageLabel=add('label',undefined,actions),includeVillages=add('input',undefined,villageLabel);includeVillages.type='checkbox';includeVillages.name='sg-include-villages';includeVillages.dataset.field='include-villages';includeVillages.checked=true;villageLabel.append(document.createTextNode('Villages'));
         const intervalLabel=add('label','Interval ',actions),requestInterval=add('select',undefined,intervalLabel);requestInterval.name='sg-request-interval';requestInterval.dataset.field='request-interval';
-        for(const value of [300,100,50,25]){const option=add('option',`${value} ms`,requestInterval);option.value=String(value);}
+        for(const value of EDITION.delayOptions){const option=add('option',`${value} ms`,requestInterval);option.value=String(value);}
         const maximumLabel=add('label','Max requests ',actions),maximumRequests=add('select',undefined,maximumLabel);maximumRequests.name='sg-maximum-requests';maximumRequests.dataset.field='maximum-requests';
-        for(const value of [64,32,18,6,3]){const option=add('option',String(value),maximumRequests);option.value=String(value);}
+        for(const value of EDITION.concurrencyOptions){const option=add('option',String(value),maximumRequests);option.value=String(value);}
         const output=add('div');
         view.setAttribute('aria-label','Ranking view');only.setAttribute('aria-label','Show only members of the selected tribe');includeVillages.setAttribute('aria-label','Load village counts');requestInterval.setAttribute('aria-label','Request interval in milliseconds');maximumRequests.setAttribute('aria-label','Maximum concurrent requests');
         requestInterval.style.width='6em';maximumRequests.style.width='5em';
-        let controller=null,todayController=null,ticker=null,epoch=0,todayEpoch=0,model=null,lastComplete=null,refreshing=false,page=0,pageSize=25,viewName='players',tribeOnly=false,lastFetchStartedAt=null,requestDelay=50,requestMaximum=32;
-        requestInterval.onchange=()=>{const value=Number(requestInterval.value);if(!controller&&!todayController&&!updateController&&[25,50,100,300].includes(value)){requestDelay=value;saveSettings();}requestInterval.value=String(requestDelay);};
-        maximumRequests.onchange=()=>{const value=Number(maximumRequests.value);if(!controller&&!todayController&&!updateController&&[3,6,18,32,64].includes(value)){requestMaximum=value;saveSettings();}maximumRequests.value=String(requestMaximum);};
+        let controller=null,todayController=null,ticker=null,epoch=0,todayEpoch=0,model=null,lastComplete=null,refreshing=false,page=0,pageSize=25,viewName='players',tribeOnly=false,lastFetchStartedAt=null,requestDelay=EDITION.defaultDelay,requestMaximum=EDITION.defaultConcurrency;
+        requestInterval.onchange=()=>{const value=Number(requestInterval.value);if(!controller&&!todayController&&!editionControls.busy&&EDITION.delayOptions.includes(value)){requestDelay=value;saveSettings();}requestInterval.value=String(requestDelay);};
+        maximumRequests.onchange=()=>{const value=Number(maximumRequests.value);if(!controller&&!todayController&&!editionControls.busy&&EDITION.concurrencyOptions.includes(value)){requestMaximum=value;saveSettings();}maximumRequests.value=String(requestMaximum);};
         const queries={players:'',tribes:''},drafts={players:'',tribes:''};
         const viewer=window.game_data?.player,currentURL=window.location.href;
         const settingsURL=new URL(currentURL),settingsWorld=/^[a-z0-9_-]{1,40}$/i.test(window.game_data?.world||'')?window.game_data.world:settingsURL.hostname;
-        const settingsKey=`sg-combined-records:settings:v1:${settingsURL.origin}:${settingsWorld}`;
+        const settingsKey=`${EDITION.settingsNamespace}:${settingsURL.origin}:${settingsWorld}`;
         let savedSettings=null;
         try{
             const value=JSON.parse(window.localStorage.getItem(settingsKey));
-            if(value?.version===1&&[25,50,100,250].includes(value.pageSize)&&['players','tribes'].includes(value.view)&&typeof value.tribeOnly==='boolean'&&typeof value.selectedTribe==='string'&&/^(?:[1-9]\d{0,19})?$/.test(value.selectedTribe)&&typeof value.includeVillages==='boolean'&&[25,50,100,300].includes(value.requestDelay)&&[3,6,18,32,64].includes(value.requestMaximum))savedSettings=value;
+            if(value?.version===1&&[25,50,100,250].includes(value.pageSize)&&['players','tribes'].includes(value.view)&&typeof value.tribeOnly==='boolean'&&typeof value.selectedTribe==='string'&&/^(?:[1-9]\d{0,19})?$/.test(value.selectedTribe)&&typeof value.includeVillages==='boolean'&&EDITION.delayOptions.includes(value.requestDelay)&&EDITION.concurrencyOptions.includes(value.requestMaximum))savedSettings=value;
         }catch{/* Preferences must never prevent loading or restoring rankings. */}
         if(savedSettings){pageSize=savedSettings.pageSize;viewName=savedSettings.view;tribeOnly=savedSettings.tribeOnly;includeVillages.checked=savedSettings.includeVillages;requestDelay=savedSettings.requestDelay;requestMaximum=savedSettings.requestMaximum;}
         requestInterval.value=String(requestDelay);maximumRequests.value=String(requestMaximum);
@@ -863,33 +927,8 @@
         catch(error){cache={read:async()=>{throw error;},write:async()=>{throw error;}};}
         const notice=message=>{if(panel.isConnected){cacheNotice.textContent=message;cacheNotice.hidden=!message;cacheNotice.style.display=message?'':'none';}};
         const clearTicker=()=>{if(ticker !== null){window.clearInterval(ticker);ticker=null;}};
-        let updateController=null;
-        const updateActions=()=>{const busy=controller!==null||todayController!==null||updateController!==null;load.hidden=Boolean(lastComplete);refresh.hidden=!lastComplete;load.style.display=load.hidden?'none':'';refresh.style.display=refresh.hidden?'none':'';load.disabled=refresh.disabled=todayRefresh.disabled=update.disabled=busy;cancel.disabled=!busy;includeVillages.disabled=requestInterval.disabled=maximumRequests.disabled=busy;};
-        update.onclick=async()=>{
-            if(controller||todayController||updateController||!panel.isConnected||window[UPDATE_LAUNCH_KEY])return;
-            const control=new AbortController(),state={panel,cancelled:false,version:null};updateController=control;window[UPDATE_LAUNCH_KEY]=state;
-            let script,timer,rejectUpdate;
-            const active=()=>!state.cancelled&&!control.signal.aborted&&window[UPDATE_LAUNCH_KEY]===state;
-            const abortedUpdate=()=>{state.cancelled=true;rejectUpdate?.(Error('Update cancelled or timed out.'));};control.signal.addEventListener('abort',abortedUpdate,{once:true});
-            const timeout=new Promise((_,reject)=>{rejectUpdate=reject;timer=window.setTimeout(()=>control.abort(),20000);});
-            updateStatus.textContent='Checking for updates…';updateActions();
-            const read=async url=>{const response=await window.fetch(url,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal:control.signal});if(!response.ok)throw Error(`Update request failed (HTTP ${response.status}).`);const value=await response.json();if(!active())throw Error('Update cancelled.');return value;};
-            const perform=async()=>{
-                const release=await read('https://api.github.com/repos/blagagrobert-cell/SimpleGeb-s-TW-scripts/git/ref/heads/release/combined-records?sg_update='+Date.now()+'-'+Math.random().toString(36).slice(2));
-                if(release?.ref!=='refs/heads/release/combined-records'||release.object?.type!=='commit'||typeof release.object.sha!=='string'||!/^[a-f0-9]{40}$/.test(release.object.sha))throw Error('Invalid release metadata.');
-                const prefix='https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@'+release.object.sha+'/';
-                const metadata=await read(prefix+'package.json');
-                if(metadata?.name!=='simplegeb-tw-scripts'||!/^\d+\.\d+\.\d+$/.test(metadata.version||''))throw Error('Invalid release version.');
-                const compare=metadata.version.split('.').map(Number),current=VERSION.split('.').map(Number);let order=0;
-                for(let i=0;i<3;i++){if(!Number.isSafeInteger(compare[i]))throw Error('Invalid release version.');if(!order&&compare[i]!==current[i])order=compare[i]>current[i]?1:-1;}
-                if(order<=0){updateStatus.textContent=order===0?`Already latest (v${VERSION}).`:`Running v${VERSION}; published version is older.`;return;}
-                state.version=metadata.version;updateStatus.textContent=`Updating to v${state.version}…`;
-                await new Promise((resolve,reject)=>{script=document.createElement('script');script[UPDATE_LAUNCH_KEY]=state;script.src=prefix+'scripts/combined-records.js';script.crossOrigin='anonymous';script.referrerPolicy='no-referrer';script.onload=()=>{const replacement=document.getElementById('sg-combined-records');if(replacement===panel||state.mounted!==replacement||replacement?.querySelector('[data-role="version"]')?.textContent!==`v${state.version}`)reject(Error('The new script could not replace the panel.'));else resolve();};script.onerror=()=>reject(Error('The updated script could not load.'));document.head.appendChild(script);});
-            };
-            try{await Promise.race([perform(),timeout]);}
-            catch(error){if(!panelClosed&&!state.closedByUser){if(!panel.isConnected){document.getElementById('sg-combined-records')?.remove();(document.getElementById('content_value')||document.body).prepend(panel);}updateStatus.textContent=control.signal.aborted?'Update cancelled or timed out.':`Update failed: ${error.message}`;}state.cancelled=true;control.abort();}
-            finally{window.clearTimeout(timer);control.signal.removeEventListener('abort',abortedUpdate);if(script){script.onload=script.onerror=null;script.remove();}if(window[UPDATE_LAUNCH_KEY]===state)delete window[UPDATE_LAUNCH_KEY];if(updateController===control)updateController=null;updateActions();}
-        };
+        const editionControls=createEditionControls({window,document,panel,headingControls,isBusy:()=>controller!==null||todayController!==null,onActions:()=>updateActions(),launchContext});
+        const updateActions=()=>{const busy=controller!==null||todayController!==null||editionControls.busy;load.hidden=Boolean(lastComplete);refresh.hidden=!lastComplete;load.style.display=load.hidden?'none':'';refresh.style.display=refresh.hidden?'none':'';load.disabled=refresh.disabled=todayRefresh.disabled=busy;editionControls.setDisabled(busy);cancel.disabled=!busy;includeVillages.disabled=requestInterval.disabled=maximumRequests.disabled=busy;};
         const updateSnapshotInfo=()=>{
             recordInfo.hidden=!model;recordInfo.style.display=model?'inline-block':'none';recordInfoText.textContent=model?(model.complete?`${model.saved?'Saved in this browser.':'Not saved in this browser.'} Only players with listed resource records count. Relative dates use the snapshot load time shown above. Records may change during loading. Village records may be from different dates than resource records.`:'Incomplete preview: missing records are pending, world ranks are not final, and no complete snapshot has been saved.'):'';
             snapshotInfo.hidden=!model;snapshotInfo.style.display=model?'':'none';
@@ -1005,9 +1044,9 @@
         tribeSelect.onchange=()=>{selectedTribe=tribeSelect.value;page=0;saveSettings();render();};
         view.onchange=()=>{if(model&&model.datasets[view.value]){viewName=view.value;page=0;saveSettings();render();}};
         const install=prepared=>{model=prepared;if(model.complete)lastComplete=model;updateSnapshotInfo();updateToday();render();updateActions();};
-        const stop=()=>{clearTicker();controller?.abort();todayController?.abort();updateController?.abort();if(todayPhase==='loading')setToday('unavailable',null,'Today loading was cancelled.');};cancel.onclick=stop;close.onclick=()=>{panelClosed=true;if(updateLaunch){updateLaunch.closedByUser=true;updateLaunch.cancelled=true;}epoch++;todayEpoch++;stop();panel.remove();};
+        const stop=()=>{clearTicker();controller?.abort();todayController?.abort();editionControls.abort();if(todayPhase==='loading')setToday('unavailable',null,'Today loading was cancelled.');};cancel.onclick=stop;close.onclick=()=>{editionControls.close();epoch++;todayEpoch++;stop();panel.remove();};
         const startToday=async()=>{
-            if(controller||todayController||updateController||!panel.isConnected)return;
+            if(controller||todayController||editionControls.busy||!panel.isConnected)return;
             const runEpoch=epoch,token=++todayEpoch,runDelay=requestDelay,runController=new AbortController();todayController=runController;todayEnabled=true;setToday('loading');updateActions();
             const current=()=>panel.isConnected&&epoch===runEpoch&&todayEpoch===token&&todayController===runController&&!runController.signal.aborted;
             try{
@@ -1020,7 +1059,7 @@
         };
         todayRefresh.onclick=startToday;
         const startLoad=async()=>{
-            if(controller||todayController||updateController)return;
+            if(controller||todayController||editionControls.busy)return;
             const runEpoch=++epoch,runIncludeVillages=includeVillages.checked,runDelay=requestDelay,runMaximum=requestMaximum;notice('');refreshing=Boolean(lastComplete);
             const todayToken=++todayEpoch,todayValues=new Map();let todayFailed=false;setToday('loading');
             if(!lastComplete){model=null;output.replaceChildren(todaySection);snapshotInfo.hidden=true;view.disabled=true;}
@@ -1086,10 +1125,12 @@
                 status.textContent=`Cached · ${saved.rows.length.toLocaleString()} players`;
             } catch(error){if(panel.isConnected&&epoch===hydrationEpoch&&!controller)notice(`Saved rankings unavailable: ${error.message}. Manual loading is still available.`);}
         };
-        includeVillages.onchange=()=>{if(controller||todayController||updateController)return;saveSettings();epoch++;updateSnapshotInfo();restoreCached();};
-        const initialEpoch=epoch,initialTodayEpoch=todayEpoch;updateTribeFilter();updateToday();render();restoreCached(true).then(()=>{if(nativeTodayContext&&panel.isConnected&&epoch===initialEpoch&&todayEpoch===initialTodayEpoch&&!controller&&!todayController)startToday();});
-        if(updateLaunch)updateLaunch.mounted=panel;
+        includeVillages.onchange=()=>{if(controller||todayController||editionControls.busy)return;saveSettings();epoch++;updateSnapshotInfo();restoreCached();};
+        const initialEpoch=epoch,initialTodayEpoch=todayEpoch;updateTribeFilter();updateToday();render();restoreCached(true).then(()=>{if(EDITION.automaticToday&&nativeTodayContext&&panel.isConnected&&epoch===initialEpoch&&todayEpoch===initialTodayEpoch&&!controller&&!todayController)startToday();});
+        editionControls.mounted();
     }
+    // Source: src/shared/exports.js
     if (typeof module !== 'undefined' && module.exports) module.exports = {parseScore, gameURL, parsePage, combine, aggregateTribes, compareSnapshots, loadRankings, createRankingCache, parsePersonalToday, loadPersonalToday, mount};
+    // Source: src/entries/development.js
     else mount(window,undefined,undefined,undefined,entryUpdate);
 }());

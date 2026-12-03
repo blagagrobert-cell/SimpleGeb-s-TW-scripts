@@ -5,9 +5,8 @@ const base='https://zz1.tribalwars.works/game.php?screen=ranking&mode=in_a_day';
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function html(type){return `<select>${['scavenge','loot_res','loot_vil'].map(t=>`<option value="${t}"${t===type?' selected':''}>${t}</option>`).join('')}</select><p>My score today: <b>10</b></p><table id="in_a_day_ranking_table"><tr>${'<th>x</th>'.repeat(5)}</tr></table><span id="serverDate">03/12/2026</span><span id="serverTime">12:00:00</span>`;}
 test('checked Library generation is reproducible and contains no external/update code',()=>{
- assert.equal(buildLibrary(fs.readFileSync('scripts/combined-records.js','utf8')),artifact);
+ assert.equal(buildLibrary(),artifact);
  assert.match(artifact,/UNAPPROVED/);assert.doesNotMatch(artifact,/api\.github|cdn\.jsdelivr|UPDATE_LAUNCH|LATEST_LAUNCH|updateLaunch|createElement\(['"]script/);
- assert.throws(()=>buildLibrary(fs.readFileSync('scripts/combined-records.js','utf8').replace('    const TYPES =','    const UNEXPECTED_TYPES =')),/no longer matches/);
 });
 test('Library opening is local-only, ignores development preferences and retains explicit in-game controls',async()=>{
  const dom=new JSDOM('<div id="content_value"></div><table id="in_a_day_ranking_table"></table>',{url:base});let todayCalls=0,worldCalls=0,captured;

@@ -54,7 +54,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel title includes its running version, for example **Combined daily records v0.10.2**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
+The panel title includes its running version, for example **Combined daily records v0.10.3**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
 
 Use **Update** beside the version to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -188,13 +188,15 @@ Use Node.js 22 or newer:
 
 ```sh
 npm ci
-npm test
-node --check scripts/combined-records.js
+npm run build
+npm run check
 ```
 
-Tests cover the ranking parser, joining and sorting, pagination, portability and loading failures using offline data. They do not establish Script Library approval or live compatibility.
+Edit the shared modules and edition entries under `src/`, then regenerate both readable standalone scripts with `npm run build`. Do not edit the generated files in `scripts/` directly. `npm run check` rejects stale outputs and checks their JavaScript syntax. No bundler or runtime dependency is needed. See [development structure](docs/development.md) for the module boundaries and edition settings.
 
-Build the separate submission artifact with `npm run build:library`, then run `npm run check:library` and `node --test tests/library-artifact.test.cjs`. The generated file is committed alongside the source; see [candidate preparation](docs/approval-workflow.md#prepare-a-candidate) for freezing its version and hash.
+Run the relevant `node --test tests/<name>.test.cjs` checks for the change; CI runs `npm test` for both editions. Tests cover the ranking parser, joining and sorting, pagination, portability and loading failures using offline data. They do not establish Script Library approval or live compatibility.
+
+The Library-only commands `npm run build:library` and `npm run check:library` remain available. Commit generated files alongside their source; see [candidate preparation](docs/approval-workflow.md#prepare-a-candidate) for freezing the version and hash. A routine source update keeps the recommended quickbar snippet unchanged.
 
 ### Script Library submission
 

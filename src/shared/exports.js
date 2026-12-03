@@ -1,0 +1,1 @@
+    if (typeof module !== 'undefined' && module.exports) module.exports = {parseScore, gameURL, parsePage, combine, aggregateTribes, compareSnapshots, loadRankings, createRankingCache, parsePersonalToday, loadPersonalToday, mount};

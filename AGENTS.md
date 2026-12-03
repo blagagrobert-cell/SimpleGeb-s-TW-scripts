@@ -1,5 +1,7 @@
 # Publishing this script
 
+- Maintain shared source and explicit edition entries under `src/`; `scripts/combined-records.js` and `scripts/library/combined-records.js` are generated standalone outputs. Run `npm run build` after source/version changes, commit both outputs and run `npm run check` for freshness and syntax. Never reintroduce exact-string feature removal or edit generated code as the source of truth. See `docs/development.md`.
+
 - `acceptance` holds unapproved candidates, including the reproducibly generated `scripts/library/combined-records.js`. `live` holds approved artifacts only; it currently has none. Passing CI is not approval. Follow `docs/approval-workflow.md` and never automatically promote candidates to live.
 - The Library candidate enforces our proposed 300 ms/three-request bounds. These are not verified official numeric limits. Keep its separate settings and absence of external updater/opening requests; regenerate it after source changes and verify with `npm run check:library`.
 

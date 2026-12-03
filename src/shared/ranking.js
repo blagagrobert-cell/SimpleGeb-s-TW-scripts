@@ -1,0 +1,252 @@
+    async function loadRankings(options) {
+        const {url, fetch: fetchPage, parseHTML, signal, onProgress = () => {}, onPreview, onFirstPage, includeVillages = true, concurrency = 3, delay: requestedDelay = 300, clock = () => performance.now(), wait = pause} = options;
+        const delay=editionDelay(requestedDelay);
+        if(!Number.isInteger(concurrency) || concurrency<1) throw new Error('Invalid ranking concurrency.');
+        const controller=new AbortController(),runSignal=controller.signal;
+        let failure=null;
+        const stop=error=>{if(!failure) failure=error;controller.abort();};
+        const cancel=()=>stop(new Error('Loading cancelled.'));
+        if(signal) signal.addEventListener('abort',cancel,{once:true});
+        if(signal?.aborted) cancel();
+        let requests=0, overallPages=0, lastStartedAt=null, lastPreviewAt=null, lastPreviewPages=0,cooldownUntil=0;
+        const states=TYPES.filter(type=>includeVillages || type!=='loot_vil').map(type=>({type,cache:new Map(),pending:new Map(),total:null,probes:0,pageSize:null,regular:false,discoveryReason:null,previewRows:new Map(),done:false,pages:0}));
+        const overallTotal=()=>states.every(state=>state.total !== null) ? states.reduce((sum,state)=>sum+state.total,0) : null;
+        const emit=(state,phase,pages=0,players=0)=>onProgress({phase,type:state.type,pages,totalPages:state.total,overallPages,overallTotalPages:overallTotal(),players,requests,discoveryReason:state.discoveryReason,categoryProgress:states.map(item=>({type:item.type,pages:item.pages,total:item.total,done:item.done})),unknownReasons:states.filter(item=>item.total === null && item.discoveryReason).map(item=>({type:item.type,...item.discoveryReason}))});
+        // Preview rows are separate from traversal duplicate checks and are never definitive results.
+        function emitPreview(force=false) {
+            if(typeof onPreview !== 'function' || states.every(state=>state.done)) return;
+            aborted(runSignal);
+            const now=clock();
+            if(!force && (overallPages-lastPreviewPages<10 || lastPreviewAt !== null && now-lastPreviewAt<1000)) return;
+            const rows=combine(...TYPES.map(type=>[...(states.find(state=>state.type===type)?.previewRows.values() || [])]));
+            for(const row of rows) {
+                const known=TYPES.map(type=>{const state=states.find(item=>item.type===type);return Boolean(state && (state.done || state.previewRows.has(row.id)));});
+                row.pending={scavenge:!known[0],loot:!known[1],villages:!known[2],total:!known[0] || !known[1]};
+            }
+            lastPreviewAt=now;lastPreviewPages=overallPages;
+            onPreview({rows,complete:false,includeVillages,completedSources:Object.fromEntries(TYPES.map(type=>[type,states.find(state=>state.type===type)?.done || false])),loadedPages:overallPages,totalPages:overallTotal()});
+        }
+        const pageURL=(type,offset)=>gameURL(url,{screen:'ranking',mode:'in_a_day',type,offset});
+        // All categories and lookahead pages share the start gate and response/body slots.
+        // Larger opt-in pools divide a bounded window across the selected sources.
+        const limit=Math.min(concurrency,EDITION.maximumConcurrency),lookaheadLimit=limit<=18?Math.min(limit,6):Math.ceil(limit/states.length),startQueue=[],outstanding=new Set();let starting=false,activeRequests=0;
+        function scheduleStart(ticket,start) {
+            return new Promise((resolve,reject)=>{startQueue.push({ticket,start,resolve,reject});pump();});
+        }
+        function pump() {
+            if(runSignal.aborted){for(const entry of startQueue.splice(0))entry.reject(failure || new Error('Loading cancelled.'));return;}
+            if(starting || activeRequests>=limit || !startQueue.length) return;
+            starting=true;
+            const required=startQueue.findIndex(entry=>entry.ticket.required);
+            const [entry]=startQueue.splice(required<0?0:required,1);
+            async function invoke() {
+                aborted(runSignal);
+                while(true) {
+                    const remaining=Math.max(lastStartedAt===null?0:delay-(clock()-lastStartedAt),cooldownUntil-clock(),(entry.ticket.notBefore||0)-clock());
+                    if(remaining<=0) break;
+                    await wait(remaining,runSignal);
+                    aborted(runSignal);
+                }
+                aborted(runSignal);
+                entry.start();
+            }
+            invoke().then(entry.resolve,error=>{stop(error);entry.reject(error);}).finally(()=>{starting=false;pump();});
+        }
+        runSignal.addEventListener('abort',pump,{once:true});
+        async function phase(work) {
+            let index=0;
+            const worker=async()=>{
+                while(index<states.length) {
+                    try {aborted(runSignal);await work(states[index++]);}
+                    catch(error) {stop(error);throw error;}
+                }
+            };
+            await Promise.allSettled(Array.from({length:Math.min(concurrency,3,states.length)},()=>worker()));
+            if(failure) throw failure;
+        }
+        // Every probe and collection request shares the same spacing, timeout and cancellation.
+        function request(state,offset,probe=false,lookahead=false) {
+            aborted(runSignal);
+            if(state.cache.has(offset)) return Promise.resolve(state.cache.get(offset));
+            const previous=state.pending.get(offset);
+            if(previous){if(!lookahead)previous.ticket.required=true;return previous.promise;}
+            const ticket={required:!lookahead},promise=fetchRequest(state,offset,probe,ticket);
+            state.pending.set(offset,{ticket,promise});outstanding.add(promise);
+            const settled=()=>{state.pending.delete(offset);outstanding.delete(promise);};
+            promise.then(settled,error=>{settled();stop(error);});
+            return promise;
+        }
+        async function fetchRequest(state,offset,probe,ticket) {
+            const next=pageURL(state.type,offset);
+            let html;
+            for(let attempt=0;;attempt++) {
+            let requestController,timeout,responsePromise,response,slot=false,timedOut=false,retry=null,complete=false;
+            const cancelRequest=()=>requestController.abort();
+            try {
+                await scheduleStart(ticket,()=>{
+                    activeRequests++;slot=true;
+                    requestController=new AbortController();
+                    runSignal.addEventListener('abort',cancelRequest,{once:true});
+                    timeout=setTimeout(()=>{timedOut=true;cancelRequest();},REQUEST_TIMEOUT_MS);
+                    lastStartedAt=clock();requests++;
+                    try{responsePromise=Promise.resolve(fetchPage(next,{credentials:'same-origin',signal:requestController.signal,redirect:'error'}));}catch(error){responsePromise=Promise.reject(error);}
+                    responsePromise.catch(()=>{});
+                });
+                response=await responsePromise;
+                if(!response.ok) throw responseFailure(response,'Ranking');
+                if(response.url){let origin;try{origin=new URL(response.url).origin;}catch{throw new Error('Unexpected ranking redirect.');}if(origin!==new URL(url).origin)throw new Error('Unexpected ranking redirect.');}
+                html=await response.text();
+                complete=true;
+            } catch(error) {
+                retry=runSignal.aborted?null:recoveryDelay(error,attempt,timedOut);
+                if(retry===null){stop(error);throw error;}
+                ticket.notBefore=clock()+retry;
+                if(error.transientResponse?.status===429||error.transientResponse?.headers?.get?.('Retry-After'))cooldownUntil=Math.max(cooldownUntil,ticket.notBefore);
+            }
+            finally {
+                clearTimeout(timeout);
+                runSignal.removeEventListener('abort',cancelRequest);
+                if(!complete){requestController?.abort();try{await response?.body?.cancel?.();}catch{}}
+                if(slot){activeRequests--;pump();}
+            }
+            if(retry===null)break;
+            }
+            aborted(runSignal);
+            let parsed,document;
+            try {document=parseHTML(html);parsed=parsePage(document,next,state.type,probe,state.pageSize);}
+            catch(error) {
+                if(error.code === 'UNSUPPORTED_RANKING_LAYOUT') error.message += ` [category=${state.type}; phase=${probe ? 'count-probe' : 'ranking-page'}; requested offset=${offset}]`;
+                // Optional count probes may encounter unsupported navigation beyond the real list.
+                // Keep the denominator unknown; ordinary collection errors remain fatal.
+                if(probe && ['UNSUPPORTED_RANKING_LAYOUT','UNSUPPORTED_RANKING_PAGINATION'].includes(error.code)) return {unsupported:true,reason:error.code};
+                throw error;
+            }
+            if(offset===0 && (!parsed.ordinal || parsed.actualOffset===0) && typeof onFirstPage==='function') {
+                try {onFirstPage({type:state.type,document});}
+                catch(_) { /* Optional personal statistics must not change complete ranking results. */ }
+            }
+            // Never cache a clamped/ignored-offset response under the requested offset.
+            if(!probe || parsed.empty || parsed.ordinal && parsed.actualOffset === offset) state.cache.set(offset,parsed);
+            return parsed;
+        }
+        async function discover(state) {
+            emit(state,'discover');
+            const first=await request(state,0);
+            const size=first.rows.length;
+            state.pageSize=size || null;
+            const unknown=(code,offset)=>{state.discoveryReason={code,offset};return {unknown:true};};
+            const total=value=>{state.total=value;state.discoveryReason=null;};
+            if(!first.next) {total(1);emit(state,'discover');return;}
+            if(!first.ordinal) {unknown('non-ordinal-ranks',0);return;}
+            if(!size || first.actualOffset !== 0 || Number(new URL(first.next).searchParams.get('offset')) !== size) {unknown('unsupported-first-page',0);return;}
+            state.regular=true;
+            let lower=0,upper=null,index=1;
+            async function probe(page) {
+                const offset=page*size;
+                if(state.probes>=MAX_DISCOVERY_PROBES) return unknown('probe-limit',offset);
+                state.probes++;emit(state,'discover');
+                const parsed=await request(state,offset,true);
+                if(parsed.unsupported) return unknown(parsed.reason === 'UNSUPPORTED_RANKING_PAGINATION' ? 'unsupported-pagination' : 'unsupported-layout',offset);
+                if(parsed.empty) return {empty:true};
+                if(!parsed.ordinal) return unknown('non-ordinal-ranks',offset);
+                if(parsed.rows.length>size) return unknown('changed-page-size',offset);
+                if(parsed.actualOffset === offset) {
+                    if(!parsed.next) return {terminal:page+1};
+                    // A short occupied page can also retain a mechanical next link; verify its empty successor.
+                    return {present:true};
+                }
+                // A terminal clamp is useful only after confirming that page directly.
+                if(parsed.actualOffset<offset && parsed.actualOffset%size===0 && !parsed.next) {
+                    if(state.probes>=MAX_DISCOVERY_PROBES) return unknown('probe-limit',offset);
+                    state.probes++;
+                    const verified=await request(state,parsed.actualOffset,true);
+                    if(!verified.unsupported && verified.ordinal && verified.actualOffset===parsed.actualOffset && !verified.next && verified.rows.length===parsed.rows.length && verified.rows.every((row,i)=>row.id===parsed.rows[i].id)) return {terminal:parsed.actualOffset/size+1};
+                }
+                return unknown('unverified-offset',offset);
+            }
+            while(state.probes<MAX_DISCOVERY_PROBES) {
+                const found=await probe(index);
+                if(found.unknown) return;
+                if(found.terminal) {total(found.terminal);return;}
+                if(found.empty) {upper=index;break;}
+                lower=index;
+                if(index===MAX_PAGES_PER_CATEGORY-1) {unknown('page-limit',index*size);return;}
+                index=Math.min(index*2,MAX_PAGES_PER_CATEGORY-1);
+            }
+            while(upper !== null && upper-lower>1 && state.probes<MAX_DISCOVERY_PROBES) {
+                const middle=Math.floor((lower+upper)/2),found=await probe(middle);
+                if(found.unknown) return;
+                if(found.terminal) {total(found.terminal);return;}
+                if(found.empty) upper=middle;else lower=middle;
+            }
+            if(upper !== null && upper-lower===1) total(upper);
+            else unknown('probe-limit',index*size);
+        }
+        try {
+            // A first-load preview can show known records before count discovery finishes.
+            if(typeof onPreview === 'function') {
+                await phase(async state=>{
+                    const first=await request(state,0);
+                    for(const row of first.rows) state.previewRows.set(row.id,row);
+                });
+                emitPreview(true);
+            }
+            const lists=new Map();
+            await phase(async state=>{
+                // A ready category can collect while another is still discovering its count.
+                await discover(state);
+                const rows=[],players=new Set(),visited=new Set();
+                let next=pageURL(state.type,0),pages=0,previousShort=false;
+                while(next) {
+                    aborted(runSignal);
+                    if(visited.has(next) || visited.size>=MAX_PAGES_PER_CATEGORY) throw new Error('Repeated or excessive ranking pages.');
+                    visited.add(next);
+                    const offset=Number(new URL(next).searchParams.get('offset'));
+                    const required=request(state,offset);
+                    // Bound lookahead by both a verified regular layout and the current count hint.
+                    // Results are only consumed through the native chain below, in order.
+                    if(state.regular && state.total !== null && limit>1) {
+                        for(let ahead=1;ahead<lookaheadLimit;ahead++) {
+                            const page=offset/state.pageSize+ahead;
+                            if(page>=state.total || page>=MAX_PAGES_PER_CATEGORY)break;
+                            request(state,page*state.pageSize,false,true);
+                        }
+                    }
+                    const parsed=await required;
+                    if(parsed.ordinal && parsed.actualOffset!==offset)throw new Error(`Ranking returned a different page position [category=${state.type}; requested offset=${offset}; returned offset=${parsed.actualOffset}]; no complete ranking can be produced.`);
+                    // Empty boundary probes are not extra loaded record pages.
+                    if(parsed.empty && pages>0) {state.total=pages;state.discoveryReason=null;state.done=true;emit(state,'load',pages,rows.length);emitPreview(true);break;}
+                    if(previousShort && !parsed.empty) throw new Error(`Incomplete source page followed by records [category=${state.type}; phase=ranking-page; offset=${offset}]; no complete ranking can be produced.`);
+                    for(const row of parsed.rows) {
+                        if(players.has(row.id)) throw new Error('Repeated player across ranking pages; reload once the rankings settle.');
+                        players.add(row.id);rows.push(row);
+                        if(typeof onPreview === 'function') state.previewRows.set(row.id,row);
+                    }
+                    if(!parsed.rows.length && parsed.next) throw new Error('Empty page with more ranking pages.');
+                    next=parsed.next;
+                    // A newer positive next link may contradict an earlier empty discovery probe.
+                    // Recheck that boundary instead of silently truncating a growing ranking.
+                    if(next && state.cache.get(Number(new URL(next).searchParams.get('offset')))?.empty)state.cache.delete(Number(new URL(next).searchParams.get('offset')));
+                    previousShort=Boolean(next && state.pageSize !== null && parsed.rows.length<state.pageSize);
+                    pages++;state.pages=pages;overallPages++;
+                    // Follow native navigation even when the discovered boundary has changed.
+                    if(!next) {state.total=pages;state.discoveryReason=null;state.done=true;}
+                    else if(state.total !== null && pages>=state.total) state.total=null;
+                    emit(state,'load',pages,rows.length);
+                    emitPreview(state.done);
+                }
+                lists.set(state.type,rows);
+            });
+            while(outstanding.size)await Promise.allSettled([...outstanding]);
+            if(failure)throw failure;
+            aborted(runSignal);
+            return combine(...TYPES.map(type=>lists.get(type) || []));
+        } catch(error) {
+            stop(error);
+            while(outstanding.size)await Promise.allSettled([...outstanding]);
+            throw failure || error;
+        } finally {
+            if(signal) signal.removeEventListener('abort',cancel);
+            runSignal.removeEventListener('abort',pump);
+        }
+    }

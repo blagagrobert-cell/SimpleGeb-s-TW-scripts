@@ -2,9 +2,9 @@
 
 ## Identity and status
 
-- Script: Combined daily records, candidate **v0.10.2** by Simple Geb.
+- Script: Combined daily records, candidate **v0.10.3** by Simple Geb.
 - Submission artifact: `scripts/library/combined-records.js` on `acceptance`.
-- Development source: `scripts/combined-records.js`; its hosted launcher and Update feature are not the submission artifact.
+- Maintained source: shared modules and explicit edition entries under `src/`. Generated development output: `scripts/combined-records.js`; its hosted launcher and Update feature are not the submission artifact.
 - Approval status: **not submitted or approved**. No scripts qualify for `live` yet.
 - Freeze the acceptance commit and artifact SHA-256 before submission. Record them with the reviewer reference; do not submit a moving quickbar launcher.
 
@@ -32,7 +32,7 @@ Please confirm whether one explicitly requested multi-page ranking collection, a
 
 ## Submission artifact security
 
-The generated Library artifact removes the external GitHub/CDN bootstrap, panel Update action and their handoff code. It makes ranking reads only on the current game origin, with no external runtime dependencies or telemetry. Its settings use a separate namespace so development's faster preferences cannot become Library settings. Configuration remains in the panel, without code edits.
+The explicit Library build excludes the development GitHub/CDN bootstrap, panel Update action and their handoff code. Both editions assemble shared modules into readable standalone files; the Library build does not remove features by matching development source text. It makes ranking reads only on the current game origin, with no external runtime dependencies or telemetry. Its settings use a separate namespace so development's faster preferences cannot become Library settings. Configuration remains in the panel, without code edits.
 
 The preference namespace is `sg-combined-records:library-settings:v1:`. Shared sanitized world snapshots remain local data; runtime request settings are separately constrained.
 

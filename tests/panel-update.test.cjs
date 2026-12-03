@@ -11,7 +11,7 @@ function setup({version=current,fetch,loader=async()=>[]}={}){
  const append=w.document.head.appendChild.bind(w.document.head);w.document.head.appendChild=node=>{scripts.push(node);return append(node);};
  mount(w,{read:async()=>null,write:async()=>{}},loader);
  const panel=w.document.getElementById('sg-combined-records'),button=panel.querySelector('[data-action="update"]'),status=panel.querySelector('[data-role="update-status"]');
- const execute=(script,{partial=false}={})=>{entry=script;let code=source.replace(`VERSION='${current}'`,`VERSION='${next}'`);if(partial)code=code.replace('if(updateLaunch)updateLaunch.mounted=panel;',"throw Error('Synthetic partial mount failure');");try{w.eval(code);}catch(error){if(!partial)throw error;}finally{entry=null;}script.onload?.();};
+ const execute=(script,{partial=false}={})=>{entry=script;let code=source.replace(`VERSION='${current}'`,`VERSION='${next}'`);if(partial){assert.ok(code.includes('editionControls.mounted();'),'partial mount injection must match the completion receipt');code=code.replace('editionControls.mounted();',"throw Error('Synthetic partial mount failure');");}try{w.eval(code);}catch(error){if(!partial)throw error;}finally{entry=null;}script.onload?.();};
  return {dom,w,panel,button,status,calls,scripts,timers,execute};
 }
 test('Update reports already latest without injecting code or changing the panel',async()=>{

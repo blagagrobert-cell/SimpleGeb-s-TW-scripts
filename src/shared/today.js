@@ -1,0 +1,118 @@
+    function formatDuration(milliseconds) {
+        const seconds=Math.round(Math.max(0,milliseconds)/100)/10;
+        const minutes=Math.floor(seconds/60);
+        return minutes ? `${minutes}m ${(seconds-minutes*60).toFixed(1)}s` : `${seconds.toFixed(1)}s`;
+    }
+    function parsePersonalToday(document,type) {
+        if(!TYPES.includes(type))throw new Error('Unsupported personal category.');
+        if(document.querySelector('#bot_check, #bot_protection, .g-recaptcha, iframe[src*="captcha"], #login_form, input[type="password"], .error_box'))throw new Error('Today values unavailable: game returned a login, verification or error page.');
+        const select=[...document.querySelectorAll('select')].find(el=>el.querySelector('option[value="scavenge"], option[value="loot_res"], option[value="loot_vil"]'));
+        if(!select||select.value!==type)throw new Error('Today values unavailable: wrong resource category.');
+        const table=document.querySelector('#in_a_day_ranking_table'),candidates=[];
+        if(!table||table.querySelectorAll('tr:first-child th').length!==5)throw new Error('Today values unavailable: own current-day score is missing.');
+        // A personal-best notice may share the score paragraph or follow it.
+        // Stay in the adjacent paragraph region; never search historical rows.
+        let paragraph=table.previousElementSibling;
+        for(let siblings=0;paragraph&&siblings<8;siblings++,paragraph=paragraph.previousElementSibling) {
+            if(paragraph.tagName==='BR')continue;
+            if(paragraph.tagName!=='P'||paragraph.querySelector('select, table, form, h1, h2, h3, h4, h5, h6'))break;
+            if(!(select.compareDocumentPosition(paragraph)&4))break;
+            const scores=[...paragraph.querySelectorAll(':scope > b')],score=scores[0];
+            if(!score||score!==paragraph.firstElementChild) {
+                if(/\p{L}[^：:]*[：:]/u.test(paragraph.textContent))throw new Error('Today values unavailable: own current-day score is missing or ambiguous.');
+                continue;
+            }
+            let prefix='';
+            for(const node of paragraph.childNodes){if(node===score)break;prefix+=node.textContent;}
+            if(!/\p{L}/u.test(prefix)||/\p{N}/u.test(prefix)||!/[：:]\s*$/.test(prefix))continue;
+            if(scores.length!==1)throw new Error('Today values unavailable: own current-day score is ambiguous.');
+            candidates.push(score);
+        }
+        if(candidates.length!==1)throw new Error('Today values unavailable: own current-day score is missing or ambiguous.');
+        const score=candidates[0];
+        const dateText=document.querySelector('#serverDate')?.textContent.trim(),timeText=document.querySelector('#serverTime')?.textContent.trim();
+        const match=/^(\d{1,2})([./])(\d{1,2})\2(\d{4})$/.exec(dateText||'');
+        // Raw responses may use H:mm:ss before the game's clock script pads the hour.
+        const timeMatch=/^([01]?\d|2[0-3]):([0-5]\d):([0-5]\d)$/.exec(timeText||'');
+        if(!match||!timeMatch){
+            const diagnostic=value=>value===undefined?'missing':value===''?'empty':value.length<=48&&/^[\d\s./:\-]+$/.test(value)?value:'unsupported text';
+            throw new Error(`Today values unavailable: unsupported server date or time (date="${diagnostic(dateText)}", time="${diagnostic(timeText)}").`);
+        }
+        const time=timeMatch[1].padStart(2,'0')+':'+timeMatch[2]+':'+timeMatch[3];
+        const day=Number(match[1]),month=Number(match[3]),year=Number(match[4]),date=new Date(Date.UTC(year,month-1,day));
+        if(year<1970||date.getUTCFullYear()!==year||date.getUTCMonth()!==month-1||date.getUTCDate()!==day)throw new Error('Today values unavailable: invalid server date.');
+        return {type,value:parseScore(score.textContent),date:`${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`,time};
+    }
+    function validatePersonalTodayPart(part,type) {
+        if(!TYPES.includes(type)||!part||part.type!==type||!Number.isSafeInteger(part.value)||part.value<0||typeof part.date!=='string'||typeof part.time!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(part.date)||!/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(part.time))throw new Error('Invalid initial personal today value.');
+        const [year,month,day]=part.date.split('-').map(Number),date=new Date(Date.UTC(year,month-1,day));
+        if(year<1970||date.getUTCFullYear()!==year||date.getUTCMonth()!==month-1||date.getUTCDate()!==day)throw new Error('Invalid initial personal today date.');
+        return {type,value:part.value,date:part.date,time:part.time};
+    }
+    function pairPersonalToday(values) {
+        if(TYPES.some(type=>!values.has(type)))throw new Error('Today values unavailable: all three categories are required.');
+        const [scavenge,loot,villages]=TYPES.map(type=>validatePersonalTodayPart(values.get(type),type));
+        if(scavenge.date!==loot.date||scavenge.date!==villages.date)throw new Error('Today values unavailable: server day changed between reads. Refresh today again.');
+        const total=scavenge.value+loot.value;
+        if(!Number.isSafeInteger(total))throw new Error('Today resource total exceeds the supported integer range.');
+        const times=[scavenge.time,loot.time,villages.time].sort();
+        return {scavenge:scavenge.value,loot:loot.value,villages:villages.value,total,date:scavenge.date,time:times[0]===times[2]?times[0]:times[0]+'–'+times[2]};
+    }
+    async function loadPersonalToday(options) {
+        const {url,fetch:fetchPage,parseHTML,signal,initialValues,clock=()=>performance.now(),wait=pause,delay:requestedDelay=300}=options;
+        const delay=editionDelay(requestedDelay);
+        aborted(signal);
+        if(initialValues!==undefined&&!(initialValues instanceof Map))throw new Error('Invalid initial personal today values.');
+        const values=new Map([...(initialValues||[])].map(([type,part])=>[type,validatePersonalTodayPart(part,type)]));let lastStartedAt=null,cooldownUntil=0;
+        if(new Set([...values.values()].map(part=>part.date)).size>1)throw new Error('Today values unavailable: initial server days differ.');
+        const controller=new AbortController(),runSignal=controller.signal;
+        let failure=null,startGate=Promise.resolve();
+        const stop=error=>{if(!failure)failure=error;controller.abort();};
+        const cancel=()=>stop(new Error('Loading cancelled.'));
+        signal?.addEventListener('abort',cancel,{once:true});
+        if(signal?.aborted)cancel();
+        // There are at most three missing categories. Only starts are serialized;
+        // all response bodies can overlap while retaining the shared start interval.
+        const jobs=TYPES.filter(type=>!values.has(type)).map(async type=>{
+            let html,notBefore=0;
+            try{
+                for(let attempt=0;;attempt++){
+                let requestController,timeout,responsePromise,response,timedOut=false,retry=null,complete=false;
+                const cancelRequest=()=>requestController.abort();
+                const start=startGate.then(async()=>{
+                    aborted(runSignal);
+                    while(true){const remaining=Math.max(lastStartedAt===null?0:delay-(clock()-lastStartedAt),cooldownUntil-clock(),notBefore-clock());if(remaining<=0)break;await wait(remaining,runSignal);aborted(runSignal);}
+                    aborted(runSignal);
+                    requestController=new AbortController();runSignal.addEventListener('abort',cancelRequest,{once:true});
+                    timeout=setTimeout(()=>{timedOut=true;cancelRequest();},REQUEST_TIMEOUT_MS);
+                    const next=gameURL(url,{screen:'ranking',mode:'in_a_day',type,offset:0});
+                    lastStartedAt=clock();
+                    try{responsePromise=Promise.resolve(fetchPage(next,{credentials:'same-origin',redirect:'error',cache:'no-store',signal:requestController.signal}));}catch(error){responsePromise=Promise.reject(error);}
+                    responsePromise.catch(()=>{});
+                });
+                startGate=start;
+                try{
+                    await start;
+                    response=await responsePromise;
+                    if(!response.ok)throw responseFailure(response,'Today');
+                    if(response.url){let origin;try{origin=new URL(response.url).origin;}catch{throw new Error('Unexpected today ranking redirect.');}if(origin!==new URL(url).origin)throw new Error('Unexpected today ranking redirect.');}
+                    html=await response.text();
+                    complete=true;
+                }catch(error){
+                    retry=runSignal.aborted?null:recoveryDelay(error,attempt,timedOut);
+                    if(retry===null){stop(error);throw error;}
+                    notBefore=clock()+retry;
+                    if(error.transientResponse?.status===429||error.transientResponse?.headers?.get?.('Retry-After'))cooldownUntil=Math.max(cooldownUntil,notBefore);
+                }
+                finally{clearTimeout(timeout);runSignal.removeEventListener('abort',cancelRequest);if(!complete){requestController?.abort();try{await response?.body?.cancel?.();}catch{}}}
+                if(retry===null)break;
+                }
+                aborted(runSignal);values.set(type,parsePersonalToday(parseHTML(html),type));
+            }catch(error){stop(error);throw error;}
+        });
+        try{
+            await Promise.allSettled(jobs);
+            if(failure)throw failure;
+            aborted(runSignal);return pairPersonalToday(values);
+        }finally{signal?.removeEventListener('abort',cancel);}
+    }

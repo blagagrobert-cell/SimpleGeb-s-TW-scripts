@@ -11,7 +11,7 @@ No script currently has approval evidence, so `live` starts without scripts. Its
 
 ## Prepare a candidate
 
-1. Make and narrowly validate changes on the task branch. Generate the readable Library artifact at `scripts/library/combined-records.js` from the development source.
+1. Make and narrowly validate changes on the task branch. Generate both readable standalone outputs from `src/` with `npm run build`; the Library artifact is `scripts/library/combined-records.js`.
 2. Verify the artifact itself: no external bootstrap/updater/hosts, same-origin ranking reads, panel settings, isolated preference namespace, enforced review-profile bounds, no automatic Today reads, complete traversal/cancellation/cache guarantees.
 3. Update [the candidate notes](script-library-review.md) and record version, acceptance commit, artifact SHA-256, build/check commands and results. Mark unknown or untested items explicitly.
 4. Put the candidate and evidence on `acceptance`; freeze the exact artifact for submission. Changing code afterward creates a new candidate/hash that needs review.
@@ -19,16 +19,16 @@ No script currently has approval evidence, so `live` starts without scripts. Its
 
 The proposed 300 ms/three-request profile is not an approved limit. The current public sources do not publish a numerical rate that can be asserted as approved. Reviewers must decide whether the profile, pagination batching and retry behavior are acceptable.
 
-Generate and narrowly verify the candidate after changing its development source:
+Generate and narrowly verify the candidate after changing shared source, edition configuration or version:
 
 ```sh
-npm run build:library
-npm run check:library
+npm run build
+npm run check
 node --test tests/library-artifact.test.cjs
 sha256sum scripts/library/combined-records.js
 ```
 
-Run the relevant source regression checks too. Commit the generated file with its source and evidence; `check:library` rejects a stale artifact.
+Run the relevant source regression checks too. Commit both generated files with their source and evidence; `npm run check` rejects stale outputs. Library-only build/check convenience commands remain available. See [development structure](development.md).
 
 ## Submit without implying approval
 
