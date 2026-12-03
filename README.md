@@ -54,7 +54,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel title includes its running version, for example **Combined daily records v0.10.4**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
+The panel title includes its running version, for example **Combined daily records v0.10.5**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
 
 Use **Update** beside the version to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -112,7 +112,7 @@ When a good cached snapshot exists, Refresh keeps showing that complete saved vi
 
 ### Your resources today
 
-A small viewer-only table between pagination and the historical ranking shows **Total today**, **Plundered today**, **Villages plundered today** and **Scavenged today**. These come from the game's personal **My score today** fields, not the best-ever records below. Total adds the two resource values only; the village count is separate. The server date/time identifies when the values were read. All components must belong to the same server day; missing or unsupported values are unavailable, never assumed zero.
+A small viewer-only table above the ranking filters shows **Total today**, **Plundered today**, **Villages plundered today** and **Scavenged today**, with **Refresh today** beside its status. These come from the game's personal **My score today** fields, not the best-ever records below. Total adds the two resource values only; the village count is separate. The server date/time identifies when the values were read. All components must belong to the same server day; missing or unsupported values are unavailable, never assumed zero.
 
 Opening the panel on a native ranking page reads three fresh category pages for this row, including when a world snapshot is cached. Use **Refresh today** to update just these values without loading the full ranking. A full Load/Refresh reuses its first category-page responses for the personal row. If world village counts are disabled, only one additional village page is read for your personal count, not the full village ranking. Personal-only reads and full loading are serialized and use the selected request interval; there is no automatic polling. Cancel and Close stop pending work.
 
@@ -141,6 +141,8 @@ In Individual players, select a tribe from the dropdown beside **Show just tribe
 **Continent** also filters Individual players and starts at **All continents** each launch. Its dropdown lists only continents containing villages, including barbarian villages, sorted K00–K99. A player matches if the world village export lists at least one village they own there. This combines with the tribe filter and Search; full player records, world ranks, percentages and snapshot changes remain unchanged. The control hides in Tribes and does not change tribe totals.
 
 Use **Load continents** to add the filter to an existing cached ranking without reloading all ranking pages; afterward the button becomes **Refresh continents**. A full Load/Refresh also updates membership after saving the ranking. Membership is cached separately per world and its download time is shown. Opening the panel restores local metadata without fetching the village file. A failed membership refresh keeps the ranking and any prior valid membership usable, with an explicit notice.
+
+Once membership is available, **Map data** holds its timestamp, refresh action and explanation. Loading failures, cancellation and unsaved-data notices remain visible without opening that disclosure.
 
 Continent presence describes the public village export at download time, which can lag changes in the game. It does not identify where historical resources were earned. Players spanning continents can appear in several filters; their records are never split or added twice within one selection.
 
@@ -212,5 +214,9 @@ Submit the readable script and describe its metric, same-origin ranking requests
 
 Submit the exact Library artifact from a frozen acceptance commit, with its SHA-256 and [candidate notes](docs/script-library-review.md). The public sources checked do not give an approved numerical request rate or concurrency limit. Ask reviewers to accept or revise the proposed profile and multi-page batching. The full Beta zz1 guidelines and authorized runtime checks remain required review gates; they have not been treated as complete merely because development tests pass.
 ## Loading controls
+
+**Settings** is collapsed by default and contains village-count loading, request interval and maximum concurrent requests. The header keeps Load/Refresh and Close together; Cancel appears only while a job is active. Today sits above the grouped View/tribe/continent filters, followed by Search and self-navigation. Pagination has its own row directly above the ranking table. Settings and map disclosures retain their open state while browsing; saved settings and request behaviour are unchanged.
+
+Spacing uses compact consistent gaps; empty feedback and hidden controls do not reserve rows. On narrow screens the control groups wrap, while horizontal scrolling stays within the tables.
 
 A shared pool permits up to the selected maximum of 3, 6, 18, 32 or 64 active ranking requests, with the selected minimum start interval (25/50/100/300 ms, default 50 ms) and a 20-second timeout per request. Ranking helper defaults remain three requests and 300 ms; the panel passes its selections explicitly. The hard ceiling is 64. Verified pagination allows bounded lookahead while source rows are still consumed in order. A run stops at 10,000 pages per category, or sooner at the end of each ranking. Count discovery permits up to 30 probes per category. Cancellation, category mismatches, malformed records, repeated players, pagination gaps and request failures prevent publishing partial results. The table defaults to 25 players per output page, with 50, 100 and 250 also available. Page changes use the loaded results and do not request rankings again. These limits are implementation choices pending team review.

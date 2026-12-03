@@ -19,7 +19,7 @@ test('panel displays the running version beside its title across cached views',a
   assert.equal(version.getAttribute('aria-label'),`Script version ${runningVersion}`);
   await new Promise(resolve=>setImmediate(resolve));
   assert.ok(panel.querySelector('[data-role="ranking-table"]'));
-  const view=panel.querySelector('[data-role="actions"] select');
+  const view=panel.querySelector('[data-field="view"]');
   view.value='tribes';view.dispatchEvent(new dom.window.Event('change'));
   assert.equal(heading.querySelector('[data-role="version"]'),version);
   assert.equal(version.textContent,`v${runningVersion}`);

@@ -3,8 +3,9 @@
         existing.scrollIntoView?.();return false;
     }
     function addEditionHeading(add,heading,launchContext){
-        const update=add('button','Update',heading);update.type='button';update.dataset.action='update';update.style.cssText='margin-left:8px;vertical-align:middle;';
-        const updateStatus=add('small',launchContext?`Updated to v${VERSION}.`:'',heading);updateStatus.dataset.role='update-status';updateStatus.setAttribute('aria-live','polite');updateStatus.style.cssText='font-size:60%;font-weight:normal;margin-left:8px;';
+        const update=add('button','Update',heading);update.type='button';update.dataset.action='update';update.style.cssText='margin-left:0;vertical-align:middle;';
+        const updateStatus=add('small',launchContext?`Updated to v${VERSION}.`:'',heading);updateStatus.dataset.role='update-status';updateStatus.setAttribute('aria-live','polite');updateStatus.style.cssText='font-size:60%;font-weight:normal;margin-left:0;';
+        updateStatus.hidden=!updateStatus.textContent;updateStatus.style.display=updateStatus.hidden?'none':'';
         return {update,updateStatus};
     }
     function createEditionControls({window,document,panel,headingControls,isBusy,onActions,launchContext}){
@@ -38,7 +39,7 @@
         };
         return {
             get busy(){return updateController!==null;},
-            setDisabled(value){update.disabled=value;},
+            setDisabled(value){update.disabled=value;updateStatus.hidden=!updateStatus.textContent;updateStatus.style.display=updateStatus.hidden?'none':'';},
             abort(){updateController?.abort();},
             close(){panelClosed=true;if(launchContext){launchContext.closedByUser=true;launchContext.cancelled=true;}},
             mounted(){if(launchContext)launchContext.mounted=panel;}

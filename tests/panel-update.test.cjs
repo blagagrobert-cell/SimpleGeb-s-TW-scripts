@@ -18,7 +18,7 @@ test('Update reports already latest without injecting code or changing the panel
  const x=setup();try{x.button.click();await tick();assert.match(x.status.textContent,/Already latest/);assert.equal(x.calls.length,2);assert.equal(x.scripts.length,0);assert.equal(x.button.disabled,false);assert.equal(x.w.document.getElementById('sg-combined-records'),x.panel);for(const {options}of x.calls){assert.equal(options.cache,'no-store');assert.equal(options.credentials,'omit');assert.equal(options.referrerPolicy,'no-referrer');}}finally{x.dom.window.close();}
 });
 test('Update stages a newer immutable version and replaces only after runtime mount acknowledges completion',async()=>{
- const x=setup({version:next});try{x.button.click();await tick();assert.equal(x.panel.isConnected,true);assert.equal(x.scripts.length,1);assert.match(x.scripts[0].src,new RegExp('@'+sha+'/scripts/combined-records.js'));x.execute(x.scripts[0]);await tick();const fresh=x.w.document.getElementById('sg-combined-records');assert.notEqual(fresh,x.panel);assert.equal(fresh.querySelector('[data-role="version"]').textContent,'v'+next);assert.equal(fresh.querySelector('[data-role="update-status"]').textContent,'Updated to v'+next+'.');assert.equal(x.w[key],undefined);}finally{x.dom.window.close();}
+ const x=setup({version:next});try{x.button.click();await tick();assert.equal(x.panel.isConnected,true);assert.equal(x.scripts.length,1);assert.match(x.scripts[0].src,new RegExp('@'+sha+'/scripts/combined-records.js'));x.execute(x.scripts[0]);await tick();const fresh=x.w.document.getElementById('sg-combined-records');assert.notEqual(fresh,x.panel);assert.equal(fresh.querySelector('[data-role="version"]').textContent,'v'+next);assert.equal(fresh.querySelector('[data-role="update-status"]').textContent,'Updated to v'+next+'.');assert.equal(fresh.querySelector('[data-role="update-status"]').hidden,false);assert.notEqual(fresh.querySelector('[data-role="update-status"]').style.display,'none');assert.equal(x.w[key],undefined);}finally{x.dom.window.close();}
 });
 test('Update never downgrades a newer installed version',async()=>{const x=setup({version:'0.0.1'});try{x.button.click();await tick();assert.match(x.status.textContent,/older/);assert.equal(x.scripts.length,0);}finally{x.dom.window.close();}});
 test('active ranking work blocks Update, and pending Update blocks imperative ranking starts',async()=>{
@@ -33,4 +33,21 @@ test('timed-out script cannot replace the preserved old panel when it executes l
 });
 test('partial mount failure cannot masquerade as success and restores the original panel',async()=>{
  const x=setup({version:next});try{x.button.click();await tick();x.execute(x.scripts[0],{partial:true});await tick();assert.equal(x.w.document.getElementById('sg-combined-records'),x.panel);assert.match(x.status.textContent,/could not replace/);assert.equal(x.button.disabled,false);}finally{x.dom.window.close();}
+});
+
+test('Cancel is visible only while an updater job is busy, even with native button display rules',async()=>{
+ const x=setup({fetch:()=>new Promise(()=>{})});try{
+ const style=x.w.document.createElement('style');style.textContent='.btn { display:inline-block; }';x.w.document.head.append(style);
+ const cancel=x.panel.querySelector('[data-action="cancel"]');assert.equal(cancel.hidden,true);assert.equal(x.w.getComputedStyle(cancel).display,'none');
+ x.button.click();assert.equal(cancel.hidden,false);assert.notEqual(x.w.getComputedStyle(cancel).display,'none');cancel.click();await tick();assert.equal(cancel.hidden,true);assert.equal(x.w.getComputedStyle(cancel).display,'none');assert.equal(x.button.disabled,false);
+ }finally{x.dom.window.close();}
+});
+
+test('empty Update feedback reserves no heading gap and checking/result feedback remains visible',async()=>{
+ let finish;const x=setup({fetch:()=>new Promise(resolve=>finish=resolve)});try{
+ const style=x.w.document.createElement('style');style.textContent='small { display:inline-block; }';x.w.document.head.append(style);
+ assert.equal(x.button.style.marginLeft,'0px');assert.equal(x.status.style.marginLeft,'0px');assert.equal(x.status.textContent,'');assert.equal(x.status.hidden,true);assert.equal(x.w.getComputedStyle(x.status).display,'none');
+ x.button.click();assert.equal(x.status.hidden,false);assert.notEqual(x.w.getComputedStyle(x.status).display,'none');assert.match(x.status.textContent,/Checking for updates/);
+ finish({ok:false,status:403});await tick();assert.match(x.status.textContent,/HTTP 403/);assert.equal(x.status.hidden,false);assert.notEqual(x.w.getComputedStyle(x.status).display,'none');
+ }finally{x.dom.window.close();}
 });

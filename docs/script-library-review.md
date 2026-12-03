@@ -2,7 +2,7 @@
 
 ## Identity and status
 
-- Script: Combined daily records, candidate **v0.10.4** by Simple Geb.
+- Script: Combined daily records, candidate **v0.10.5** by Simple Geb.
 - Submission artifact: `scripts/library/combined-records.js` on `acceptance`.
 - Maintained source: shared modules and explicit edition entries under `src/`. Generated development output: `scripts/combined-records.js`; its hosted launcher and Update feature are not the submission artifact.
 - Approval status: **not submitted or approved**. No scripts qualify for `live` yet.
@@ -13,6 +13,8 @@
 Reads the native in-a-day scavenging and resource-plunder rankings, joins player IDs and ranks the sum of their best-ever daily resource records. Dates may differ. The villages-plundered ranking supplies a separate count, not part of the resource total. Tribe totals sum listed members' records, not the full tribe roster or a shared calendar day.
 
 The panel provides player/tribe views, local search and pagination, own-player/tribe navigation, per-world settings, complete local snapshots, and player/tribe resource and rank changes against the previous same-mode complete snapshot. The viewer's Today table uses current-day native fields and compares them with their own best-ever records.
+
+The grouped layout keeps primary loading actions in the header, Today above filters, and pagination directly above the ranking table. Settings holds village-count inclusion, interval and concurrency; Map data holds membership maintenance. Both disclosures start closed, preserve their state while browsing and keep failures visible. Layout changes do not change requests, algorithms or stored settings.
 
 An Individual players continent dropdown intersects current village-export presence with tribe/search filters, preserving full player-wide records and global ranks/percentages. It defaults to All each launch, lists only populated continents and hides in Tribes. It is not a measurement of resources earned on a particular continent or historical ownership.
 

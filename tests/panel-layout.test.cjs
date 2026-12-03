@@ -1,0 +1,71 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {JSDOM}=require('jsdom');
+const {mount}=require('../scripts/combined-records.js');
+const base='https://en999.tribalwars.net/game.php?screen=ranking&mode=in_a_day';
+const rows=Array.from({length:26},(_,i)=>({id:String(i+1),name:'Player '+(i+1),href:base,classes:[],tribe:null,scavenge:100-i,loot:10,total:110-i,villages:1,scavengeDate:'yesterday',lootDate:'yesterday',villagesDate:'yesterday',rank:i+1}));
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+async function setup({index=null,load=async()=>{throw Error('Export unavailable');},write=async()=>{}}={}){
+ const dom=new JSDOM('<div id="content_value"></div>',{url:base});dom.window.game_data={player:{id:1,name:'Viewer'}};dom.window.fetch=()=>{throw Error('Unexpected network');};
+ mount(dom.window,{read:async()=>({rows,loadedAt:1700000000000}),write:async()=>{}},async()=>rows,async()=>({date:'2026-12-03',time:'12:00:00',total:3,loot:1,scavenge:2,villages:1}),null,{cache:{read:async()=>index,write},loader:load});await tick();
+ return {dom,panel:dom.window.document.querySelector('section')};
+}
+const role=(panel,name)=>panel.querySelector('[data-role="'+name+'"]');
+const field=(panel,name)=>panel.querySelector('[data-field="'+name+'"]');
+const action=(panel,name)=>panel.querySelector('[data-action="'+name+'"]');
+const before=(a,b)=>Boolean(a.compareDocumentPosition(b)&4);
+test('header, collapsed settings, Today and filter rows precede pagination and isolated table scrolling',async()=>{
+ const {dom,panel}=await setup();try{
+ const header=role(panel,'header'),settings=role(panel,'settings'),filters=role(panel,'filters');
+ assert.ok(header);assert.ok(header.contains(action(panel,'update')));for(const name of ['load','refresh','cancel','close'])assert.ok(header.contains(action(panel,name)));
+ assert.equal(settings.open,false);for(const name of ['include-villages','request-interval','maximum-requests'])assert.ok(settings.contains(field(panel,name)));
+ assert.ok(before(role(panel,'personal-today'),filters));for(const name of ['view','tribe','continent'])assert.ok(role(panel,'filter-row').contains(field(panel,name)));
+ assert.ok(role(panel,'search-row').contains(role(panel,'search-form')));assert.ok(role(panel,'search-row').contains(action(panel,'self')));
+ const nav=role(panel,'pagination'),wrapper=role(panel,'ranking-scroll');assert.equal(nav.nextElementSibling,wrapper);assert.ok(wrapper.contains(role(panel,'ranking-table')));assert.ok(before(role(panel,'snapshot-comparison'),nav));assert.equal(wrapper.style.overflowX,'auto');assert.notEqual(panel.style.overflowX,'auto');
+ assert.equal(action(panel,'cancel').hidden,true);assert.equal(action(panel,'cancel').style.display,'none');
+ }finally{dom.window.close();}
+});
+test('filter controls, draft focus, Today and open disclosures survive ranking renders and view switches',async()=>{
+ const {dom,panel}=await setup({index:{continents:['54'],players:{'1':['54']},loadedAt:1700000000000}});try{
+ const search=field(panel,'search'),today=role(panel,'personal-today'),settings=role(panel,'settings'),map=role(panel,'continent-info'),continent=field(panel,'continent');settings.open=map.open=true;
+ search.value='Player';search.dispatchEvent(new dom.window.Event('input'));search.focus();search.setSelectionRange(1,4);action(panel,'next').click();
+ assert.equal(field(panel,'search'),search);assert.equal(dom.window.document.activeElement,search);assert.equal(search.selectionStart,1);assert.equal(search.selectionEnd,4);assert.equal(role(panel,'personal-today'),today);assert.equal(settings.open,true);assert.equal(map.open,true);assert.equal(field(panel,'continent'),continent);
+ const view=field(panel,'view');view.value='tribes';view.dispatchEvent(new dom.window.Event('change'));assert.equal(search.value,'');view.value='players';view.dispatchEvent(new dom.window.Event('change'));assert.equal(search.value,'Player');assert.equal(role(panel,'search-form').contains(search),true);
+ }finally{dom.window.close();}
+});
+test('Map data keeps refresh and timestamp inside closed details and failure or unsaved notices outside',async()=>{
+ for(const unsaved of [false,true]){const {dom,panel}=await setup({index:{continents:['54'],players:{'1':['54']},loadedAt:1700000000000},load:async()=>{if(!unsaved)throw Error('Export unavailable');return {continents:['54'],players:{'1':['54']}};},write:async()=>{throw Error('Storage full');}});try{
+ const details=role(panel,'continent-info'),status=role(panel,'continent-status');assert.equal(details.open,false);assert.equal(details.querySelector('summary').textContent,'Map data');assert.ok(details.contains(action(panel,'refresh-continents')));assert.ok(details.contains(role(panel,'continent-timestamp')));assert.equal(details.contains(status),false);
+ action(panel,'refresh-continents').click();assert.equal(action(panel,'cancel').hidden,false);assert.notEqual(action(panel,'cancel').style.display,'none');await tick();assert.match(status.textContent,unsaved?/Not saved.*Storage full/:/Stale.*Export unavailable/);assert.equal(status.hidden,false);assert.equal(details.open,false);assert.equal(action(panel,'cancel').hidden,true);
+ }finally{dom.window.close();}}
+});
+test('missing map data leaves its initial Load button outside the disclosure',async()=>{
+ const {dom,panel}=await setup();try{assert.equal(role(panel,'continent-info').contains(action(panel,'refresh-continents')),false);assert.equal(action(panel,'refresh-continents').textContent,'Load continents');}finally{dom.window.close();}
+});
+
+test('stable self action clears filtered help and registered native tooltip when re-enabled',async()=>{
+ for(const native of [false,true]){const {dom,panel}=await setup();try{
+ const registered=new Map(),calls=[];if(native)dom.window.UI={updateToolTip(element,text){registered.set(element,text);calls.push([element,text]);element.title=text;}};
+ const self=action(panel,'self'),search=field(panel,'search');search.value='Player 26';role(panel,'search-form').dispatchEvent(new dom.window.Event('submit',{cancelable:true}));
+ assert.equal(self.disabled,true);assert.match(self.title,/hidden by the current filters/);if(native)assert.match(registered.get(self),/hidden by the current filters/);
+ action(panel,'clear-search').click();assert.equal(action(panel,'self'),self);assert.equal(self.disabled,false);assert.equal(self.hasAttribute('title'),false);if(native){assert.equal(registered.get(self),'');assert.equal(calls.filter(([element,text])=>element===self&&text==='').length,1);action(panel,'next').click();assert.equal(calls.filter(([element,text])=>element===self&&text==='').length,1);}
+ }finally{dom.window.close();}}
+});
+
+test('empty map metadata and unavailable search rows reserve no space, while messages restore their display',async()=>{
+ const {dom,panel}=await setup({index:{continents:['54'],players:{'1':['54']},loadedAt:1700000000000}});try{
+ const status=role(panel,'continent-status'),timestamp=role(panel,'continent-timestamp');assert.equal(status.textContent,'');assert.equal(status.hidden,true);assert.equal(status.style.display,'none');assert.equal(timestamp.hidden,false);assert.equal(timestamp.style.display,'block');
+ const settings=role(panel,'settings');assert.equal(settings.open,false);assert.equal(role(panel,'filter-row').contains(settings),false);
+ const view=field(panel,'view');view.value='tribes';view.dispatchEvent(new dom.window.Event('change'));for(const name of ['tribe-filter','continent-filter']){assert.equal(role(panel,name).hidden,true);assert.equal(role(panel,name).style.display,'none');}
+ view.value='players';view.dispatchEvent(new dom.window.Event('change'));action(panel,'refresh-continents').click();assert.equal(status.hidden,false);assert.notEqual(status.style.display,'none');await tick();assert.equal(status.hidden,false);assert.notEqual(status.style.display,'none');assert.match(status.textContent,/Export unavailable/);assert.equal(role(panel,'continent-info').open,false);
+ }finally{dom.window.close();}
+ const fresh=await setup();try{const timestamp=role(fresh.panel,'continent-timestamp');assert.equal(timestamp.hidden,true);assert.equal(timestamp.style.display,'none');}finally{fresh.dom.window.close();}
+ const idle=new JSDOM('<div id="content_value"></div>',{url:base});try{mount(idle.window,{read:async()=>null,write:async()=>{}},async()=>rows,undefined,null,{cache:{read:async()=>null,write:async()=>{}}});await tick();const panel=idle.window.document.querySelector('section');assert.equal(role(panel,'search-row').hidden,true);assert.equal(role(panel,'search-row').style.display,'none');}finally{idle.window.close();}
+});
+test('open metadata and result paragraphs use controlled margins without changing compact info paragraphs',async()=>{
+ const {dom,panel}=await setup();try{
+ assert.equal(role(panel,'continent-info').querySelector('p').style.margin,'6px 0px');assert.equal(role(panel,'record-info').querySelector('p').style.margin,'4px 0px');assert.equal(role(panel,'today-comparison-info').querySelector('p').style.margin,'4px 0px');
+ const search=field(panel,'search');search.value='No matching player';role(panel,'search-form').dispatchEvent(new dom.window.Event('submit',{cancelable:true}));assert.equal(role(panel,'search-results').style.margin,'6px 0px');const empty=[...panel.querySelectorAll('p')].find(p=>p.textContent.startsWith('No matching players.'));assert.ok(empty);assert.equal(empty.style.margin,'6px 0px');
+ const view=field(panel,'view');view.value='tribes';view.dispatchEvent(new dom.window.Event('change'));const tribeNote=[...panel.querySelectorAll('p')].find(p=>p.textContent.startsWith('Totals sum'));assert.ok(tribeNote);assert.equal(tribeNote.style.margin,'6px 0px');
+ }finally{dom.window.close();}
+});

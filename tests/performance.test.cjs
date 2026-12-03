@@ -70,12 +70,12 @@ for(const action of ['cancel','error','close']) test(`elapsed timer is stopped a
   const stopped=h.status.textContent;h.advance(10000);assert.equal(h.status.textContent,stopped);
  } finally {h.dom.window.close();}
 });
-test('player controls sit above the table and view selector shares the wrapping actions toolbar',async()=>{
+test('header actions and wrapping filter controls sit above pagination and the table',async()=>{
  const h=ui();try {
   h.panel.querySelector('[data-action="load"]').click();h.finish();await settled(h);
-  const actions=h.panel.querySelector('[data-role="actions"]'),nav=h.panel.querySelector('[data-role="pagination"]'),table=h.panel.querySelector('table');
+  const header=h.panel.querySelector('[data-role="header"]'),actions=h.panel.querySelector('[data-role="filter-row"]'),nav=h.panel.querySelector('[data-role="pagination"]'),table=h.panel.querySelector('table');
   assert.ok(actions);assert.ok(nav);assert.equal(actions.style.display,'flex');assert.equal(actions.style.flexWrap,'wrap');assert.ok(actions.style.gap);
-  for(const key of ['load','cancel','close'])assert.ok(actions.contains(h.panel.querySelector(`[data-action="${key}"]`)));
+  for(const key of ['load','cancel','close'])assert.ok(header.contains(h.panel.querySelector(`[data-action="${key}"]`)));
   assert.ok(actions.contains(h.panel.querySelector('[data-field="view"]')));
   assert.ok(nav.compareDocumentPosition(table)&h.dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
   assert.equal(h.panel.querySelectorAll('[data-role="pagination"]').length,1);

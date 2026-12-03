@@ -16,14 +16,14 @@ function setup({native=false,loader=async()=>[row],todayLoader=async()=>pair,cac
 // Exact comparisons, including available percentages, are covered in today-percent.test.cjs.
 function cells(panel){return [...panel.querySelectorAll('[data-role="personal-today"] tbody td')].map((cell,index)=>index?cell.textContent.replace(/ \(—\)$/,''):cell.textContent);}
 
-test('cached launch reads fresh personal values and places the same viewer table between pagination and records in either view',async()=>{
+test('cached launch reads fresh personal values and places the same viewer table above filters and pagination in either view',async()=>{
  let todayCalls=0,mainCalls=0;
  const {dom,panel,writes}=setup({native:true,loader:async()=>{mainCalls++;return [row];},todayLoader:async()=>{todayCalls++;return pair;}});
  try{
   await tick();await tick();assert.equal(todayCalls,1);assert.equal(mainCalls,0);assert.equal(writes(),0);
   assert.deepEqual(cells(panel),['Actual viewer','5','3','11','2']);
   const personal=panel.querySelector('[data-role="personal-today"]'),nav=panel.querySelector('[data-role="pagination"]'),ranking=panel.querySelector('[data-role="ranking-table"]');
-  assert.ok(nav.compareDocumentPosition(personal)&dom.window.Node.DOCUMENT_POSITION_FOLLOWING);assert.ok(personal.compareDocumentPosition(ranking)&dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
+  assert.ok(personal.compareDocumentPosition(nav)&dom.window.Node.DOCUMENT_POSITION_FOLLOWING);assert.ok(personal.compareDocumentPosition(ranking)&dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
   const table=personal.querySelector('table'),view=panel.querySelector('[data-field="view"]');view.value='tribes';view.dispatchEvent(new dom.window.Event('change'));
   assert.equal(panel.querySelector('[data-role="personal-today"] table'),table);assert.deepEqual(cells(panel),['Actual viewer','5','3','11','2']);assert.match(personal.textContent,/2026-12-02.*12:34:56/);
  }finally{dom.window.close();}
