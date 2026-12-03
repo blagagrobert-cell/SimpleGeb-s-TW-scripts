@@ -4,6 +4,14 @@ Readable quality-of-life scripts by Simple Geb. First script: **Combined daily r
 
 Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blagagrobert-cell/SimpleGeb-s-TW-scripts).
 
+## Release channels
+
+- **[acceptance](https://github.com/blagagrobert-cell/SimpleGeb-s-TW-scripts/tree/acceptance):** Library candidates being prepared or reviewed; not approved.
+- **[live](https://github.com/blagagrobert-cell/SimpleGeb-s-TW-scripts/tree/live):** only exact versions with recorded game-team approval. No scripts are approved yet, so this channel starts empty of scripts.
+- **Development:** the existing task branch, quickbar and `release/combined-records` pointer remain an unapproved development/testing channel. Passing CI does not mean game approval.
+
+The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
+
 ## Combined daily records
 
 For each player, adds their best-ever single-day **resources scavenged** record to their best-ever single-day **resources plundered** record, then ranks players by the total, descending. These records may have been achieved on different dates. This does **not** show resources earned together on one day.
@@ -16,7 +24,9 @@ The script is designed for worlds using the standard Tribal Wars in-a-day rankin
 
 **Development candidate — not approved for live game use or listed in the Script Library.** Follow your market’s current rules; do not assume public source code grants permission to run it. Development checks use offline sanitized fixtures.
 
-The deliverable is `scripts/combined-records.js`. For an authorized development or review environment, run its contents on an **In a day** ranking screen, then use the panel to start loading. The full scavenging and resource-plunder lists are needed for accurate placement, plus the villages-plundered list for the village detail; loading large worlds can take time. Cancel stops the operation. No automatic refresh or game actions are performed.
+The development deliverable is `scripts/combined-records.js`; the separate readable Library candidate is `scripts/library/combined-records.js` on `acceptance`. It removes external bootstrap/update requests, isolates Library preferences, requests Today only by explicit action and proposes a constrained **300 ms / three-request** profile. **Those numbers are not approved limits.** Development keeps its existing request options and latest-version launcher.
+
+For an authorized development or review environment, run the chosen artifact on an **In a day** ranking screen, then start loading. Full resource lists are needed for accurate placement, plus the optional village ranking for its detail. Cancel stops loading. The development edition reads three Today pages when opened on a native ranking page; the Library edition does not. Neither polls or performs gameplay actions.
 
 The combined total is a loading-time snapshot, since records can change while pages are loaded. A player absent from a category is assigned zero only after that category has finished loading. Equal totals share a competition rank (1, 1, 3). The table retains each source record’s date.
 
@@ -44,7 +54,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel title includes its running version, for example **Combined daily records v0.10.1**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
+The panel title includes its running version, for example **Combined daily records v0.10.2**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
 
 Use **Update** beside the version to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -138,7 +148,7 @@ The plundered record, scavenged record and combined total each show a percentage
 
 ### Plundered village records
 
-Plundered resources show **resources (percentage of resource leader)**, for example `153,751 (80.53%)`. The adjacent **Villages plundered** column contains the separate best-day village count, joined by player ID. Click it for its record date, which may differ from the resource record's **Resource date**. Counts do not contribute to resource totals or rank, and village-only players are excluded from the resource ranking. Shared snapshot/date caveats remain in the clickable information disclosure; repeated hover popups are removed.
+Plundered resources show **resources (percentage of resource leader)**, for example `153,751 (80.53%)`. The adjacent **Villages plundered** column shows the separate best-day count, with its change since the previous snapshot underneath. Its record date may differ from the resource record's **Resource date**. Counts do not contribute to resource totals or rank, and village-only players are excluded from the resource ranking. Shared snapshot/date caveats remain in Record information.
 
 ### Loading time and controls
 
@@ -184,11 +194,15 @@ node --check scripts/combined-records.js
 
 Tests cover the ranking parser, joining and sorting, pagination, portability and loading failures using offline data. They do not establish Script Library approval or live compatibility.
 
+Build the separate submission artifact with `npm run build:library`, then run `npm run check:library` and `node --test tests/library-artifact.test.cjs`. The generated file is committed alongside the source; see [candidate preparation](docs/approval-workflow.md#prepare-a-candidate) for freezing its version and hash.
+
 ### Script Library submission
 
 The [official Script Library FAQ](https://support.innogames.com/kb/TribalWars/en_DK/6023) directs creators to submit new scripts through **Beta zz1 in-game**. Read the full submission guidelines there. The team reviews security, rule compliance and performance; availability in each market is at its Community Manager’s discretion. Settings must be available through an in-game interface rather than edits to source code.
 
 Submit the readable script and describe its metric, same-origin ranking requests, pagination delay, cancellation and error handling. Approval and live testing are separate steps; this repository does not claim either.
+
+Submit the exact Library artifact from a frozen acceptance commit, with its SHA-256 and [candidate notes](docs/script-library-review.md). The public sources checked do not give an approved numerical request rate or concurrency limit. Ask reviewers to accept or revise the proposed profile and multi-page batching. The full Beta zz1 guidelines and authorized runtime checks remain required review gates; they have not been treated as complete merely because development tests pass.
 ## Loading controls
 
 A shared pool permits up to the selected maximum of 3, 6, 18, 32 or 64 active ranking requests, with the selected minimum start interval (25/50/100/300 ms, default 50 ms) and a 20-second timeout per request. Ranking helper defaults remain three requests and 300 ms; the panel passes its selections explicitly. The hard ceiling is 64. Verified pagination allows bounded lookahead while source rows are still consumed in order. A run stops at 10,000 pages per category, or sooner at the end of each ranking. Count discovery permits up to 30 probes per category. Cancellation, category mismatches, malformed records, repeated players, pagination gaps and request failures prevent publishing partial results. The table defaults to 25 players per output page, with 50, 100 and 250 also available. Page changes use the loaded results and do not request rankings again. These limits are implementation choices pending team review.

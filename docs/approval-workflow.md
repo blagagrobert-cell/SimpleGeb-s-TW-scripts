@@ -1,0 +1,63 @@
+# Acceptance and approved live releases
+
+| Channel | Contents | Meaning |
+| --- | --- | --- |
+| `codex/combined-records` | Development source, tests and tooling | Unapproved development/testing work |
+| `release/combined-records` | CI-validated development release pointer | Code checks passed; **not game approval** |
+| `acceptance` | Readable Library candidates and submission evidence | Preparing or awaiting approval; **not approved** |
+| `live` | Only exact versions with recorded game-team approval | Approved only within the recorded scope/conditions |
+
+No script currently has approval evidence, so `live` starts without scripts. Its name must not imply that development code has been approved. The existing marked latest quickbar remains a development/testing launcher and must not silently follow or promote `acceptance`/`live`.
+
+## Prepare a candidate
+
+1. Make and narrowly validate changes on the task branch. Generate the readable Library artifact at `scripts/library/combined-records.js` from the development source.
+2. Verify the artifact itself: no external bootstrap/updater/hosts, same-origin ranking reads, panel settings, isolated preference namespace, enforced review-profile bounds, no automatic Today reads, complete traversal/cancellation/cache guarantees.
+3. Update [the candidate notes](script-library-review.md) and record version, acceptance commit, artifact SHA-256, build/check commands and results. Mark unknown or untested items explicitly.
+4. Put the candidate and evidence on `acceptance`; freeze the exact artifact for submission. Changing code afterward creates a new candidate/hash that needs review.
+5. Read the full Beta zz1 submission guidelines, request any necessary testing permission, and record compatibility/performance evidence before describing those gates as complete.
+
+The proposed 300 ms/three-request profile is not an approved limit. The current public sources do not publish a numerical rate that can be asserted as approved. Reviewers must decide whether the profile, pagination batching and retry behavior are acceptable.
+
+Generate and narrowly verify the candidate after changing its development source:
+
+```sh
+npm run build:library
+npm run check:library
+node --test tests/library-artifact.test.cjs
+sha256sum scripts/library/combined-records.js
+```
+
+Run the relevant source regression checks too. Commit the generated file with its source and evidence; `check:library` rejects a stale artifact.
+
+## Submit without implying approval
+
+Use the Beta zz1 in-game submission route. A useful submission message is:
+
+> **Combined daily records — v[version]**
+>
+> Author/contact: [creator and contact route]. Candidate commit: [SHA]. Artifact: [path and SHA-256].
+>
+> This read-only script combines personal best-ever scavenged and plundered resource records, with player/tribe rankings, optional village details, Today values and local snapshot comparisons. Record dates may differ; tribe totals cover listed contributors.
+>
+> Requests are same-origin. Load/Refresh traverses the selected native rankings; Refresh today reads up to three category pages. Proposed bounds: [interval, concurrency, retries, timeout and page/probe bounds]. No external updater or automatic Today requests are included in this artifact.
+>
+> Local storage: [public snapshot/settings fields, separation, retention and failure behavior]. Evidence: [checks and authorized runtime results]. Known limitations: [untested layouts/worlds/languages and open issues].
+>
+> Please confirm the request/batching profile, compatibility expectations and any market-specific conditions.
+
+Do not include private game HTML, session URLs, credentials or private support conversations without permission.
+
+## Promote only after approval
+
+Before a script is added to `live`, record:
+
+- Script name, approved version and exact artifact SHA-256.
+- Acceptance/source commit identifying the submitted bytes.
+- Approval reference, decision date and applicable market/world scope.
+- Reviewer conditions, accepted request limits and any expiry/review requirements.
+- Owner authorization and a reviewed promotion containing those exact approved bytes.
+
+Promotion is manual. CI success, publishing a development release, opening a PR or copying a branch does not approve or promote a script. Do not merge or publish altered bytes under an existing approval; prepare a new acceptance candidate and follow the team's update process.
+
+Keep the development bootstrap and panel-update protocols available for existing development users. Never relabel that channel as approved or use it to bypass the `live` promotion gate.

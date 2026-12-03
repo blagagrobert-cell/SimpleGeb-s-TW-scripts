@@ -1,33 +1,63 @@
-# Script Library review notes
+# Script Library review candidate
 
-## Candidate
-Combined daily records, version 0.8.0. Source: scripts/combined-records.js.
+## Identity and status
+
+- Script: Combined daily records, candidate **v0.10.2** by Simple Geb.
+- Submission artifact: `scripts/library/combined-records.js` on `acceptance`.
+- Development source: `scripts/combined-records.js`; its hosted launcher and Update feature are not the submission artifact.
+- Approval status: **not submitted or approved**. No scripts qualify for `live` yet.
+- Freeze the acceptance commit and artifact SHA-256 before submission. Record them with the reviewer reference; do not submit a moving quickbar launcher.
 
 ## Function
-Reads the complete native in-a-day scavenging and resource-plunder rankings on the current world, matches player IDs and ranks their resource sum. It also reads the villages-plundered ranking for a separate, dated count beside the resource-plunder record. Each component is a personal best from potentially different dates. It performs no game actions.
 
-## Review questions
-- Confirm that reading multiple ranking pages after one explicit Load click is accepted under the market rules and Beta zz1 submission requirements.
-- Confirm appropriate request spacing and pagination bounds; the public EN rules do not provide a numeric allowed request rate.
-- Confirm the approved route for live compatibility testing before distribution.
+Reads the native in-a-day scavenging and resource-plunder rankings, joins player IDs and ranks the sum of their best-ever daily resource records. Dates may differ. The villages-plundered ranking supplies a separate count, not part of the resource total. Tribe totals sum listed members' records, not the full tribe roster or a shared calendar day.
 
-## Security and operation
-Ranking reads are same-origin. The optional hosted automatic quickbar route and explicit panel Update action additionally resolve the fixed public GitHub release ref and load immutable code from jsDelivr; lookup sends no credentials, game/account context or referrer. Pins and pasted code perform no update lookup until the user presses Update. The running version is visible beside that button, with inline already-latest, success and failure feedback. Updates replace only idle panels and preserve the previous panel on failure. The release pointer advances only after CI and immutable byte verification. No automatic reload or response to account events occurs. Failures or cancellation prevent publishing a partial ranking. The script is readable and configuration does not require code edits.
+The panel provides player/tribe views, local search and pagination, own-player/tribe navigation, per-world settings, complete local snapshots, and player/tribe resource and rank changes against the previous same-mode complete snapshot. The viewer's Today table uses current-day native fields and compares them with their own best-ever records.
 
-Original game HTML is private development input and excluded from version control. Test data uses synthetic records. No Script Library approval is claimed.
+## Requests and proposed review profile
 
-## Sources checked 2026-12-02
-- https://www.tribalwars.net/en-dk/page/rules
-- https://support.innogames.com/kb/TribalWars/en_DK/6023
+**No numerical request interval or concurrency limit has been verified as approved.** The Library candidate proposes **300 ms between starts and three simultaneous requests**, with enforced minimum spacing/maximum concurrency. This is a conservative review proposal, not an InnoGames requirement or approval. Development's 50 ms/32 defaults and 25 ms/64 experiments are separate.
 
-The complete submission guidelines are available inside Beta zz1 and were not accessed in this build.
+Library controls offer intervals of 1,000/500/300 ms and request caps of 3/2/1, defaulting to 300 ms/3. Runtime helpers enforce at least 300 ms and at most three requests, including when called directly.
 
-## Current loading limits
-Bounded page-count discovery probes are subject to the same controls as collection requests. Valid discovered pages are reused. Unknown totals are explicitly labeled, and collection follows actual next links even when observed totals change. In-game selectors choose a maximum of 3/6/18/32/64 concurrent fetch/body slots (32 initially selected unless remembered), and a global minimum request-start interval of 25/50/100/300 ms (50 ms initially selected unless remembered). Settings are captured and locked during each job. Verified pagination permits a bounded per-category window: at most six pages for caps up to 18, or the cap divided by selected source count rounded up for 32/64, always limited by the global cap. This wider window permits three categories to use 18 slots; native row consumption remains ordered. Personal reads and cross-job handoffs use the interval; Today has only three source reads. Response and parsing time count toward the interval. Ranking helper defaults remain three slots and 300 ms; its hard ceiling is 64. Individual requests time out after 20 seconds; collection stops after 10,000 pages per category (at most 30,090 logical ranking requests per run, including discovery; bounded recovery permits at most three actual attempts each). These are implementation bounds, not team-approved limits. Output defaults to 25 players per page, selectable as 25, 50, 100 or 250. Direct page jumps and output page-size changes operate locally without additional ranking requests. Repeated player IDs across pages stop loading rather than presenting an inaccurate ranking.
+- Opening the Library panel restores local data only; it does not automatically request Today values.
+- Load/Refresh traverses both complete resource rankings and, by default, the village ranking. Turning villages off omits its full ranking; a missing personal Today village component may require one additional page after collection.
+- Refresh today explicitly reads up to three page-zero category pages. A full load reuses its first-page responses where possible.
+- Verified count discovery uses bounded probes and reuses their results. Native next links still control complete ordered traversal; unknown counts do not truncate collection.
+- Each category is bounded to 10,000 pages and 30 discovery probes: at most 30,090 logical ranking requests for three categories. Each logical read permits at most three actual attempts; Today-only loading permits at most nine attempts.
+- Requests time out after 20 seconds. Transient network/timeouts and HTTP 429/502/503/504 receive at most two retries with 1/2-second backoff and respected Retry-After. Server waits above 60 seconds stop instead of retrying early. Detected authentication/CAPTCHA pages, unexpected response origins and parser failures stay fatal.
+- Cancel drains queued/active work and retry waits. No gameplay action, automatic polling, premium-feature interaction or account-event reaction is performed.
 
-## Local cache and progressive display
-Complete snapshots are stored locally in browser IndexedDB, keyed and validated by world/origin. Only public ranking fields are stored; hrefs and village/sitter/session data are excluded. Restored links use the current game context. No automatic refresh runs: the user presses Refresh. A prior complete view stays visible while fetching and survives failed/cancelled refreshes. First uncached loads may show clearly provisional previews with no final rank/percentage and pending rather than assumed-zero components. Preview data is never saved as complete. These UI/cache operations add no external service requests.
+Please confirm whether one explicitly requested multi-page ranking collection, and the three reads for Refresh today, meet the relevant one-action-per-click interpretation. Reading requests are not asserted to be exempt.
 
+## Submission artifact security
 
-## Parallel sources and optional villages
-Village counts default on. The source categories may run concurrently, sharing the selected global minimum between actual request starts and selected cap of 3/6/18/32/64 active requests. Errors/cancellation abort and drain sibling/queued work. The opt-in 25/50 ms and 32/64-request trials increase possible traffic and simultaneous work compared with the previous 300 ms/three-request settings and needs explicit performance review by the game team; neither rate nor cap asserts an allowed limit. Resource-only snapshots are separate and village values are explicitly Not loaded.
+The generated Library artifact removes the external GitHub/CDN bootstrap, panel Update action and their handoff code. It makes ranking reads only on the current game origin, with no external runtime dependencies or telemetry. Its settings use a separate namespace so development's faster preferences cannot become Library settings. Configuration remains in the panel, without code edits.
+
+The preference namespace is `sg-combined-records:library-settings:v1:`. Shared sanitized world snapshots remain local data; runtime request settings are separately constrained.
+
+Names and record details render as text; remaining native tooltip integration escapes HTML. Private saved game HTML is development input and is excluded from Git. Fixtures use synthetic records. Do not include account credentials or session/village/sitter URLs in the submission package.
+
+## Local storage and accuracy
+
+IndexedDB retains only current and previous sanitized complete snapshots per origin/world and village-count mode. Public player/tribe IDs, names, records and load timestamps are stored; hrefs and session context are not. Links are reconstructed in the current game context. Preferences are local and separately validated; personal Today values are not persisted.
+
+Refresh keeps the previous complete view visible. Failed/cancelled or incomplete loads cannot replace complete cached data. Preview ranks/percentages and missing values are explicitly provisional. Global competition ranks and previous-snapshot changes are independent of local filters. Historical tribe comparisons use each snapshot's membership, so changes can include membership changes.
+
+Today's components require a valid common server day. Valid single-digit server hours are normalized, but invalid/missing clocks never fall back to the browser clock. The previously reported midnight-format cause was not confirmed from live raw HTML; the supported format fix has offline regression coverage.
+
+## Evidence and remaining gates
+
+- Development correctness, cache, comparison, retry, cancellation and update checks are recorded in [verification.md](verification.md).
+- Regenerate and validate the **actual Library artifact** with `npm run build:library`, `npm run check:library` and `node --test tests/library-artifact.test.cjs`. These check no external requests, no automatic Today reads, separated settings and enforced profile bounds. Record the results against the submitted commit; development checks alone are insufficient.
+- Read the full **Script Library – Submission Guidelines inside Beta zz1**. They have not been accessed for this candidate; do not mark this gate complete from the public FAQ alone.
+- Obtain permission for the relevant test environment and record representative runtime/world/language behavior, performance, Today values (including midnight), cache restore and cancellation. Do not claim universal live compatibility.
+- Ask reviewers to accept or revise the proposed request profile and batching behavior.
+- Submit the frozen candidate through Beta zz1 in-game. Record the decision, exact artifact hash/version, market/world scope and any conditions before promotion to `live`.
+
+## Sources checked 2026-12-03
+
+- [Official Script Library FAQ and review criteria](https://support.innogames.com/kb/TribalWars/en_DK/6023): submission route, in-game configuration, no third-party requests, security and performance review.
+- [English International rules](https://www.tribalwars.net/en-dk/page/rules): approval, accessible/unobfuscated source and one-action-per-click rules. No approved numeric spacing/concurrency was found there.
+
+The [approval workflow](approval-workflow.md) governs repository channels. A green build or an acceptance branch is not game-team approval.

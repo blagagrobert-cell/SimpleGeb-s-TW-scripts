@@ -218,3 +218,11 @@ Parent verification passed 16 focused details/Today/tribe/preview checks, syntax
 Player and tribe plundered/scavenged cells now show small signed differences beneath their existing values, alongside the established total change. Both components use the same complete, same-mode previous snapshot and independently aggregated historical tribe membership. Percentages, global ranks, column positions and rank-only colors remain unchanged. New/zero/negative behavior matches Total; previews and missing baselines withhold figures. No cache migration or extra ranking requests are needed.
 
 Fourteen focused comparison/history checks passed, including offsetting component changes with unchanged totals, historical tribe membership, both rendered views, local filtering, percentages, New and neutral resource styling. Source and package versions match 0.10.1; syntax and whitespace checks passed. Final-head validation and immutable publication are monitored separately.
+
+## Version 0.10.2 approval channels and village changes
+
+Villages plundered now shows a plain count with a signed previous-snapshot change below, for players and tribes. Resource-only snapshots and incomplete previews do not invent village changes. The expandable per-cell record text is removed; shared date caveats remain in Record information and cell accessibility descriptions retain record context.
+
+The generated Library candidate removes the external bootstrap/updater and automatic opening Today requests, isolates remembered settings, and enforces a proposed minimum 300 ms interval and maximum three concurrent requests. These are candidate settings, not official approved limits. Focused artifact tests verify reproducibility, no opening requests, explicit Today loading, and complete ranking equality under the bounds. The build freshness check runs in the required validation gate.
+
+A selector regression verifies rank changes across two complete Refreshes and cached reopening, with the viewer's tribe pinned first. The original stale-selector report has not been reproduced; selector numbers represent combined-resource rank, not native tribe points rank. No browser or game-account requests were used. Independent review passed 20 focused tests with no actionable findings. Final-head CI and publication are checked separately; live remains empty pending actual approval.
