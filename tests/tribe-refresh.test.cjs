@@ -16,9 +16,10 @@ test('tribe ranks, selector, membership and changes update across two Refreshes 
  let saved={rows:initial(),loadedAt:Date.UTC(2026,11,1),includeVillages:true},loads=0;
  const cache={read:async()=>saved,write:async(url,records,loadedAt,meta)=>{const previous={rows:saved.rows,loadedAt:saved.loadedAt,includeVillages:saved.includeVillages};saved={rows:records,loadedAt,includeVillages:meta.includeVillages,previous};return {previous};}};
  const loader=async()=>{loads++;return loads===1?first():second();};
+ const continentServices={cache:{read:async()=>null,write:async()=>{}},loader:async()=>({continents:['55'],players:{}})};
  const dom=new JSDOM('<div id="content_value"></div>',{url:base});dom.window.game_data={player:{id:1,ally:5}};dom.window.fetch=()=>{throw Error('unexpected network');};
  try{
-  mount(dom.window,cache,loader);await tick();let panel=dom.window.document.getElementById('sg-combined-records');setView(dom,panel);
+  mount(dom.window,cache,loader,undefined,null,continentServices);await tick();let panel=dom.window.document.getElementById('sg-combined-records');setView(dom,panel);
   assert.deepEqual(options(panel),['1. Tribe 5','2. Tribe 9']);assert.deepEqual(table(panel).map(row=>[row.name,row.rank]),[['Tribe 5','1'],['Tribe 9','2']]);
   panel.querySelector('[data-action="refresh"]').click();await tick();
   assert.deepEqual(options(panel),['2. Tribe 5','1. Tribe 9']);
@@ -28,7 +29,7 @@ test('tribe ranks, selector, membership and changes update across two Refreshes 
   const expected=[['Tribe 5','1','↑1','+400','1'],['Tribe 9','2','↓1','+80','2']];
   assert.deepEqual(table(panel).map(row=>[row.name,row.rank,row.rankChange,row.totalChange,row.members]),expected);
   assert.match(table(panel)[0].total,/500/);assert.match(table(panel)[1].total,/260/);
-  panel.querySelector('[data-action="close"]').click();mount(dom.window,cache,loader);await tick();panel=dom.window.document.getElementById('sg-combined-records');setView(dom,panel);
+  panel.querySelector('[data-action="close"]').click();mount(dom.window,cache,loader,undefined,null,continentServices);await tick();panel=dom.window.document.getElementById('sg-combined-records');setView(dom,panel);
   assert.equal(loads,2,'reopening uses the complete cached snapshot without loading again');
   assert.deepEqual(options(panel),['1. Tribe 5','2. Tribe 9']);
   assert.deepEqual(table(panel).map(row=>[row.name,row.rank,row.rankChange,row.totalChange,row.members]),expected);

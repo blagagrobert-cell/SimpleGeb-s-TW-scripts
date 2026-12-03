@@ -84,17 +84,18 @@ test('rejects pagination gaps instead of claiming complete results',()=>{
 async function loadedUI(rows, {lootRows=rows, villageRows=[], player, transformHTML=html=>html}={}) {
  const dom=new JSDOM('<div id="content_value"></div>',{url:base,runScripts:'outside-only'});
  if(player) dom.window.game_data={player};
- let requests=0;
+ let requests=0;const urls=[];
  dom.window.fetch=async(url)=>{
-  requests++; const type=new URL(url).searchParams.get('type');
-  return {ok:true,url,text:async()=>transformHTML(page(type==='scavenge'?rows:type==='loot_res'?lootRows:villageRows,'',type))};
+  requests++;urls.push(url);const type=new URL(url).searchParams.get('type');
+  return {ok:true,status:200,url,text:async()=>new URL(url).pathname==='/map/village.txt'?'1,Village,500,500,1,1,0':transformHTML(page(type==='scavenge'?rows:type==='loot_res'?lootRows:villageRows,'',type))};
  };
  dom.window.eval(fs.readFileSync('scripts/combined-records.js','utf8'));
  const panel=dom.window.document.getElementById('sg-combined-records');
  panel.querySelector('[data-action="load"]').click();
  const deadline=Date.now()+5000;
- while(!panel.textContent.includes('Complete:') && Date.now()<deadline) await new Promise(resolve=>setTimeout(resolve,20));
+ while((!panel.textContent.includes('Complete:')||panel.querySelector('[data-action="refresh"]').disabled) && Date.now()<deadline) await new Promise(resolve=>setTimeout(resolve,20));
  assert.match(panel.textContent,/Complete:/);
+ assert.equal(panel.querySelector('[data-action="refresh"]').disabled,false);assert.equal(urls.at(-1),'https://en999.tribalwars.net/map/village.txt');assert.equal(requests,4);
  return {dom,panel,requests:()=>requests};
 }
 function change(window,field,value) {field.value=value;field.dispatchEvent(new window.Event('change'));}
@@ -146,7 +147,7 @@ test('25 players default, page jumps and size changes navigate locally with inpu
   assert.equal(tableRows().length,11);
   change(dom.window,panel.querySelector('[data-field="page-size"]'),'250');
   assert.equal(tableRows().length,61);
-  assert.equal(requests(),3);
+  assert.equal(requests(),4,'pagination makes no requests after the rankings and continent export');
  } finally {dom.window.close();}
 });
 test('scavenged and total percentages use global column leaders across output pages',async()=>{
@@ -409,7 +410,7 @@ test('Go to yourself uses the sorted player index across ties and page sizes wit
   go().click();
   assert.equal(panel.querySelector('[data-field="page-number"]').value,'1');
   assert.equal(panel.querySelector('[data-field="page-size"]').value,'250');
-  assert.equal(requests(),3);
+  assert.equal(requests(),4,'self navigation makes no requests after the rankings and continent export');
  } finally {dom.window.close();}
 });
 test('Go to yourself is disabled with an explanation when identity or record is unavailable',async()=>{

@@ -10,17 +10,17 @@ function html(type){return `<select>${['scavenge','loot_res','loot_vil'].map(t=>
 function setup(loader=async()=>[row],todayLoader=async()=>pair){
  const dom=new JSDOM('<div id="content_value"></div>',{url:base}),w=dom.window;
  w.game_data={player:{id:99,name:'Viewer'}};
- let now=0,id=0,reads=0,writes=0;const starts=[],timers=new Map();
+ let now=0,id=0,reads=0,writes=0;const starts=[],urls=[],timers=new Map();
  Object.defineProperty(w.performance,'now',{value:()=>now});
  w.setTimeout=(fn,ms)=>{const key=++id;timers.set(key,fn);now+=ms;queueMicrotask(()=>{if(timers.delete(key))fn();});return key;};
  w.clearTimeout=key=>timers.delete(key);
- w.fetch=async url=>{starts.push(now);return {ok:true,url,text:async()=>html(new URL(url).searchParams.get('type'))};};
+ w.fetch=async url=>{starts.push(now);urls.push(url);return {ok:true,status:200,url,text:async()=>new URL(url).pathname==='/map/village.txt'?'1,Village,500,500,1,1,0':html(new URL(url).searchParams.get('type'))};};
  source.mount(w,{read:async()=>{reads++;return null;},write:async()=>{writes++;}},loader,todayLoader);
  const panel=w.document.querySelector('section'),interval=panel.querySelector('[data-field="request-interval"]');
  const select=value=>{interval.value=String(value);interval.dispatchEvent(new w.Event('change'));};
  const maximum=panel.querySelector('[data-field="maximum-requests"]');
  const selectMaximum=value=>{maximum.value=String(value);maximum.dispatchEvent(new w.Event('change'));};
- return {w,panel,interval,select,maximum,selectMaximum,starts,advance:ms=>{now+=ms;},wait:async ms=>{now+=ms;},counts:()=>({reads,writes})};
+ return {w,panel,interval,select,maximum,selectMaximum,starts,urls,advance:ms=>{now+=ms;},wait:async ms=>{now+=ms;},counts:()=>({reads,writes})};
 }
 
 test('descending interval selection defaults to 50 ms and changes neither requests nor cache',async()=>{
@@ -38,7 +38,7 @@ for(const delay of [25,50,100,300])test(`${delay} ms selection controls personal
   await tick();assert.ok(x.interval);x.select(delay);x.selectMaximum(3);x.panel.querySelector('[data-action="load"]').click();await tick();
   assert.match(x.panel.querySelector('[role="status"]').textContent,new RegExp(`${delay} ms interval`));
   x.panel.querySelector('[data-action="refresh-today"]').click();await tick();
-  assert.deepEqual(x.starts,[0,delay,delay*2,delay*3]);
+  assert.deepEqual(x.starts,[0,delay,delay*2,delay*3,delay*4]);assert.equal(x.urls[1],'https://en999.tribalwars.net/map/village.txt');assert.ok(x.panel.querySelector('[data-field="continent"] option[value="55"]'));
   assert.equal(x.interval.disabled,false);
  }finally{x.w.close();}
 });
@@ -52,13 +52,14 @@ test('descending maximum requests defaults to thirty-two and locks each active j
   x.panel.querySelector('[data-action="load"]').click();assert.equal(options.concurrency,3);assert.equal(x.maximum.disabled,true);
   x.selectMaximum(6);assert.equal(x.maximum.value,'3');finish([row]);await tick();assert.equal(x.maximum.disabled,false);
   assert.match(x.panel.querySelector('[role="status"]').textContent,/50 ms interval; max 3 requests/);
-  x.selectMaximum(6);x.panel.querySelector('[data-action="refresh"]').click();assert.equal(options.concurrency,6);finish([row]);await tick();
+  x.selectMaximum(6);x.panel.querySelector('[data-action="refresh"]').click();assert.equal(x.maximum.disabled,true);await tick();assert.equal(options.concurrency,6);finish([row]);await tick();assert.equal(x.maximum.disabled,false);
   assert.match(x.panel.querySelector('[role="status"]').textContent,/max 6 requests/);
-  x.selectMaximum(18);x.panel.querySelector('[data-action="refresh"]').click();assert.equal(options.concurrency,18);finish([row]);await tick();
+  x.selectMaximum(18);x.panel.querySelector('[data-action="refresh"]').click();await tick();assert.equal(options.concurrency,18);finish([row]);await tick();assert.equal(x.maximum.disabled,false);
   assert.match(x.panel.querySelector('[role="status"]').textContent,/max 18 requests/);
-  for(const maximum of [32,64]){x.selectMaximum(maximum);x.panel.querySelector('[data-action="refresh"]').click();assert.equal(options.concurrency,maximum);assert.equal(x.maximum.disabled,true);finish([row]);await tick();assert.match(x.panel.querySelector('[role="status"]').textContent,new RegExp(`max ${maximum} requests`));}
+  for(const maximum of [32,64]){x.selectMaximum(maximum);x.panel.querySelector('[data-action="refresh"]').click();assert.equal(x.maximum.disabled,true);await tick();assert.equal(options.concurrency,maximum);finish([row]);await tick();assert.equal(x.maximum.disabled,false);assert.match(x.panel.querySelector('[role="status"]').textContent,new RegExp(`max ${maximum} requests`));}
   x.selectMaximum(18);
   x.panel.querySelector('[data-action="refresh-today"]').click();assert.equal(x.maximum.disabled,true);x.selectMaximum(3);assert.equal(x.maximum.value,'18');
+  await tick();
   x.panel.querySelector('[data-action="cancel"]').click();todayFinish(pair);await tick();assert.equal(x.maximum.disabled,false);
  }finally{x.w.close();}
 });
@@ -88,7 +89,7 @@ test('Today-to-main and resource-only village supplement both use the captured 1
   await tick();assert.ok(x.interval);x.select(100);x.panel.querySelector('[data-action="refresh-today"]').click();await tick();
   x.panel.querySelector('[data-field="include-villages"]').checked=false;
   x.panel.querySelector('[data-action="load"]').click();await tick();
-  assert.deepEqual(x.starts,[0,100,200,300,400]);assert.equal(todayOptions.length,2);
+  assert.deepEqual(x.starts,[0,100,200,300,400,500]);assert.equal(x.urls.at(-1),'https://en999.tribalwars.net/map/village.txt');assert.ok(x.panel.querySelector('[data-field="continent"] option[value="55"]'));assert.equal(todayOptions.length,2);
   assert.equal(todayOptions[1].delay,100);assert.equal(todayOptions[1].initialValues.size,2);
   assert.equal(x.interval.disabled,false);assert.equal(x.counts().writes,1);
  }finally{x.w.close();}

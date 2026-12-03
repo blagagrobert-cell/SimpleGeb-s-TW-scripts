@@ -49,9 +49,11 @@ test('metadata job excludes ranking, Today and update jobs and cancellation abor
  const {dom,panel}=await setup({load:async options=>{signal=options.signal;return pending;},rankingLoader:async()=>{rankings++;return rows;},todayLoader:async()=>{today++;return {};}});
  try{
   panel.querySelector('[data-action="refresh-continents"]').click();await tick();assert.ok(signal);
+  for(const field of ['request-interval','maximum-requests'])assert.equal(panel.querySelector('[data-field="'+field+'"]').disabled,true,field+' locks during metadata');
   for(const action of ['refresh','refresh-today','update']){const button=panel.querySelector('[data-action="'+action+'"]');if(button)assert.equal(button.disabled,true,action+' is disabled');}
   panel.querySelector('[data-action="refresh"]').onclick();panel.querySelector('[data-action="refresh-today"]').onclick();assert.equal(rankings,0);assert.equal(today,0);
   panel.querySelector('[data-action="cancel"]').click();assert.equal(signal.aborted,true);resolve(index);await tick();assert.match(panel.querySelector('[data-role="continent-status"]').textContent,/cancelled/);assert.equal(panel.querySelector('[data-action="refresh"]').disabled,false);
+  for(const field of ['request-interval','maximum-requests'])assert.equal(panel.querySelector('[data-field="'+field+'"]').disabled,false,field+' unlocks after metadata');
  }finally{dom.window.close();}
 });
 test('complete ranking is installed before optional metadata refresh, and remains complete after its failure',async()=>{
