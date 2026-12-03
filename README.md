@@ -31,16 +31,16 @@ Use this launcher only in an environment where the Tribal Wars team permits deve
 3. Paste the entire single line below into the entry's URL/script field, including `javascript:`, and save it.
 
 ```javascript
-javascript:(function(){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@'+encodeURIComponent('codex/combined-records')+'/scripts/combined-records.js?v='+Date.now();s.onload=function(){s.remove();};s.onerror=function(){s.remove();alert('Script could not load. The game may block this external host; do not disable browser security controls.');};document.head.appendChild(s);}());
+javascript:(function(){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@ff342bffdeadfd80cdc9e9c68d77b7da5ae69382/scripts/combined-records.js?sg_latest=1';s.onload=function(){s.remove();};s.onerror=function(){s.remove();alert('Script could not load. The game may block this external host; do not disable browser security controls.');};document.head.appendChild(s);}());
 ```
 
-4. Click **Combined records** from any game screen on the world you want to inspect. If you are elsewhere, it redirects to **Rankings → In a day**, preserving your village and sitter context. After that full page reload, click **Combined records** again to open the panel. If already on In a day, the panel opens immediately without changing the category or page.
+4. Close any existing script panel, then click **Combined records** on the world you want to inspect. If you are elsewhere, it redirects to **Rankings → In a day**, preserving your village and sitter context. After that full page reload, click **Combined records** again to open the panel. If already on In a day, the panel opens immediately without changing the category or page.
 5. With no saved snapshot, click **Load rankings** once; otherwise the cached table appears automatically and **Refresh** fetches fresh values.
 6. Wait for **Complete**. The table shows players in descending combined-total order, with each record's original date. Use **Previous** and **Next** to browse the results, or enter a page number and click **Go**. The **Per page** selector offers 25 (default), 50, 100, or 250; changing it returns to page 1.
 
 **Cancel** stops loading; **Close** removes the panel. Reloading the game also removes it, while the quickbar entry remains available for another run. Loading must finish for all selected source rankings before a complete ranking is saved. A first-load preview is explicitly incomplete.
 
-This is the **latest-version launcher**. Keep your existing automatic snippet: its URL has not changed. Once the new launcher logic reaches the CDN, each new launch checks the latest validated release and loads that exact commit. Future script updates do not require editing the quickbar. An older **fixed-version** snippet remains pinned by design.
+This is the recommended **latest-version launcher**. Its loader file is immutable, while `sg_latest=1` makes it resolve the newest validated release on every launch. It avoids branch-cache delays. Install it once; routine updates do not require changing this saved entry.
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
@@ -50,21 +50,29 @@ Use **Update** beside the version to check the latest validated release. It repo
 
 The saved URL loads a small bootstrap in the readable script. The bootstrap checks the public GitHub release ref, validates its commit ID, and loads a standard immutable jsDelivr script without eval. The release pointer advances only after tests and an exact CDN/source byte comparison pass. It never silently falls back to bundled old code when lookup fails. GitHub lookup uses no credentials, game/account context or referrer; it is not polling and does not change ranking request settings.
 
-**One-time migration delay:** jsDelivr may still serve the old script without this bootstrap until its branch cache refreshes, which can take up to 12 hours. Its maintainer confirms that [branch purging is not reliable](https://github.com/jsdelivr/jsdelivr/issues/18491#issuecomment-1546728124). The saved snippet needs no change; after that initial refresh, cached bootstrap code can load future releases without waiting for a branch refresh each time. The timestamp alone does not bypass CDN caching. The optional fixed launcher below remains available for immediate testing of its named version.
+**If updating works only until reload:** Update replaces the open panel, not the URL saved in your quickbar. An old fixed-version entry will reopen that version; a branch-based entry can still serve old code from the CDN. Replace either with the recommended launcher above once. No in-page update can rewrite an old immutable file or force a branch cache to expire.
 
 The public GitHub API allows [60 unauthenticated requests per hour per IP](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api); opening an existing panel makes no update lookup, and overlapping launches share one lookup. A blocked API/CDN request, rate limit or unsupported response produces a visible error. The game must allow both GitHub API access and the CDN script under its security policy. This hosted route is separate from direct standalone execution and Script Library submission.
 
 Maintainers: preserve the `codex/combined-records` bootstrap channel and its saved URL, plus the CI-managed `release/combined-records` pointer. Publishing uses immutable byte verification and a non-forced pointer update, rather than a branch-cache purge. Preserve bootstrap compatibility across releases. Do not merge this PR without owner review.
 
-#### Optional fixed version
+#### Existing branch-based launcher
 
-To test **v0.9.7** immediately, or keep it unchanged until you choose to update it, use this pinned launcher instead. Close the existing panel before launching it:
+Existing branch URLs remain supported. They may wait for a cached pre-bootstrap copy to expire before automatic resolution starts; a timestamp does not bypass that cache. The recommended launcher above avoids this delay. [jsDelivr branch-cache limitation](https://github.com/jsdelivr/jsdelivr/issues/18491#issuecomment-1546728124).
 
 ```javascript
-javascript:(function(){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@bb8a9bb48acb5fc2c3543f9fd6c26c7201d8fbd2/scripts/combined-records.js';s.onload=function(){s.remove();};s.onerror=function(){s.remove();alert('Script could not load. The game may block this external host; do not disable browser security controls.');};document.head.appendChild(s);}());
+javascript:(function(){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@'+encodeURIComponent('codex/combined-records')+'/scripts/combined-records.js?v='+Date.now();s.onload=function(){s.remove();};s.onerror=function(){s.remove();alert('Script could not load. The game may block this external host; do not disable browser security controls.');};document.head.appendChild(s);}());
 ```
 
-The pinned option uses immutable commit `bb8a9bb48acb5fc2c3543f9fd6c26c7201d8fbd2` and does not receive automatic updates. Keep the latest-version entry too if you want to return to automatic updates once its CDN cache catches up.
+#### Optional fixed version
+
+To keep **v0.9.9** fixed, use this unmarked immutable launcher instead. It intentionally reopens v0.9.9 after a reload, even if you updated the panel temporarily. Close the existing panel before launching it:
+
+```javascript
+javascript:(function(){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@ff342bffdeadfd80cdc9e9c68d77b7da5ae69382/scripts/combined-records.js';s.onload=function(){s.remove();};s.onerror=function(){s.remove();alert('Script could not load. The game may block this external host; do not disable browser security controls.');};document.head.appendChild(s);}());
+```
+
+The fixed-runtime option omits `sg_latest=1` and does not receive automatic updates. Use the recommended marked loader for latest-on-reload behavior.
 
 If loading fails, check the error message. A CDN/network error or browser content-security restriction may prevent the launcher from running; do not disable browser security controls. An unavailable category or unsupported game layout stops the script without producing a partial ranking. If your account has no quickbar editor, this installation method is unavailable for that account. If collection stops on a pagination error, report the full panel message: it includes the category, collection/discovery phase, offset and row count without account tokens. Browser-extension messaging errors and blocked ad requests may be unrelated to the script.
 
