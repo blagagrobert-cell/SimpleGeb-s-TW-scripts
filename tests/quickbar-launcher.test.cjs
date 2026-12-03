@@ -3,7 +3,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const launchers = fs.readFileSync('README.md', 'utf8').split(/\r?\n/).filter(line => line.startsWith('javascript:'));
+const readme = fs.readFileSync('README.md', 'utf8');
+const developmentSection = readme.match(/^### Quickbar installation and use\r?\n([\s\S]*?)(?=^### Saved world rankings and Refresh\r?$)/m)?.[1];
+assert.ok(developmentSection, 'README must identify the development quickbar section');
+const launchers = developmentSection.split(/\r?\n/).filter(line => line.startsWith('javascript:'));
 const latestSource = 'https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@codex%2Fcombined-records/scripts/combined-records.js';
 const pinnedSource = 'https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@ff342bffdeadfd80cdc9e9c68d77b7da5ae69382/scripts/combined-records.js';
 const stableSource = pinnedSource + '?sg_latest=1';
