@@ -251,7 +251,7 @@ test('plunder details show independent village record and date accessibly',async
   const row=panel.querySelector('tbody tr'),cell=row.cells[5];
   assert.equal(row.cells[4].textContent,'50 (100%)');assert.equal(cell.textContent,'2,204');
   assert.equal(row.cells[6].textContent,'yesterday');
-  assert.match(cell.title,/Village record/);assert.match(cell.title,/01.12.2026/);
+  assert.equal(cell.hasAttribute('title'),false);assert.match(cell.getAttribute('aria-label'),/01.12.2026/);
   assert.match(cell.getAttribute('aria-label'),/01.12.2026/);
  } finally {dom.window.close();}
 });

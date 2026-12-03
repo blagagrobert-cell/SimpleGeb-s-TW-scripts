@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.9.9
+/* Simple Geb — Combined daily records v0.10.0
  * Script Library review candidate. Standalone ranking reads stay on the game origin.
  * The optional hosted entry resolves a public GitHub release and loads it through jsDelivr.
  * No automatic game actions.
@@ -6,7 +6,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.9.9',UPDATE_LAUNCH_KEY='__sgCombinedRecordsUpdateV1';
+    const VERSION='0.10.0',UPDATE_LAUNCH_KEY='__sgCombinedRecordsUpdateV1';
     // Keep this protocol stable: an older cached entry can launch a newer immutable file.
     const LATEST_LAUNCH_KEY='__sgCombinedRecordsLatestV1';
     const browser=typeof module!=='undefined'&&module.exports?null:typeof window!=='undefined'?window:null;
@@ -742,9 +742,9 @@
         const version=add('small',`v${VERSION}`,heading);version.dataset.role='version';version.setAttribute('aria-label',`Script version ${VERSION}`);version.style.cssText='font-size:60%;font-weight:normal;white-space:nowrap;';
         const update=add('button','Update',heading);update.type='button';update.dataset.action='update';update.style.cssText='margin-left:8px;vertical-align:middle;';
         const updateStatus=add('small',updateLaunch?`Updated to v${VERSION}.`:'',heading);updateStatus.dataset.role='update-status';updateStatus.setAttribute('aria-live','polite');updateStatus.style.cssText='font-size:60%;font-weight:normal;margin-left:8px;';
-        const description=add('p','Best-ever scavenged + plundered records; dates may differ.');description.style.margin='6px 0';description.title='Only players with at least one listed resource record are included.';
+        const description=add('p','Best-ever scavenged + plundered records; dates may differ.');description.style.margin='6px 0';
         const summary=add('div');summary.style.margin='6px 0 10px';
-        const status=add('span','Ready. Load rankings to calculate totals.',summary);status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.title='Records can change while loading; this is not an atomic snapshot.';
+        const status=add('span','Ready. Load rankings to calculate totals.',summary);status.setAttribute('role','status');status.setAttribute('aria-live','polite');
         const snapshotInfo=add('span',undefined,summary);snapshotInfo.dataset.role='snapshot';snapshotInfo.hidden=true;snapshotInfo.style.display='none';
         const recordInfo=add('details',undefined,summary);recordInfo.dataset.role='record-info';recordInfo.hidden=true;recordInfo.style.cssText='display:none;margin-left:6px;vertical-align:top;max-width:100%;';add('summary','Record information',recordInfo).style.cursor='pointer';const recordInfoText=add('p',undefined,recordInfo);recordInfoText.style.margin='4px 0';
         const cacheNotice=add('p');cacheNotice.dataset.role='cache-notice';cacheNotice.hidden=true;cacheNotice.style.display='none';
@@ -803,7 +803,6 @@
             const labels={total:'combined resource total (sum of your personal resource records)',loot:'plundered resource record',villages:'villages plundered record',scavenge:'scavenged resource record'};
             const captions={total:'Total',loot:'Plundered',villages:'Villages plundered',scavenge:'Scavenged'},comparisons=[];
             for(const cell of todayCells||[]){
-                cell.element.title='';
                 if(todayPhase!=='ready'){cell.element.textContent=todayPhase==='loading'?'…':'—';continue;}
                 let reason='';
                 if(!model?.complete)reason='Load a complete ranking to compare with your own best-ever records.';
@@ -812,13 +811,11 @@
                 else if(!Number.isSafeInteger(ownRecord[cell.key])||ownRecord[cell.key]<=0)reason=`Your listed best-ever ${labels[cell.key]} is zero or unavailable; a percentage is undefined.`;
                 const percent=reason?'—':percentageFormat.format(todayData[cell.key]/ownRecord[cell.key]*100)+'%';
                 cell.element.textContent=`${todayData[cell.key].toLocaleString()} (${percent})`;
-                cell.element.title=reason||`Your best-ever ${captions[cell.key].toLowerCase()}: ${ownRecord[cell.key].toLocaleString()}`;
-                comparisons.push(`${captions[cell.key]}: ${reason||'your own best-ever record is '+ownRecord[cell.key].toLocaleString()+'.'}`);
+                comparisons.push(reason||`${captions[cell.key]} best: ${ownRecord[cell.key].toLocaleString()}.`);
             }
             comparisonInfo.hidden=todayPhase!=='ready';comparisonInfo.style.display=comparisonInfo.hidden?'none':'';
-            comparisonText.textContent=todayPhase==='ready'?`Percentages compare today's values with your own best-ever records.${model?.complete?' Snapshot'+(model.cached?' (cached)':'')+' loaded '+model.loadedTimeText+'.':''} Total compares with your best scavenged record plus your best plundered resource record, which may be from different dates. Percentages can exceed 100% when today exceeds a listed record. ${comparisons.join(' ')}`:'';
+            comparisonText.textContent=todayPhase==='ready'?`% of your own best records${model?.complete?' (snapshot '+model.loadedTimeText+')':''}. Total = best scavenged + best plundered; percentages may exceed 100%. ${[...new Set(comparisons)].join(' ')}`:'';
             todayStatus.textContent=todayPhase==='ready'?`Server ${todayData.date} ${todayData.time}`:todayPhase==='loading'?'Updating…':todayPhase==='idle'?'Not loaded.':'Unavailable'+(todayReason?': '+todayReason.replace(/^Today values unavailable:\s*/i,''):'');
-            todayStatus.title=todayPhase==='ready'?'Current-day values at server time.':'';
             refreshPanelTooltips();
         };
         const setToday=(phase,data=null,reason='')=>{todayPhase=phase;todayData=data;todayReason=reason;updateToday();};
@@ -894,15 +891,14 @@
             finally{window.clearTimeout(timer);control.signal.removeEventListener('abort',abortedUpdate);if(script){script.onload=script.onerror=null;script.remove();}if(window[UPDATE_LAUNCH_KEY]===state)delete window[UPDATE_LAUNCH_KEY];if(updateController===control)updateController=null;updateActions();}
         };
         const updateSnapshotInfo=()=>{
-            recordInfo.hidden=!model;recordInfo.style.display=model?'inline-block':'none';recordInfoText.textContent=model?(model.complete?`${model.saved?'Saved in this browser.':'Not saved in this browser.'} Snapshot load time: ${model.loadedTimeText}. Relative dates such as yesterday refer to that time. Personal records may come from different days. Click a village count to see its separate record date.`:'Incomplete preview: missing records are pending, world ranks are not final, and no complete snapshot has been saved.'):'';
+            recordInfo.hidden=!model;recordInfo.style.display=model?'inline-block':'none';recordInfoText.textContent=model?(model.complete?`${model.saved?'Saved in this browser.':'Not saved in this browser.'} Only players with listed resource records count. Relative dates use the snapshot load time shown above. Records may change during loading. Click village counts for their separate record dates.`:'Incomplete preview: missing records are pending, world ranks are not final, and no complete snapshot has been saved.'):'';
             snapshotInfo.hidden=!model;snapshotInfo.style.display=model?'':'none';
             if(!model)return;
             const mode=model.includeVillages?'Villages on':'Villages off';
             const nextMode=model.includeVillages!==includeVillages.checked?` Next refresh: village counts ${includeVillages.checked?'included':'not loaded'}.`:'';
-            if(!model.complete){snapshotInfo.title='No complete snapshot has been saved.';snapshotInfo.textContent=' '+mode+nextMode+' '+(model.stopped?'Incomplete preview — loading stopped. No complete snapshot was saved. World ranks and leader percentages are unavailable.':'Incomplete preview — loading continues in this page. Missing values are pending; world ranks and leader percentages appear only after completion.');return;}
+            if(!model.complete){snapshotInfo.textContent=' '+mode+nextMode+' '+(model.stopped?'Incomplete preview — loading stopped. No complete snapshot was saved. World ranks and leader percentages are unavailable.':'Incomplete preview — loading continues in this page. Missing values are pending; world ranks and leader percentages appear only after completion.');return;}
             const when=model.loadedTimeText;
             snapshotInfo.textContent=` · ${refreshing?'Refreshing · ':''}Loaded ${when} · ${mode}${model.saved?'':' · Not saved'}${nextMode}`;
-            snapshotInfo.title=`${model.saved?'Saved locally.':'Not saved.'} Relative dates use snapshot time.`;
             refreshPanelTooltips();
         };
         const prepare=(rows,meta)=>{
@@ -932,16 +928,15 @@
             const pages=Math.max(1,Math.ceil(entries.length/pageSize));page=Math.min(page,pages-1);
             view.disabled=false;view.value=viewName;
             if(isTribe){
-                add('p',"Tribe totals sum listed members' personal daily records, potentially from different dates. Players listed counts resource-record contributors, not the full tribe roster.",output);
-                add('p',`${model.unaffiliated} ${preview?'loaded ':''}player${model.unaffiliated===1?'':'s'} without a tribe excluded from the tribe ranking.${preview?' Tribe sums and player counts are provisional.':''}`,output);
+                add('p',`Totals sum listed contributors' records, not the full tribe roster; dates may differ. ${model.unaffiliated} unaffiliated player${model.unaffiliated===1?'':'s'} excluded.${preview?' Tribe sums and player counts are provisional.':''}`,output);
             }
             if(query||(!isTribe&&tribeOnly&&selectedTribe)) {
-                const summary=add('p',`${entries.length} of ${allEntries.length} ${isTribe?'tribes':'players'} match the current filters.${preview?' These loaded results are provisional.':' World ranks and leader percentages remain unchanged.'}`,output);summary.dataset.role='search-results';
+                const summary=add('p',`${entries.length}/${allEntries.length} ${isTribe?'tribes':'players'} shown · ${preview?'Provisional results':'World ranks/% unchanged'}.`,output);summary.dataset.role='search-results';
             }
             const controls=add('div',undefined,output);controls.dataset.role='pagination';controls.style.cssText='display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-bottom:6px;';
             output.append(todaySection);
             if(!entries.length)add('p',`No matching ${isTribe?'tribes':'players'}. Clear the search or adjust the filters.`,output);
-            const comparison=add('div',preview?'Changes: — (available after a complete load).':model.previous?`Changes since ${new Date(model.previous.loadedAt).toLocaleString()}${model.previous.saved===false?' (previous snapshot not saved in this browser)':''}.${isTribe?' Tribe changes include membership changes.':''}`:'Changes: — (no previous complete snapshot in this world and mode).',output);comparison.dataset.role='snapshot-comparison';comparison.style.cssText='font-size:90%;margin:4px 0;';
+            const comparison=add('div',preview?'Changes: — · Incomplete preview':model.previous?`Changes since ${new Date(model.previous.loadedAt).toLocaleString()}${model.previous.saved===false?' (previous snapshot not saved in this browser)':''}.${isTribe?' Includes membership changes.':''}`:'Changes: — · No matching previous snapshot',output);comparison.dataset.role='snapshot-comparison';comparison.style.cssText='font-size:90%;margin:4px 0;';
             const table=add('table',undefined,output);table.dataset.role='ranking-table';table.className='vis';table.style.width='100%';
             const head=add('thead',undefined,table),hr=add('tr',undefined,head);
             const headers=isTribe?['Rank','Tribe','Combined total','Plundered record','Villages plundered','Scavenged record',preview?'Players loaded':'Players listed']:['Rank','Player','Tribe','Combined total','Plundered record','Villages plundered','Resource date','Scavenged record','Date'];
@@ -954,7 +949,7 @@
                 if(key!=='total'&&row.pending?.[key])return '…';
                 return (key==='total'&&row.pending?.total?'≥ ':'')+row[key].toLocaleString();
             };
-            const dateCell=(row,key,pending,tr)=>{const cell=add('td',preview&&row.pending?.[pending]?'…':row[key],tr);if(model.complete)cell.title='Record date at snapshot load.';return cell;};
+            const dateCell=(row,key,pending,tr)=>add('td',preview&&row.pending?.[pending]?'…':row[key],tr);
             const change=(cell,row,kind)=>{
                 const delta=model.changes?.[viewName].get(String(row.id));if(!delta)return;
                 const value=kind==='rank'?delta.rankDelta:delta.totalDelta;
@@ -965,9 +960,9 @@
             };
             for(const row of entries.slice(page*pageSize,(page+1)*pageSize)){
                 const tr=add('tr',undefined,body);
-                if(isTribe&&viewer?.ally&&String(viewer.ally)!=='0'&&row.id===String(viewer.ally)){tr.className='lit2';tr.title='Your tribe';tr.tabIndex=-1;selfRow=tr;}
-                else if(!isTribe&&viewer&&row.id===String(viewer.id)){tr.className='lit';tr.title='Your player';tr.tabIndex=-1;selfRow=tr;}
-                else if(!isTribe&&viewer?.ally&&String(viewer.ally)!=='0'&&row.tribe?.id===String(viewer.ally)){tr.className='lit2';tr.title='Your tribe';}
+                if(isTribe&&viewer?.ally&&String(viewer.ally)!=='0'&&row.id===String(viewer.ally)){tr.className='lit2';tr.setAttribute('aria-label','Your tribe');tr.tabIndex=-1;selfRow=tr;}
+                else if(!isTribe&&viewer&&row.id===String(viewer.id)){tr.className='lit';tr.setAttribute('aria-label','Your player');tr.tabIndex=-1;selfRow=tr;}
+                else if(!isTribe&&viewer?.ally&&String(viewer.ally)!=='0'&&row.tribe?.id===String(viewer.ally)){tr.className='lit2';tr.setAttribute('aria-label','Your tribe');}
                 const rankCell=add('td',preview?'—':String(row.rank),tr);change(rankCell,row,'rank');link(add('td',undefined,tr),row);if(!isTribe)link(add('td',undefined,tr),row.tribe);
                 const total=add('td',undefined,tr);total.classList.add('nowrap');add('strong',number(row,'total'),total);
                 change(total,row,'total');
@@ -975,7 +970,7 @@
                 const villagePending=preview&&!isTribe&&row.pending?.villages;
                 const villageText=!model.includeVillages?'Not loaded':villagePending?'…':(preview&&isTribe?'≥ ':'')+row.villages.toLocaleString();
                 const villageDetail=!model.includeVillages?'Village counts not loaded.':villagePending?'Village record pending.':isTribe?`Members' village records: ${row.villages.toLocaleString()} · Mixed dates.`:`Village record: ${row.villages.toLocaleString()} · ${row.villagesDate}`;
-                const villages=add('td',villageText,tr);villages.classList.add('nowrap');villages.title=villageDetail;villages.setAttribute('aria-label',villageDetail);
+                const villages=add('td',villageText,tr);villages.classList.add('nowrap');villages.setAttribute('aria-label',villageDetail);
                 if(model.includeVillages&&!villagePending){villages.textContent='';const details=add('details',undefined,villages);details.dataset.role='village-details';const toggle=add('summary',villageText,details);toggle.style.cursor='pointer';toggle.setAttribute('aria-label',`Village record details: ${villageText}`);const text=add('div','',details);text.style.cssText='white-space:normal;max-width:28em;margin-top:4px;';details.ontoggle=()=>{text.textContent=details.open?villageDetail:'';};}
                 if(!isTribe)dateCell(row,'lootDate','loot',tr);
                 add('td',number(row,'scavenge'),tr).classList.add('nowrap');

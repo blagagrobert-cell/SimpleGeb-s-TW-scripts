@@ -87,7 +87,7 @@ test('tribe explanatory notes precede top pagination and table without duplicate
   h.panel.querySelector('[data-action="load"]').click();h.finish();await settled(h);
   const view=h.panel.querySelector('[data-field="view"]');view.value='tribes';view.dispatchEvent(new h.dom.window.Event('change'));
   const nav=h.panel.querySelector('[data-role="pagination"]'),table=h.panel.querySelector('table');
-  const note=[...h.panel.querySelectorAll('p')].find(p=>/without a tribe excluded/.test(p.textContent));
+  const note=[...h.panel.querySelectorAll('p')].find(p=>/unaffiliated players excluded/.test(p.textContent));
   assert.ok(note);assert.ok(nav);assert.ok(note.compareDocumentPosition(nav)&h.dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
   assert.ok(nav.compareDocumentPosition(table)&h.dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
   assert.equal(h.panel.querySelectorAll('[data-role="pagination"]').length,1);

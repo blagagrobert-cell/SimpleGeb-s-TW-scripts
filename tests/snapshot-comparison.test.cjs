@@ -31,7 +31,7 @@ test('tribe changes include rank movement and new tribes based on independent co
  assert.deepEqual(result.tribes.get('1'),{isNew:false,totalDelta:-200,rankDelta:-1});assert.deepEqual(result.tribes.get('2'),{isNew:false,totalDelta:200,rankDelta:1});assert.deepEqual(result.tribes.get('3'),{isNew:true});
 });
 test('no prior snapshot and mode-mismatched history never invent zero changes or New',async()=>{
- for(const previous of [undefined,{rows:old(),loadedAt:stamp,includeVillages:false}]){const x=setup({read:async()=>({rows:fresh(),loadedAt:stamp+10000,includeVillages:true,previous}),write:async()=>{}});try{await until(()=>changes(x.panel).length===3);assert.equal(x.panel.querySelector('[data-role="rank-change"]'),null);assert.match(x.panel.querySelector('[data-role="snapshot-comparison"]').textContent,/—.*no previous/);}finally{x.dom.window.close();}}
+ for(const previous of [undefined,{rows:old(),loadedAt:stamp,includeVillages:false}]){const x=setup({read:async()=>({rows:fresh(),loadedAt:stamp+10000,includeVillages:true,previous}),write:async()=>{}});try{await until(()=>changes(x.panel).length===3);assert.equal(x.panel.querySelector('[data-role="rank-change"]'),null);assert.match(x.panel.querySelector('[data-role="snapshot-comparison"]').textContent,/—.*No matching previous/);}finally{x.dom.window.close();}}
 });
 test('successful writes use the cache-returned prior snapshot, not an outdated displayed snapshot',async()=>{
  const authoritative={rows:rank([row(1,240)]),loadedAt:stamp+1000,includeVillages:true};const x=setup({read:async()=>({rows:old(),loadedAt:stamp,includeVillages:true}),write:async()=>({previous:authoritative})},async()=>fresh());
@@ -49,7 +49,7 @@ test('cancelled loads keep the previous comparison and never write a replacement
 });
 test('previews never show changes and snapshot order does not depend on wall-clock ordering',async()=>{
  let options;const pending=new Promise(()=>{}),x=setup({read:async()=>null,write:async()=>{}},value=>{options=value;return pending;});
- try{await new Promise(setImmediate);x.panel.querySelector('[data-action="load"]').click();options.onPreview({rows:fresh(),complete:false,previous:{rows:old(),loadedAt:stamp,includeVillages:true}});assert.equal(x.panel.querySelector('[data-role="rank-change"]'),null);assert.match(x.panel.querySelector('[data-role="snapshot-comparison"]').textContent,/after a complete load/);}finally{x.dom.window.close();}
+ try{await new Promise(setImmediate);x.panel.querySelector('[data-action="load"]').click();options.onPreview({rows:fresh(),complete:false,previous:{rows:old(),loadedAt:stamp,includeVillages:true}});assert.equal(x.panel.querySelector('[data-role="rank-change"]'),null);assert.match(x.panel.querySelector('[data-role="snapshot-comparison"]').textContent,/Incomplete preview/);}finally{x.dom.window.close();}
  const y=setup({read:async()=>({rows:fresh(),loadedAt:stamp,includeVillages:true,previous:{rows:old(),loadedAt:stamp+10000,includeVillages:true}}),write:async()=>{}});
  try{await until(()=>changes(y.panel).length===3);assert.equal(changes(y.panel)[0].total,'+150');}finally{y.dom.window.close();}
 });

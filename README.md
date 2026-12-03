@@ -44,7 +44,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel title includes its running version, for example **Combined daily records v0.9.8**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
+The panel title includes its running version, for example **Combined daily records v0.10.0**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
 
 Use **Update** beside the version to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -138,9 +138,7 @@ The plundered record, scavenged record and combined total each show a percentage
 
 ### Plundered village records
 
-Click a village count to expand its separate record date and snapshot context. **Record information** beside the snapshot explains storage and relative dates. These native disclosures work by click or keyboard without hover. The panel also registers its dynamic tooltip text with Tribal Wars' tooltip API when available; mobile or unavailable tooltip support does not hide the clickable information.
-
-Plundered resources are displayed as **resources (percentage of resource leader)**, for example `153,751 (80.53%)`. **Villages plundered** has its own adjacent column, before **Resource date** in the individual view. Resource date belongs to the resource-plunder record; hover over the village count for its separate record date. The village count is the player's separate best-ever **Villages plundered** daily record, joined by player ID. It may come from a different day than the resource record; hover over the village count for its date. Village counts do not contribute to resource totals or affect rank. A player with only a villages-plundered record is not added to the combined resource ranking.
+Plundered resources show **resources (percentage of resource leader)**, for example `153,751 (80.53%)`. The adjacent **Villages plundered** column contains the separate best-day village count, joined by player ID. Click it for its record date, which may differ from the resource record's **Resource date**. Counts do not contribute to resource totals or rank, and village-only players are excluded from the resource ranking. Shared snapshot/date caveats remain in the clickable information disclosure; repeated hover popups are removed.
 
 ### Loading time and controls
 

@@ -25,9 +25,9 @@ test('today percentages use the viewer records for every column and survive trib
   await show(h);
   assert.deepEqual(display(h.panel),['65 (43.33%)','30 (60%)','10 (50%)','35 (35%)']);
   const cells=h.panel.querySelectorAll('[data-role="personal-today"] tbody td');
-  assert.match(cells[1].title,/your.*(?:best-ever|personal)/i);assert.doesNotMatch(cells[1].title,/snapshot/i);
+  assert.ok([...cells].every(cell=>!cell.hasAttribute('title')));
   const info=h.panel.querySelector('[data-role="today-comparison-info"]');assert.equal(info.hidden,false);assert.equal(info.open,false);
-  info.querySelector('summary').click();assert.equal(info.open,true);assert.match(info.textContent,/your own best-ever records/);assert.ok(info.textContent.includes(new Date(stamp).toLocaleString()));assert.match(info.textContent,/Total: your own best-ever record is 150/);assert.match(info.textContent,/Villages plundered: your own best-ever record is 20/);assert.match(info.textContent,/exceed 100%/);
+  info.querySelector('summary').click();assert.equal(info.open,true);assert.match(info.textContent,/your own best records/);assert.ok(info.textContent.includes(new Date(stamp).toLocaleString()));assert.match(info.textContent,/Total best: 150/);assert.match(info.textContent,/Villages plundered best: 20/);assert.match(info.textContent,/exceed 100%/);
   const search=h.panel.querySelector('[data-field="search"]');search.value='Leader';h.panel.querySelector('[data-role="search-form"]').dispatchEvent(new h.dom.window.Event('submit',{cancelable:true}));
   const view=h.panel.querySelector('[data-field="view"]');view.value='tribes';view.dispatchEvent(new h.dom.window.Event('change'));
   assert.deepEqual(display(h.panel),['65 (43.33%)','30 (60%)','10 (50%)','35 (35%)']);
@@ -48,9 +48,9 @@ test('missing own records, zero records and unloaded village records have no inv
  for(const options of [{rows:[leader]},{rows:[{...best,total:0,loot:0,scavenge:0,villages:0}]},{rows:[best],includeVillages:false}]){
   const h=setup(options);try{
    await show(h);const cells=h.panel.querySelectorAll('[data-role="personal-today"] tbody td');
-   if(options.includeVillages===false){assert.deepEqual(display(h.panel),['65 (43.33%)','30 (60%)','10 (—)','35 (35%)']);assert.match(cells[3].title,/village.*not loaded/i);}
-   else{assert.deepEqual(display(h.panel),['65 (—)','30 (—)','10 (—)','35 (—)']);assert.match(cells[1].title,options.rows[0].id==='99'?/zero/i:/not listed|no listed|unavailable/i);}
-   const info=h.panel.querySelector('[data-role="today-comparison-info"]');info.querySelector('summary').click();assert.equal(info.open,true);assert.match(info.textContent,options.includeVillages===false?/village.*not loaded/i:options.rows[0].id==='99'?/zero/i:/no listed|unavailable/i);
+   if(options.includeVillages===false){assert.deepEqual(display(h.panel),['65 (43.33%)','30 (60%)','10 (—)','35 (35%)']);assert.equal(cells[3].hasAttribute('title'),false);}
+   else{assert.deepEqual(display(h.panel),['65 (—)','30 (—)','10 (—)','35 (—)']);assert.equal(cells[1].hasAttribute('title'),false);}
+   const info=h.panel.querySelector('[data-role="today-comparison-info"]');info.querySelector('summary').click();assert.equal(info.open,true);assert.match(info.textContent,options.includeVillages===false?/village.*not loaded/i:options.rows[0].id==='99'?/zero/i:/no listed|unavailable/i);if(options.rows[0].id===leader.id)assert.equal(info.textContent.split('Your player has no listed record').length-1,1);
   }finally{h.dom.window.close();}
  }
 });
@@ -80,7 +80,7 @@ test('a cached comparison stays tied to the retained snapshot until fresh comple
   await show(h);h.panel.querySelector('[data-action="refresh"]').click();
   for(const [type,value]of [['scavenge',35],['loot_res',30],['loot_vil',10]])options.onFirstPage({type,document:nativeDocument(type,value)});
   assert.deepEqual(display(h.panel),['65 (43.33%)','30 (60%)','10 (50%)','35 (35%)']);
-  assert.match(h.panel.querySelector('[data-role="today-comparison-info"]').textContent,/Snapshot \(cached\)/i);
+  assert.match(h.panel.querySelector('[data-role="today-comparison-info"]').textContent,/snapshot/i);
   finish([{...best,total:300,scavenge:200,loot:100,villages:40}]);await tick();
   assert.deepEqual(display(h.panel),['65 (21.67%)','30 (30%)','10 (25%)','35 (17.5%)']);
   assert.doesNotMatch(h.panel.querySelector('[data-role="today-comparison-info"]').textContent,/cached/i);

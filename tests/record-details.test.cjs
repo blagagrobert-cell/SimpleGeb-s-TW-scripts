@@ -15,11 +15,12 @@ test('record dates and snapshot context are available through native clickable d
   assert.match(panel.querySelector('[data-role="actions"]').textContent,/Members only/);assert.equal(panel.querySelector('[data-field="request-interval"]').getAttribute('aria-label'),'Request interval in milliseconds');assert.equal(panel.querySelector('[data-field="view"]').options[0].textContent,'Players');assert.equal(panel.querySelector('[data-field="page-size"]').getAttribute('aria-label'),'Players per page');
   const details=panel.querySelector('[data-role="village-details"]');assert.ok(details);assert.equal(details.firstElementChild.tagName,'SUMMARY');assert.equal(details.firstElementChild.textContent,'2,204');
   details.open=true;details.dispatchEvent(new dom.window.Event('toggle'));
-  assert.match(details.textContent,/27\.11\.2026/);assert.doesNotMatch(details.textContent,/Snapshot load time/);assert.match(info.textContent,/different days/);assert.equal(details.parentElement.title,'Village record: 2,204 · 27.11.2026');
+  assert.match(details.textContent,/27\.11\.2026/);assert.doesNotMatch(details.textContent,/Snapshot load time/);assert.match(info.textContent,/Only players with listed resource records/);assert.equal(details.parentElement.hasAttribute('title'),false);assert.match(details.parentElement.getAttribute('aria-label'),/27\.11\.2026/);
+  assert.equal(panel.querySelector('[data-role="snapshot"]').hasAttribute('title'),false);assert.equal(panel.querySelector('[role="status"]').hasAttribute('title'),false);assert.equal(panel.querySelector('tbody tr').cells[8].hasAttribute('title'),false);assert.match(panel.textContent,/dates may differ/);
   details.open=false;details.dispatchEvent(new dom.window.Event('toggle'));assert.equal(details.textContent,'2,204');
  }finally{dom.window.close();}
 });
-test('dynamic native tooltips are initialized with escaped text and a missing or failing API leaves disclosures usable',async()=>{
+test('only actionable native tooltips remain and a missing or failing API leaves safe disclosures usable',async()=>{
  for(const native of ['available','throws','missing']){
   const dom=new JSDOM('<div id="content_value"></div>',{url:base}),calls=[];
   if(native!=='missing')dom.window.UI={updateToolTip(element,text){calls.push([element,text]);if(native==='throws')throw Error('Unsupported tooltip');element.title=text;}};
@@ -27,7 +28,7 @@ test('dynamic native tooltips are initialized with escaped text and a missing or
    mount(dom.window,{read:async()=>({rows:[{...row,villagesDate:'<img src=x onerror=alert(1)>'}],loadedAt:Date.now(),includeVillages:true}),write:async()=>{}},()=>{throw Error('Unexpected load');});await tick();
    const panel=dom.window.document.getElementById('sg-combined-records'),details=panel.querySelector('[data-role="village-details"]');
    details.open=true;details.dispatchEvent(new dom.window.Event('toggle'));assert.match(details.textContent,/<img/);assert.equal(details.querySelector('img'),null);
-   if(native==='available'){const village=calls.find(([element])=>element===details.parentElement);assert.ok(village);assert.match(village[1],/&lt;img/);assert.doesNotMatch(village[1],/<img/);assert.ok(calls.every(([element])=>panel.contains(element)||element.closest('#sg-combined-records')));}
+   if(native==='available'){assert.equal(calls.some(([element])=>element===details.parentElement),false);assert.ok(calls.some(([element])=>element.dataset.action==='self'));assert.ok(calls.every(([element])=>panel.contains(element)||element.closest('#sg-combined-records')));}
   }finally{dom.window.close();}
  }
 });

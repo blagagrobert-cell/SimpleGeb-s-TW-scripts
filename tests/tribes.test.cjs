@@ -47,8 +47,8 @@ test('tribe view has global tribe percentages, listed player count and no aggreg
   assert.equal(rows[1].cells[3].textContent,'50 (50%)');assert.equal(rows[1].cells[4].textContent,'7');
   assert.match(rows[1].cells[5].textContent,/50 \(25%\)/);
   assert.doesNotMatch(panel.querySelector('table').textContent,/01\.12\.2026/);
-  assert.match(rows[0].cells[4].title,/sum|members/i);assert.match(panel.textContent,/different dates|different days/i);
-  assert.match(panel.textContent,/1 player.*without.*tribe.*excluded/i);
+  assert.match(rows[0].cells[4].getAttribute('aria-label'),/members/i);assert.match(panel.textContent,/dates may differ/i);
+  assert.match(panel.textContent,/1 unaffiliated player excluded/i);
   assert.ok(rows[0].classList.contains('lit2'));
   view(dom,panel,'players');assert.equal(panel.querySelectorAll('tbody tr').length,4);
   assert.equal(requests(),3);
