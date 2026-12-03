@@ -19,6 +19,8 @@ No script currently has approval evidence, so `live` starts without scripts. Its
 
 The proposed 300 ms/three-request profile is not an approved limit. The current public sources do not publish a numerical rate that can be asserted as approved. Reviewers must decide whether the profile, pagination batching and retry behavior are acceptable.
 
+The in-game Script Library Rules were read on Beta zz1 on 2026-12-03. They explicitly prohibit collecting world data more than once per hour; the Library candidate therefore enforces a persistent shared hourly admission guard. This observed collection restriction does not approve any particular per-request spacing, concurrency, batching, personal-page reads or total volume. See the [frozen v0.10.7 submission evidence](submissions/combined-daily-records-v0.10.7/README.md). Author licence acceptance and final submission remain manual steps.
+
 Generate and narrowly verify the candidate after changing shared source, edition configuration or version:
 
 ```sh

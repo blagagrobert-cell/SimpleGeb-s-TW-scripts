@@ -12,6 +12,8 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
+The [v0.10.7 submission packet](docs/submissions/combined-daily-records-v0.10.7/README.md) records the exact frozen Library file, in-game rules review, copy-ready message and offline validation. Build its ZIP with `python3 tools/prepare-submission.py`. Live runtime verification remains incomplete; the packet states that limitation and leaves author licence acceptance and final submission to the owner.
+
 ## Combined daily records
 
 For each player, adds their best-ever single-day **resources scavenged** record to their best-ever single-day **resources plundered** record, then ranks players by the total, descending. These records may have been achieved on different dates. This does **not** show resources earned together on one day.

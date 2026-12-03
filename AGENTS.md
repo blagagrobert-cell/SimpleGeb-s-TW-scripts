@@ -4,6 +4,7 @@
 
 - `acceptance` holds unapproved candidates, including the reproducibly generated `scripts/library/combined-records.js`. `live` holds approved artifacts only; it currently has none. Passing CI is not approval. Follow `docs/approval-workflow.md` and never automatically promote candidates to live.
 - The Library candidate enforces our proposed 300 ms/three-request bounds. These are not verified official numeric limits. Keep its separate settings and absence of external updater/opening requests; regenerate it after source changes and verify with `npm run check:library`.
+- Beta's in-game Script Library Rules were read on 2026-12-03 at Settings → Community Scripts Author → Script Library Rules. They prohibit world-data collection more than once per hour. Preserve the Library's persistent atomic world-admission guard across ranking modes, map refresh, cancellation, failure, reload and tabs; the full ranking/map tail shares one admission. Do not equate this observed hourly restriction with approval of the proposed per-request pace or batching. Submission/licence acceptance remain manual owner actions.
 
 - Automatic entries support both the legacy `codex/combined-records` jsDelivr URL and an immutable bootstrap URL marked `?sg_latest=1`. Both resolve `refs/heads/release/combined-records` and load immutable release code. Keep both branches available; deleting or renaming them breaks saved entries.
 - Preserve the automatic launcher URL during routine updates. Do not replace it with a commit pin. Keep the optional fixed-version launcher separate.
