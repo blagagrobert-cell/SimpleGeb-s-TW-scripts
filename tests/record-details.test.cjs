@@ -11,9 +11,11 @@ test('record dates and snapshot context are available through native clickable d
   mount(dom.window,{read:async()=>({rows:[row],loadedAt:Date.UTC(2026,11,2,12),includeVillages:true}),write:async()=>{}},()=>{throw Error('Unexpected load');});await tick();
   const panel=dom.window.document.getElementById('sg-combined-records'),info=panel.querySelector('[data-role="record-info"]');
   assert.ok(info);assert.equal(info.firstElementChild.tagName,'SUMMARY');assert.match(info.textContent,/Relative dates/);
+  assert.match(panel.querySelector('[role="status"]').textContent,/^Cached · 1 players$/);assert.match(panel.querySelector('[data-role="snapshot"]').textContent,/Loaded .* · Villages on/);
+  assert.match(panel.querySelector('[data-role="actions"]').textContent,/Members only/);assert.equal(panel.querySelector('[data-field="request-interval"]').getAttribute('aria-label'),'Request interval in milliseconds');assert.equal(panel.querySelector('[data-field="view"]').options[0].textContent,'Players');assert.equal(panel.querySelector('[data-field="page-size"]').getAttribute('aria-label'),'Players per page');
   const details=panel.querySelector('[data-role="village-details"]');assert.ok(details);assert.equal(details.firstElementChild.tagName,'SUMMARY');assert.equal(details.firstElementChild.textContent,'2,204');
   details.open=true;details.dispatchEvent(new dom.window.Event('toggle'));
-  assert.match(details.textContent,/27\.11\.2026/);assert.match(details.textContent,/Snapshot load time/);assert.match(details.textContent,/different day/);
+  assert.match(details.textContent,/27\.11\.2026/);assert.doesNotMatch(details.textContent,/Snapshot load time/);assert.match(info.textContent,/different days/);assert.equal(details.parentElement.title,'Village record: 2,204 · 27.11.2026');
   details.open=false;details.dispatchEvent(new dom.window.Event('toggle'));assert.equal(details.textContent,'2,204');
  }finally{dom.window.close();}
 });

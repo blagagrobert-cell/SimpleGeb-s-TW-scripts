@@ -32,7 +32,7 @@ test('percentage rounding, grouping and snapshot tooltip text survive local rere
     const row=rows[i],percent=row.total===1000000?'100%':Math.min(99.99,row.total/1000000*100).toLocaleString(undefined,{maximumFractionDigits:2})+'%';
     assert.equal(displayed[i].cells[3].textContent,row.total.toLocaleString()+' ('+percent+')');
     assert.equal(displayed[i].cells[4].textContent,'0 (—)');
-    for(const column of [5,6,8])assert.ok(displayed[i].cells[column].title.includes(new Date(loadedAt).toLocaleString()));
+    assert.ok(panel.querySelector('[data-role="record-info"]').textContent.includes(new Date(loadedAt).toLocaleString()));for(const column of [6,8])assert.match(displayed[i].cells[column].title,/snapshot/);
    }
   };
   check();const size=panel.querySelector('[data-field="page-size"]');size.value='50';size.dispatchEvent(new dom.window.Event('change'));check();

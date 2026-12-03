@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.9.8
+/* Simple Geb — Combined daily records v0.9.9
  * Script Library review candidate. Standalone ranking reads stay on the game origin.
  * The optional hosted entry resolves a public GitHub release and loads it through jsDelivr.
  * No automatic game actions.
@@ -6,7 +6,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.9.8',UPDATE_LAUNCH_KEY='__sgCombinedRecordsUpdateV1';
+    const VERSION='0.9.9',UPDATE_LAUNCH_KEY='__sgCombinedRecordsUpdateV1';
     // Keep this protocol stable: an older cached entry can launch a newer immutable file.
     const LATEST_LAUNCH_KEY='__sgCombinedRecordsLatestV1';
     const browser=typeof module!=='undefined'&&module.exports?null:typeof window!=='undefined'?window:null;
@@ -19,7 +19,9 @@
         if(!script?.src)return false;
         try{
             const url=new URL(script.src);
-            return url.origin==='https://cdn.jsdelivr.net'&&!url.username&&!url.password&&decodeURIComponent(url.pathname)==='/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@codex/combined-records/scripts/combined-records.js';
+            if(url.origin!=='https://cdn.jsdelivr.net'||url.username||url.password)return false;
+            const path=decodeURIComponent(url.pathname);
+            return path==='/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@codex/combined-records/scripts/combined-records.js'||url.searchParams.get('sg_latest')==='1'&&/^\/gh\/blagagrobert-cell\/SimpleGeb-s-TW-scripts@[a-f0-9]{40}\/scripts\/combined-records\.js$/.test(path);
         }catch{return false;}
     }
     function launchLatest(window){
@@ -635,9 +637,15 @@
         }
         if(candidates.length!==1)throw new Error('Today values unavailable: own current-day score is missing or ambiguous.');
         const score=candidates[0];
-        const dateText=document.querySelector('#serverDate')?.textContent.trim(),time=document.querySelector('#serverTime')?.textContent.trim();
+        const dateText=document.querySelector('#serverDate')?.textContent.trim(),timeText=document.querySelector('#serverTime')?.textContent.trim();
         const match=/^(\d{1,2})([./])(\d{1,2})\2(\d{4})$/.exec(dateText||'');
-        if(!match||!/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(time||''))throw new Error('Today values unavailable: unsupported server date or time.');
+        // Raw responses may use H:mm:ss before the game's clock script pads the hour.
+        const timeMatch=/^([01]?\d|2[0-3]):([0-5]\d):([0-5]\d)$/.exec(timeText||'');
+        if(!match||!timeMatch){
+            const diagnostic=value=>value===undefined?'missing':value===''?'empty':value.length<=48&&/^[\d\s./:\-]+$/.test(value)?value:'unsupported text';
+            throw new Error(`Today values unavailable: unsupported server date or time (date="${diagnostic(dateText)}", time="${diagnostic(timeText)}").`);
+        }
+        const time=timeMatch[1].padStart(2,'0')+':'+timeMatch[2]+':'+timeMatch[3];
         const day=Number(match[1]),month=Number(match[3]),year=Number(match[4]),date=new Date(Date.UTC(year,month-1,day));
         if(year<1970||date.getUTCFullYear()!==year||date.getUTCMonth()!==month-1||date.getUTCDate()!==day)throw new Error('Today values unavailable: invalid server date.');
         return {type,value:parseScore(score.textContent),date:`${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`,time};
@@ -740,23 +748,25 @@
         const snapshotInfo=add('span',undefined,summary);snapshotInfo.dataset.role='snapshot';snapshotInfo.hidden=true;snapshotInfo.style.display='none';
         const recordInfo=add('details',undefined,summary);recordInfo.dataset.role='record-info';recordInfo.hidden=true;recordInfo.style.cssText='display:none;margin-left:6px;vertical-align:top;max-width:100%;';add('summary','Record information',recordInfo).style.cursor='pointer';const recordInfoText=add('p',undefined,recordInfo);recordInfoText.style.margin='4px 0';
         const cacheNotice=add('p');cacheNotice.dataset.role='cache-notice';cacheNotice.hidden=true;cacheNotice.style.display='none';
-        const actions=add('div');actions.dataset.role='actions';actions.style.cssText='display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;';
+        const actions=add('div');actions.dataset.role='actions';actions.style.cssText='display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;';
         const buttons=add('div',undefined,actions);buttons.style.cssText='display:flex;align-items:center;gap:4px;';
         const load=add('button','Load rankings',buttons);load.dataset.action='load';load.type='button';
         const refresh=add('button','Refresh',buttons);refresh.dataset.action='refresh';refresh.type='button';refresh.hidden=true;refresh.style.display='none';
         const cancel=add('button','Cancel',buttons);cancel.dataset.action='cancel';cancel.type='button';cancel.disabled=true;
         const close=add('button','Close',buttons);close.dataset.action='close';close.type='button';
         const viewLabel=add('label','View ',actions),view=add('select',undefined,viewLabel);view.dataset.field='view';view.name='sg-record-view';view.disabled=true;
-        for(const [value,title] of [['players','Individual players'],['tribes','Per tribe']]){const option=add('option',title,view);option.value=value;}
+        for(const [value,title] of [['players','Players'],['tribes','Tribes']]){const option=add('option',title,view);option.value=value;}
         const tribeFilter=add('div',undefined,actions);tribeFilter.dataset.role='tribe-filter';tribeFilter.style.cssText='display:inline-flex;align-items:center;gap:4px;';
-        const tribeLabel=add('label',undefined,tribeFilter),only=add('input',undefined,tribeLabel);only.type='checkbox';only.name='sg-tribe-members';only.dataset.field='tribe-only';tribeLabel.append(document.createTextNode('Show just tribe members'));
+        const tribeLabel=add('label',undefined,tribeFilter),only=add('input',undefined,tribeLabel);only.type='checkbox';only.name='sg-tribe-members';only.dataset.field='tribe-only';tribeLabel.append(document.createTextNode('Members only'));
         const tribeSelect=add('select',undefined,tribeFilter);tribeSelect.dataset.field='tribe';tribeSelect.name='sg-filter-tribe';tribeSelect.setAttribute('aria-label','Filter tribe');
-        const villageLabel=add('label',undefined,actions),includeVillages=add('input',undefined,villageLabel);includeVillages.type='checkbox';includeVillages.name='sg-include-villages';includeVillages.dataset.field='include-villages';includeVillages.checked=true;villageLabel.append(document.createTextNode('Load village counts'));
-        const intervalLabel=add('label','Request interval ',actions),requestInterval=add('select',undefined,intervalLabel);requestInterval.name='sg-request-interval';requestInterval.dataset.field='request-interval';
-        for(const [value,title] of [[300,'300 ms (previous)'],[100,'100 ms (trial)'],[50,'50 ms (trial)'],[25,'25 ms (trial)']]){const option=add('option',title,requestInterval);option.value=String(value);}
-        const maximumLabel=add('label','Maximum requests ',actions),maximumRequests=add('select',undefined,maximumLabel);maximumRequests.name='sg-maximum-requests';maximumRequests.dataset.field='maximum-requests';
-        for(const [value,title] of [[64,'64 (trial)'],[32,'32 (trial)'],[18,'18 (trial)'],[6,'6'],[3,'3 (previous)']]){const option=add('option',title,maximumRequests);option.value=String(value);}
+        const villageLabel=add('label',undefined,actions),includeVillages=add('input',undefined,villageLabel);includeVillages.type='checkbox';includeVillages.name='sg-include-villages';includeVillages.dataset.field='include-villages';includeVillages.checked=true;villageLabel.append(document.createTextNode('Villages'));
+        const intervalLabel=add('label','Interval ',actions),requestInterval=add('select',undefined,intervalLabel);requestInterval.name='sg-request-interval';requestInterval.dataset.field='request-interval';
+        for(const value of [300,100,50,25]){const option=add('option',`${value} ms`,requestInterval);option.value=String(value);}
+        const maximumLabel=add('label','Max requests ',actions),maximumRequests=add('select',undefined,maximumLabel);maximumRequests.name='sg-maximum-requests';maximumRequests.dataset.field='maximum-requests';
+        for(const value of [64,32,18,6,3]){const option=add('option',String(value),maximumRequests);option.value=String(value);}
         const output=add('div');
+        view.setAttribute('aria-label','Ranking view');only.setAttribute('aria-label','Show only members of the selected tribe');includeVillages.setAttribute('aria-label','Load village counts');requestInterval.setAttribute('aria-label','Request interval in milliseconds');maximumRequests.setAttribute('aria-label','Maximum concurrent requests');
+        requestInterval.style.width='6em';maximumRequests.style.width='5em';
         let controller=null,todayController=null,ticker=null,epoch=0,todayEpoch=0,model=null,lastComplete=null,refreshing=false,page=0,pageSize=25,viewName='players',tribeOnly=false,lastFetchStartedAt=null,requestDelay=50,requestMaximum=32;
         requestInterval.onchange=()=>{const value=Number(requestInterval.value);if(!controller&&!todayController&&!updateController&&[25,50,100,300].includes(value)){requestDelay=value;saveSettings();}requestInterval.value=String(requestDelay);};
         maximumRequests.onchange=()=>{const value=Number(maximumRequests.value);if(!controller&&!todayController&&!updateController&&[3,6,18,32,64].includes(value)){requestMaximum=value;saveSettings();}maximumRequests.value=String(requestMaximum);};
@@ -802,13 +812,13 @@
                 else if(!Number.isSafeInteger(ownRecord[cell.key])||ownRecord[cell.key]<=0)reason=`Your listed best-ever ${labels[cell.key]} is zero or unavailable; a percentage is undefined.`;
                 const percent=reason?'—':percentageFormat.format(todayData[cell.key]/ownRecord[cell.key]*100)+'%';
                 cell.element.textContent=`${todayData[cell.key].toLocaleString()} (${percent})`;
-                cell.element.title=reason||`Compared with your own best-ever ${labels[cell.key]} (${ownRecord[cell.key].toLocaleString()}) in the ${model.cached?'cached ':''}complete snapshot loaded ${model.loadedTimeText}.`;
+                cell.element.title=reason||`Your best-ever ${captions[cell.key].toLowerCase()}: ${ownRecord[cell.key].toLocaleString()}`;
                 comparisons.push(`${captions[cell.key]}: ${reason||'your own best-ever record is '+ownRecord[cell.key].toLocaleString()+'.'}`);
             }
             comparisonInfo.hidden=todayPhase!=='ready';comparisonInfo.style.display=comparisonInfo.hidden?'none':'';
             comparisonText.textContent=todayPhase==='ready'?`Percentages compare today's values with your own best-ever records.${model?.complete?' Snapshot'+(model.cached?' (cached)':'')+' loaded '+model.loadedTimeText+'.':''} Total compares with your best scavenged record plus your best plundered resource record, which may be from different dates. Percentages can exceed 100% when today exceeds a listed record. ${comparisons.join(' ')}`:'';
             todayStatus.textContent=todayPhase==='ready'?`Server ${todayData.date} ${todayData.time}`:todayPhase==='loading'?'Updating…':todayPhase==='idle'?'Not loaded.':'Unavailable'+(todayReason?': '+todayReason.replace(/^Today values unavailable:\s*/i,''):'');
-            todayStatus.title=todayPhase==='ready'?'Current-day personal values at the displayed server time; not best-ever records.':todayReason;
+            todayStatus.title=todayPhase==='ready'?'Current-day values at server time.':'';
             refreshPanelTooltips();
         };
         const setToday=(phase,data=null,reason='')=>{todayPhase=phase;todayData=data;todayReason=reason;updateToday();};
@@ -887,12 +897,12 @@
             recordInfo.hidden=!model;recordInfo.style.display=model?'inline-block':'none';recordInfoText.textContent=model?(model.complete?`${model.saved?'Saved in this browser.':'Not saved in this browser.'} Snapshot load time: ${model.loadedTimeText}. Relative dates such as yesterday refer to that time. Personal records may come from different days. Click a village count to see its separate record date.`:'Incomplete preview: missing records are pending, world ranks are not final, and no complete snapshot has been saved.'):'';
             snapshotInfo.hidden=!model;snapshotInfo.style.display=model?'':'none';
             if(!model)return;
-            const mode=model.includeVillages?'Village counts included.':'Village counts not loaded.';
+            const mode=model.includeVillages?'Villages on':'Villages off';
             const nextMode=model.includeVillages!==includeVillages.checked?` Next refresh: village counts ${includeVillages.checked?'included':'not loaded'}.`:'';
             if(!model.complete){snapshotInfo.title='No complete snapshot has been saved.';snapshotInfo.textContent=' '+mode+nextMode+' '+(model.stopped?'Incomplete preview — loading stopped. No complete snapshot was saved. World ranks and leader percentages are unavailable.':'Incomplete preview — loading continues in this page. Missing values are pending; world ranks and leader percentages appear only after completion.');return;}
             const when=model.loadedTimeText;
-            snapshotInfo.textContent=` ${refreshing?'Displaying saved data while refreshing · ':''}Last loaded ${when} · ${mode}${model.saved?'':' Not saved in this browser.'}${nextMode}`;
-            snapshotInfo.title=`${model.saved?'Saved in this browser.':'Not saved in this browser.'} Relative dates such as yesterday refer to this snapshot's load time.`;
+            snapshotInfo.textContent=` · ${refreshing?'Refreshing · ':''}Loaded ${when} · ${mode}${model.saved?'':' · Not saved'}${nextMode}`;
+            snapshotInfo.title=`${model.saved?'Saved locally.':'Not saved.'} Relative dates use snapshot time.`;
             refreshPanelTooltips();
         };
         const prepare=(rows,meta)=>{
@@ -944,13 +954,14 @@
                 if(key!=='total'&&row.pending?.[key])return '…';
                 return (key==='total'&&row.pending?.total?'≥ ':'')+row[key].toLocaleString();
             };
-            const dateCell=(row,key,pending,tr)=>{const cell=add('td',preview&&row.pending?.[pending]?'…':row[key],tr);if(model.complete)cell.title=`Record date as displayed at snapshot load time: ${model.loadedTimeText}. Relative dates refer to that snapshot.`;return cell;};
+            const dateCell=(row,key,pending,tr)=>{const cell=add('td',preview&&row.pending?.[pending]?'…':row[key],tr);if(model.complete)cell.title='Record date at snapshot load.';return cell;};
             const change=(cell,row,kind)=>{
                 const delta=model.changes?.[viewName].get(String(row.id));if(!delta)return;
                 const value=kind==='rank'?delta.rankDelta:delta.totalDelta;
                 const text=delta.isNew?'New':kind==='rank'?(value>0?'↑'+value.toLocaleString():value<0?'↓'+(-value).toLocaleString():'='):(value>0?'+':'')+value.toLocaleString();
                 const label=delta.isNew?'New entry since the previous complete snapshot':kind==='rank'?(value>0?`Rank improved by ${value}`:value<0?`Rank fell by ${-value}`:'Rank unchanged'):`Total resources changed by ${value>0?'+':''}${value.toLocaleString()}`;
                 const indicator=add('small',' '+text,cell);indicator.dataset.role=kind+'-change';indicator.setAttribute('aria-label',label);indicator.style.cssText='display:block;font-weight:normal;white-space:nowrap;';
+                if(kind==='rank'&&!delta.isNew&&value!==0)indicator.style.color=value>0?'#006400':'#b00020';
             };
             for(const row of entries.slice(page*pageSize,(page+1)*pageSize)){
                 const tr=add('tr',undefined,body);
@@ -963,8 +974,7 @@
                 add('td',number(row,'loot'),tr).classList.add('nowrap');
                 const villagePending=preview&&!isTribe&&row.pending?.villages;
                 const villageText=!model.includeVillages?'Not loaded':villagePending?'…':(preview&&isTribe?'≥ ':'')+row.villages.toLocaleString();
-                let villageDetail=!model.includeVillages?'Village counts were not loaded in this snapshot.':villagePending?'Pending — this village record has not loaded yet.':isTribe?`Sum of listed members' separate best daily villages plundered records: ${row.villages.toLocaleString()}. These records may come from different dates; there is no single tribe record date.`:`Best daily villages plundered record: ${row.villages.toLocaleString()}; date: ${row.villagesDate}. This record may be from a different day than the resource record.`;
-                if(model.complete)villageDetail+=` Snapshot load time: ${model.loadedTimeText}; relative dates refer to that time.`;
+                const villageDetail=!model.includeVillages?'Village counts not loaded.':villagePending?'Village record pending.':isTribe?`Members' village records: ${row.villages.toLocaleString()} · Mixed dates.`:`Village record: ${row.villages.toLocaleString()} · ${row.villagesDate}`;
                 const villages=add('td',villageText,tr);villages.classList.add('nowrap');villages.title=villageDetail;villages.setAttribute('aria-label',villageDetail);
                 if(model.includeVillages&&!villagePending){villages.textContent='';const details=add('details',undefined,villages);details.dataset.role='village-details';const toggle=add('summary',villageText,details);toggle.style.cursor='pointer';toggle.setAttribute('aria-label',`Village record details: ${villageText}`);const text=add('div','',details);text.style.cssText='white-space:normal;max-width:28em;margin-top:4px;';details.ontoggle=()=>{text.textContent=details.open?villageDetail:'';};}
                 if(!isTribe)dateCell(row,'lootDate','loot',tr);
@@ -974,10 +984,12 @@
             const prev=add('button','Previous',controls);prev.type='button';prev.dataset.action='previous';prev.disabled=page===0;prev.onclick=()=>{page--;render();};
             add('span',` ${preview?'Preview page':'Page'} ${page+1} of ${pages} `,controls);
             const next=add('button','Next',controls);next.type='button';next.dataset.action='next';next.disabled=page+1>=pages;next.onclick=()=>{page++;render();};
-            const sizeLabel=add('label',isTribe?' Tribes per page ':' Players per page ',controls),size=add('select',undefined,sizeLabel);size.dataset.field='page-size';size.name='sg-page-size';
+            const sizeLabel=add('label',' Per page ',controls),size=add('select',undefined,sizeLabel);size.dataset.field='page-size';size.name='sg-page-size';
+            size.setAttribute('aria-label',isTribe?'Tribes per page':'Players per page');
             for(const count of [25,50,100,250]){const option=add('option',String(count),size);option.value=String(count);}size.value=String(pageSize);size.onchange=()=>{const value=Number(size.value);if([25,50,100,250].includes(value)){pageSize=value;page=0;saveSettings();render();}};
             const jump=add('form',undefined,controls);jump.style.display='inline-block';jump.autocomplete='off';
-            const jumpLabel=add('label',' Go to page ',jump),input=add('input',undefined,jumpLabel);input.type='number';input.min='1';input.max=String(pages);input.step='1';input.value=String(page+1);input.dataset.field='page-number';input.name='sg-page-number';input.autocomplete='off';input.style.width='5em';
+            const jumpLabel=add('label',' Page ',jump),input=add('input',undefined,jumpLabel);input.type='number';input.min='1';input.max=String(pages);input.step='1';input.value=String(page+1);input.dataset.field='page-number';input.name='sg-page-number';input.autocomplete='off';input.style.width='5em';
+            input.setAttribute('aria-label','Go to page');
             const go=add('button','Go',jump);go.type='submit';go.dataset.action='go';
             const self=add('button',isTribe?'Go to your tribe':'Go to yourself',controls);self.type='button';self.dataset.action='self';self.style.marginLeft='4px';self.disabled=viewerIndex<0;
             if(self.disabled)self.title=viewerHidden?`${isTribe?'Your tribe':'Your player'} is hidden by the current filters.`:isTribe?(!viewer?.ally||String(viewer.ally)==='0'?'Current tribe identity is unavailable.':preview?'Your tribe has not loaded yet.':'Your tribe is not listed in these records.'):(viewer?.id==null?'Current player identity is unavailable.':preview?'Your player has not loaded yet.':'Your player is not listed in these records.');
@@ -1075,7 +1087,7 @@
                 if(startup&&!saved&&requested&&panel.isConnected&&epoch===hydrationEpoch&&!controller)saved=await cache.read(currentURL,{includeVillages:false});
                 if(!saved||!panel.isConnected||epoch!==hydrationEpoch||controller)return;
                 install(prepare(saved.rows,{complete:true,cached:true,loadedAt:saved.loadedAt,saved:true,includeVillages:saved.includeVillages!==false,previous:saved.previous}));
-                status.textContent=`Cached snapshot: ${saved.rows.length.toLocaleString()} players.`;
+                status.textContent=`Cached · ${saved.rows.length.toLocaleString()} players`;
             } catch(error){if(panel.isConnected&&epoch===hydrationEpoch&&!controller)notice(`Saved rankings unavailable: ${error.message}. Manual loading is still available.`);}
         };
         includeVillages.onchange=()=>{if(controller||todayController||updateController)return;saveSettings();epoch++;updateSnapshotInfo();restoreCached();};

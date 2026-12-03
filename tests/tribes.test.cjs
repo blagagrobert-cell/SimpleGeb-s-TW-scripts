@@ -61,7 +61,7 @@ test('view switching preserves size, resets page and jumps to actual tribe index
   change(dom,panel.querySelector('[data-field="page-size"]'),'50');
   panel.querySelector('[data-action="next"]').click();assert.equal(panel.querySelector('[data-field="page-number"]').value,'2');
   view(dom,panel,'tribes');assert.equal(panel.querySelector('[data-field="page-number"]').value,'1');
-  assert.equal(panel.querySelector('[data-field="page-size"]').value,'50');assert.match(panel.textContent,/Tribes per page/);
+  assert.equal(panel.querySelector('[data-field="page-size"]').value,'50');assert.equal(panel.querySelector('[data-field="page-size"]').getAttribute('aria-label'),'Tribes per page');
   const button=panel.querySelector('[data-action="self"]');assert.equal(button.textContent,'Go to your tribe');assert.equal(button.disabled,false);
   button.click();assert.equal(panel.querySelector('[data-field="page-number"]').value,'2');
   const current=panel.querySelector('tbody tr.lit2');assert.equal(current.cells[1].textContent,'Tribe 51');assert.equal(current.cells[0].textContent,'1');assert.equal(dom.window.document.activeElement,current);

@@ -1,7 +1,8 @@
 # Publishing this script
 
-- The automatic quickbar entry loads `codex/combined-records` through jsDelivr. That same-file bootstrap resolves `refs/heads/release/combined-records` through GitHub's public API and loads immutable commit code. Keep both branches available; deleting or renaming them breaks saved entries.
+- Automatic entries support both the legacy `codex/combined-records` jsDelivr URL and an immutable bootstrap URL marked `?sg_latest=1`. Both resolve `refs/heads/release/combined-records` and load immutable release code. Keep both branches available; deleting or renaming them breaks saved entries.
 - Preserve the automatic launcher URL during routine updates. Do not replace it with a commit pin. Keep the optional fixed-version launcher separate.
+- An immutable loader marked `sg_latest=1` is deliberately fixed bootstrap code, not a fixed runtime. Keep its saved URL stable across routine releases. Unmarked immutable URLs remain fixed runtime launches. Updating a panel does not rewrite a saved quickbar entry; do not promise persistence for an old fixed-runtime entry.
 - The script remains a Script Library review candidate. Keep the readable standalone script and its current-world context handling.
 - After changes, run only relevant local checks, push to the existing task PR and monitor checks on the final head. Do not merge without authorization.
 - The push-only `publish-release` job runs after validation. It verifies immutable jsDelivr bytes against checkout before advancing the public release ref using non-forced updates, then checks the pointer. Check this job on the final head. Never advance the release ref to unvalidated code or force it backward.

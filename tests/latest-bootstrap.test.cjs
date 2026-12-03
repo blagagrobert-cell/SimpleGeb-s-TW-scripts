@@ -56,6 +56,18 @@ test('CommonJS retains standalone helper exports without resolving a release',()
  assert.equal(typeof context.module.exports.mount,'function');assert.equal(typeof context.module.exports.loadRankings,'function');
 });
 
+test('an immutable latest-loader resolves a fresh release on each page without changing its saved URL',async()=>{
+ const saved=prefix+shaA+'/scripts/combined-records.js?sg_latest=1';
+ for(const sha of [shaA,shaB]){
+  const x=setup({src:saved,fetch:async()=>({ok:true,json:async()=>release(sha)})});x.run();
+  assert.equal(x.calls.length,1);await tick();assert.equal(x.scripts[0].src,prefix+sha+'/scripts/combined-records.js');
+  await load(x);assert.equal(x.calls.length,1);assert.equal(x.redirects.length,1);
+ }
+ for(const src of [saved.replace('sg_latest=1','sg_latest=0'),saved.replace('cdn.jsdelivr.net','other.example')]){
+  const x=setup({src});x.run();assert.equal(x.calls.length,0);assert.equal(x.redirects.length,1);
+ }
+});
+
 test('an existing panel is focused without metadata requests or replacement',()=>{
  const x=setup({existing:true});x.run();assert.equal(x.scrolls(),1);assert.equal(x.calls.length,0);assert.equal(x.scripts.length,0);assert.equal(x.redirects.length,0);
 });

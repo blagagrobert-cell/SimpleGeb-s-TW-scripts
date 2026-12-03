@@ -19,10 +19,11 @@ test('snapshot changes recompute full competition ranks and aggregate each histo
 test('restored comparisons retain global deltas through filtering and tribe view',async()=>{
  const x=setup({read:async()=>({rows:fresh(),loadedAt:stamp+10000,includeVillages:true,previous:{rows:old(),loadedAt:stamp,includeVillages:true}}),write:async()=>{}});
  try{await until(()=>changes(x.panel).length===3);assert.deepEqual(changes(x.panel)[0],{name:'P1',rank:'↑2',total:'+150'});assert.equal(changes(x.panel)[2].rank,'New');
+ const movements=[...x.panel.querySelectorAll('[data-role="rank-change"]')];assert.equal(movements[0].style.color,'rgb(0, 100, 0)');assert.equal(movements[1].style.color,'rgb(176, 0, 32)');assert.equal(movements[2].style.color,'');assert.equal(movements[0].parentElement.style.color,'');assert.equal(x.panel.querySelector('[data-role="total-change"]').style.color,'');
  assert.match(x.panel.querySelector('[data-role="snapshot-comparison"]').textContent,new RegExp(new Date(stamp).toLocaleString().replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
  const search=x.panel.querySelector('[data-field="search"]');search.value='P2';search.dispatchEvent(new x.dom.window.Event('input'));x.panel.querySelector('[data-role="search-form"]').dispatchEvent(new x.dom.window.Event('submit',{cancelable:true}));
  assert.deepEqual(changes(x.panel),[{name:'P2',rank:'↓1',total:'0'}]);
- const view=x.panel.querySelector('[data-field="view"]');view.value='tribes';view.dispatchEvent(new x.dom.window.Event('change'));assert.equal(changes(x.panel)[1].total,'-150');assert.match(x.panel.querySelector('[data-role="snapshot-comparison"]').textContent,/membership/);
+ const view=x.panel.querySelector('[data-field="view"]');view.value='tribes';view.dispatchEvent(new x.dom.window.Event('change'));assert.equal(changes(x.panel)[1].total,'-150');assert.match(x.panel.querySelector('[data-role="snapshot-comparison"]').textContent,/membership/);assert.ok([...x.panel.querySelectorAll('[data-role="rank-change"]')].every(element=>element.style.color===''));
  }finally{x.dom.window.close();}
 });
 test('tribe changes include rank movement and new tribes based on independent complete rosters',()=>{

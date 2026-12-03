@@ -25,7 +25,7 @@ test('today percentages use the viewer records for every column and survive trib
   await show(h);
   assert.deepEqual(display(h.panel),['65 (43.33%)','30 (60%)','10 (50%)','35 (35%)']);
   const cells=h.panel.querySelectorAll('[data-role="personal-today"] tbody td');
-  assert.match(cells[1].title,/your.*(?:best-ever|personal)/i);assert.ok(cells[1].title.includes(new Date(stamp).toLocaleString()));
+  assert.match(cells[1].title,/your.*(?:best-ever|personal)/i);assert.doesNotMatch(cells[1].title,/snapshot/i);
   const info=h.panel.querySelector('[data-role="today-comparison-info"]');assert.equal(info.hidden,false);assert.equal(info.open,false);
   info.querySelector('summary').click();assert.equal(info.open,true);assert.match(info.textContent,/your own best-ever records/);assert.ok(info.textContent.includes(new Date(stamp).toLocaleString()));assert.match(info.textContent,/Total: your own best-ever record is 150/);assert.match(info.textContent,/Villages plundered: your own best-ever record is 20/);assert.match(info.textContent,/exceed 100%/);
   const search=h.panel.querySelector('[data-field="search"]');search.value='Leader';h.panel.querySelector('[data-role="search-form"]').dispatchEvent(new h.dom.window.Event('submit',{cancelable:true}));
@@ -80,10 +80,10 @@ test('a cached comparison stays tied to the retained snapshot until fresh comple
   await show(h);h.panel.querySelector('[data-action="refresh"]').click();
   for(const [type,value]of [['scavenge',35],['loot_res',30],['loot_vil',10]])options.onFirstPage({type,document:nativeDocument(type,value)});
   assert.deepEqual(display(h.panel),['65 (43.33%)','30 (60%)','10 (50%)','35 (35%)']);
-  assert.match(h.panel.querySelector('[data-role="personal-today"] tbody td:nth-child(2)').title,/cached.*snapshot/i);
+  assert.match(h.panel.querySelector('[data-role="today-comparison-info"]').textContent,/Snapshot \(cached\)/i);
   finish([{...best,total:300,scavenge:200,loot:100,villages:40}]);await tick();
   assert.deepEqual(display(h.panel),['65 (21.67%)','30 (30%)','10 (25%)','35 (17.5%)']);
-  assert.doesNotMatch(h.panel.querySelector('[data-role="personal-today"] tbody td:nth-child(2)').title,/cached/i);
+  assert.doesNotMatch(h.panel.querySelector('[data-role="today-comparison-info"]').textContent,/cached/i);
   assert.equal(h.requests(),0);assert.equal(h.loads(),1);assert.equal(h.writes(),1);
  }finally{h.dom.window.close();}
 });
