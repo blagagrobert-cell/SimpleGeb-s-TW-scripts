@@ -1,4 +1,4 @@
-    function mount(window, cache, loader = loadRankings, todayLoader = loadPersonalToday, launchContext=null) {
+    function mount(window, cache, loader = loadRankings, todayLoader = loadPersonalToday, launchContext=null, continentServices={}) {
         const launchURL=new URL(window.location.href);
         if(launchURL.pathname.endsWith('/game.php') && (launchURL.searchParams.get('screen')!=='ranking' || launchURL.searchParams.get('mode')!=='in_a_day')) {
             // Full game navigation ends this execution; click the quickbar again after arrival.
@@ -33,6 +33,11 @@
         const tribeFilter=add('div',undefined,actions);tribeFilter.dataset.role='tribe-filter';tribeFilter.style.cssText='display:inline-flex;align-items:center;gap:4px;';
         const tribeLabel=add('label',undefined,tribeFilter),only=add('input',undefined,tribeLabel);only.type='checkbox';only.name='sg-tribe-members';only.dataset.field='tribe-only';tribeLabel.append(document.createTextNode('Members only'));
         const tribeSelect=add('select',undefined,tribeFilter);tribeSelect.dataset.field='tribe';tribeSelect.name='sg-filter-tribe';tribeSelect.setAttribute('aria-label','Filter tribe');
+        const continentFilter=add('div',undefined,actions);continentFilter.dataset.role='continent-filter';continentFilter.style.cssText='display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;';
+        const continentLabel=add('label','Continent ',continentFilter),continentSelect=add('select',undefined,continentLabel);continentSelect.dataset.field='continent';continentSelect.name='sg-filter-continent';continentSelect.setAttribute('aria-label','Continent');
+        const continentRefresh=add('button','Load continents',continentFilter);continentRefresh.type='button';continentRefresh.dataset.action='refresh-continents';
+        const continentStatus=add('span','Not loaded.',continentFilter);continentStatus.dataset.role='continent-status';continentStatus.setAttribute('aria-live','polite');continentStatus.style.fontSize='90%';
+        const continentInfo=add('details',undefined,continentFilter);continentInfo.dataset.role='continent-info';add('summary','About continents',continentInfo).style.cursor='pointer';add('p','Current public village export presence: a player matches when they own at least one village on the selected continent at download time. Records remain player-wide; this does not measure resources earned there or historical ownership.',continentInfo);
         const villageLabel=add('label',undefined,actions),includeVillages=add('input',undefined,villageLabel);includeVillages.type='checkbox';includeVillages.name='sg-include-villages';includeVillages.dataset.field='include-villages';includeVillages.checked=true;villageLabel.append(document.createTextNode('Villages'));
         const intervalLabel=add('label','Interval ',actions),requestInterval=add('select',undefined,intervalLabel);requestInterval.name='sg-request-interval';requestInterval.dataset.field='request-interval';
         for(const value of EDITION.delayOptions){const option=add('option',`${value} ms`,requestInterval);option.value=String(value);}
@@ -42,8 +47,25 @@
         view.setAttribute('aria-label','Ranking view');only.setAttribute('aria-label','Show only members of the selected tribe');includeVillages.setAttribute('aria-label','Load village counts');requestInterval.setAttribute('aria-label','Request interval in milliseconds');maximumRequests.setAttribute('aria-label','Maximum concurrent requests');
         requestInterval.style.width='6em';maximumRequests.style.width='5em';
         let controller=null,todayController=null,ticker=null,epoch=0,todayEpoch=0,model=null,lastComplete=null,refreshing=false,page=0,pageSize=25,viewName='players',tribeOnly=false,lastFetchStartedAt=null,requestDelay=EDITION.defaultDelay,requestMaximum=EDITION.defaultConcurrency;
-        requestInterval.onchange=()=>{const value=Number(requestInterval.value);if(!controller&&!todayController&&!editionControls.busy&&EDITION.delayOptions.includes(value)){requestDelay=value;saveSettings();}requestInterval.value=String(requestDelay);};
-        maximumRequests.onchange=()=>{const value=Number(maximumRequests.value);if(!controller&&!todayController&&!editionControls.busy&&EDITION.concurrencyOptions.includes(value)){requestMaximum=value;saveSettings();}maximumRequests.value=String(requestMaximum);};
+        let continentController=null,continentIndex=null,continentVersion=0,continentPhase='idle',continentError='',selectedContinent='';
+        let continentCache=continentServices.cache;
+        try{if(continentCache===undefined)continentCache=createContinentCache(window);}catch(error){continentCache={read:async()=>{throw error;},write:async()=>{throw error;}};}
+        const continentLoader=continentServices.loader||loadContinents;
+        let renderedContinentIndex;
+        const updateContinents=()=>{
+            if(renderedContinentIndex!==continentIndex){
+                continentSelect.replaceChildren();const all=add('option','All continents',continentSelect);all.value='';
+                for(const value of continentIndex?.continents||[]){const option=add('option','K'+value,continentSelect);option.value=value;}
+                if(selectedContinent&&!continentIndex?.continents.includes(selectedContinent)){selectedContinent='';continentError='Selected continent is no longer populated; showing all continents.';}
+                renderedContinentIndex=continentIndex;
+            }
+            continentSelect.value=selectedContinent;continentSelect.disabled=!continentIndex;
+            continentRefresh.textContent=continentIndex?'Refresh continents':'Load continents';
+            continentStatus.textContent=continentPhase==='loading'?'Loading continents…':continentIndex?`Loaded ${new Date(continentIndex.loadedAt).toLocaleString()}${continentError?' · '+continentError:''}`:continentError||'Not loaded.';
+            continentFilter.hidden=viewName==='tribes';continentFilter.style.display=continentFilter.hidden?'none':'inline-flex';
+        };
+        requestInterval.onchange=()=>{const value=Number(requestInterval.value);if(!controller&&!todayController&&!continentController&&!editionControls.busy&&EDITION.delayOptions.includes(value)){requestDelay=value;saveSettings();}requestInterval.value=String(requestDelay);};
+        maximumRequests.onchange=()=>{const value=Number(maximumRequests.value);if(!controller&&!todayController&&!continentController&&!editionControls.busy&&EDITION.concurrencyOptions.includes(value)){requestMaximum=value;saveSettings();}maximumRequests.value=String(requestMaximum);};
         const queries={players:'',tribes:''},drafts={players:'',tribes:''};
         const viewer=window.game_data?.player,currentURL=window.location.href;
         const settingsURL=new URL(currentURL),settingsWorld=/^[a-z0-9_-]{1,40}$/i.test(window.game_data?.world||'')?window.game_data.world:settingsURL.hostname;
@@ -137,8 +159,8 @@
         catch(error){cache={read:async()=>{throw error;},write:async()=>{throw error;}};}
         const notice=message=>{if(panel.isConnected){cacheNotice.textContent=message;cacheNotice.hidden=!message;cacheNotice.style.display=message?'':'none';}};
         const clearTicker=()=>{if(ticker !== null){window.clearInterval(ticker);ticker=null;}};
-        const editionControls=createEditionControls({window,document,panel,headingControls,isBusy:()=>controller!==null||todayController!==null,onActions:()=>updateActions(),launchContext});
-        const updateActions=()=>{const busy=controller!==null||todayController!==null||editionControls.busy;load.hidden=Boolean(lastComplete);refresh.hidden=!lastComplete;load.style.display=load.hidden?'none':'';refresh.style.display=refresh.hidden?'none':'';load.disabled=refresh.disabled=todayRefresh.disabled=busy;editionControls.setDisabled(busy);cancel.disabled=!busy;includeVillages.disabled=requestInterval.disabled=maximumRequests.disabled=busy;};
+        const editionControls=createEditionControls({window,document,panel,headingControls,isBusy:()=>controller!==null||todayController!==null||continentController!==null,onActions:()=>updateActions(),launchContext});
+        const updateActions=()=>{const busy=controller!==null||todayController!==null||continentController!==null||editionControls.busy;load.hidden=Boolean(lastComplete);refresh.hidden=!lastComplete;load.style.display=load.hidden?'none':'';refresh.style.display=refresh.hidden?'none':'';load.disabled=refresh.disabled=todayRefresh.disabled=continentRefresh.disabled=busy;editionControls.setDisabled(busy);cancel.disabled=!busy;includeVillages.disabled=requestInterval.disabled=maximumRequests.disabled=busy;};
         const updateSnapshotInfo=()=>{
             recordInfo.hidden=!model;recordInfo.style.display=model?'inline-block':'none';recordInfoText.textContent=model?(model.complete?`${model.saved?'Saved in this browser.':'Not saved in this browser.'} Only players with listed resource records count. Relative dates use the snapshot load time shown above. Records may change during loading. Village records may be from different dates than resource records.`:'Incomplete preview: missing records are pending, world ranks are not final, and no complete snapshot has been saved.'):'';
             snapshotInfo.hidden=!model;snapshotInfo.style.display=model?'':'none';
@@ -165,11 +187,11 @@
             const previousSearch=output.querySelector('[data-field="search"]');
             const restoreSearchFocus=previousSearch===document.activeElement;
             const caret=restoreSearchFocus?[previousSearch.selectionStart,previousSearch.selectionEnd]:null;
-            output.replaceChildren();updateTribeFilter();
+            output.replaceChildren();updateTribeFilter();updateContinents();
             if(!model){view.disabled=true;output.append(todaySection);refreshPanelTooltips();return null;}
             const isTribe=viewName==='tribes',allEntries=model.datasets[viewName],max=model.maxima[viewName],preview=!model.complete;
             const query=queries[viewName].toLowerCase();
-            const entries=allEntries.filter(row=>(isTribe||!tribeOnly||!selectedTribe||row.tribe?.id===selectedTribe)&&(!query||row.name.toLowerCase().includes(query)||(!isTribe&&row.tribe?.name.toLowerCase().includes(query))));
+            const entries=allEntries.filter(row=>(isTribe||!selectedContinent||!continentIndex||continentIndex.players[row.id]?.includes(selectedContinent))&&(isTribe||!tribeOnly||!selectedTribe||row.tribe?.id===selectedTribe)&&(!query||row.name.toLowerCase().includes(query)||(!isTribe&&row.tribe?.name.toLowerCase().includes(query))));
             const viewerId=isTribe?viewer?.ally:viewer?.id;
             const identified=viewerId!=null&&String(viewerId)!=='0';
             const viewerIndex=identified?entries.findIndex(row=>row.id===String(viewerId)):-1;
@@ -179,7 +201,7 @@
             if(isTribe){
                 add('p',`Totals sum listed contributors' records, not the full tribe roster; dates may differ. ${model.unaffiliated} unaffiliated player${model.unaffiliated===1?'':'s'} excluded.${preview?' Tribe sums and player counts are provisional.':''}`,output);
             }
-            if(query||(!isTribe&&tribeOnly&&selectedTribe)) {
+            if(query||(!isTribe&&(selectedContinent||tribeOnly&&selectedTribe))) {
                 const summary=add('p',`${entries.length}/${allEntries.length} ${isTribe?'tribes':'players'} shown · ${preview?'Provisional results':'World ranks/% unchanged'}.`,output);summary.dataset.role='search-results';
             }
             const controls=add('div',undefined,output);controls.dataset.role='pagination';controls.style.cssText='display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-bottom:6px;';
@@ -251,12 +273,30 @@
             refreshPanelTooltips();return selfRow;
         };
         only.onchange=()=>{tribeOnly=only.checked;page=0;saveSettings();render();};
+        continentSelect.onchange=()=>{selectedContinent=continentSelect.value;page=0;render();};
         tribeSelect.onchange=()=>{selectedTribe=tribeSelect.value;page=0;saveSettings();render();};
         view.onchange=()=>{if(model&&model.datasets[view.value]){viewName=view.value;page=0;saveSettings();render();}};
         const install=prepared=>{model=prepared;if(model.complete)lastComplete=model;updateSnapshotInfo();updateToday();render();updateActions();};
-        const stop=()=>{clearTicker();controller?.abort();todayController?.abort();editionControls.abort();if(todayPhase==='loading')setToday('unavailable',null,'Today loading was cancelled.');};cancel.onclick=stop;close.onclick=()=>{editionControls.close();epoch++;todayEpoch++;stop();panel.remove();};
+        const stop=()=>{clearTicker();controller?.abort();todayController?.abort();continentController?.abort();editionControls.abort();if(todayPhase==='loading')setToday('unavailable',null,'Today loading was cancelled.');};cancel.onclick=stop;close.onclick=()=>{editionControls.close();epoch++;todayEpoch++;stop();panel.remove();};
+        const refreshContinents=async(runController,active)=>{
+            ++continentVersion;continentPhase='loading';continentError='';updateContinents();
+            try{
+                await waitForPanelPace(runController.signal,requestDelay);aborted(runController.signal);
+                const index=await continentLoader({url:new URL('/map/village.txt',currentURL).href,fetch:sharedFetch,signal:runController.signal});aborted(runController.signal);if(!active())return;
+                const loadedAt=Date.now();continentIndex={...index,loadedAt};continentPhase='ready';page=0;render();
+                try{await continentCache.write(currentURL,index,loadedAt,{signal:runController.signal});}
+                catch(error){if(runController.signal.aborted)throw error;if(active())continentError='Not saved: '+error.message;}
+            }catch(error){if(active()||panel.isConnected&&runController.signal.aborted){continentPhase=continentIndex?'ready':'idle';continentError=(continentIndex?'Stale · ':'')+(runController.signal.aborted?'Continent loading cancelled.':'Continent load failed: '+error.message);}}
+            finally{if(panel.isConnected){if(continentPhase==='loading')continentPhase=continentIndex?'ready':'idle';updateContinents();}}
+        };
+        continentRefresh.onclick=async()=>{
+            if(controller||todayController||continentController||editionControls.busy||!panel.isConnected)return;
+            const runController=new AbortController();continentController=runController;updateActions();
+            const active=()=>panel.isConnected&&continentController===runController&&!runController.signal.aborted;
+            try{await refreshContinents(runController,active);}finally{if(continentController===runController)continentController=null;if(panel.isConnected)updateActions();}
+        };
         const startToday=async()=>{
-            if(controller||todayController||editionControls.busy||!panel.isConnected)return;
+            if(controller||todayController||continentController||editionControls.busy||!panel.isConnected)return;
             const runEpoch=epoch,token=++todayEpoch,runDelay=requestDelay,runController=new AbortController();todayController=runController;todayEnabled=true;setToday('loading');updateActions();
             const current=()=>panel.isConnected&&epoch===runEpoch&&todayEpoch===token&&todayController===runController&&!runController.signal.aborted;
             try{
@@ -269,7 +309,7 @@
         };
         todayRefresh.onclick=startToday;
         const startLoad=async()=>{
-            if(controller||todayController||editionControls.busy)return;
+            if(controller||todayController||continentController||editionControls.busy)return;
             const runEpoch=++epoch,runIncludeVillages=includeVillages.checked,runDelay=requestDelay,runMaximum=requestMaximum;notice('');refreshing=Boolean(lastComplete);
             const todayToken=++todayEpoch,todayValues=new Map();let todayFailed=false;setToday('loading');
             if(!lastComplete){model=null;output.replaceChildren(todaySection);snapshotInfo.hidden=true;view.disabled=true;}
@@ -318,6 +358,7 @@
                 aborted(runController.signal);if(!active())return;
                 refreshing=false;install(prepared);clearTicker();
                 status.textContent=`Complete: ${rows.length.toLocaleString()} players. Loaded in ${elapsed()} (${runDelay} ms interval; max ${runMaximum} requests).`;
+                await refreshContinents(runController,active);
             } catch(error) {
                 clearTicker();refreshing=false;
                 if(panel.isConnected&&epoch===runEpoch){if(model&&!model.complete)model.stopped=true;updateSnapshotInfo();const retained=lastComplete?' Previous complete snapshot remains displayed.':model?' Incomplete preview remains displayed; no complete snapshot was saved.':' No ranking produced.';status.textContent=runController.signal.aborted?`Cancelled after ${elapsed()}.${retained}`:`No ranking produced after ${elapsed()}: ${error.message}.${retained}`;}
@@ -335,7 +376,9 @@
                 status.textContent=`Cached · ${saved.rows.length.toLocaleString()} players`;
             } catch(error){if(panel.isConnected&&epoch===hydrationEpoch&&!controller)notice(`Saved rankings unavailable: ${error.message}. Manual loading is still available.`);}
         };
-        includeVillages.onchange=()=>{if(controller||todayController||editionControls.busy)return;saveSettings();epoch++;updateSnapshotInfo();restoreCached();};
+        includeVillages.onchange=()=>{if(controller||todayController||continentController||editionControls.busy)return;saveSettings();epoch++;updateSnapshotInfo();restoreCached();};
+        const localContinentVersion=continentVersion;
+        Promise.resolve().then(()=>continentCache.read(currentURL)).then(saved=>{if(!saved||!panel.isConnected||continentVersion!==localContinentVersion)return;continentIndex=saved;continentPhase='ready';page=0;render();},error=>{if(panel.isConnected&&continentVersion===localContinentVersion){continentError='Saved continents unavailable: '+error.message;updateContinents();}});
         const initialEpoch=epoch,initialTodayEpoch=todayEpoch;updateTribeFilter();updateToday();render();restoreCached(true).then(()=>{if(EDITION.automaticToday&&nativeTodayContext&&panel.isConnected&&epoch===initialEpoch&&todayEpoch===initialTodayEpoch&&!controller&&!todayController)startToday();});
         editionControls.mounted();
     }

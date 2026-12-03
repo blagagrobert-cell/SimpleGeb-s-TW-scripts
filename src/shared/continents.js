@@ -1,0 +1,181 @@
+    const continentMaximumBytes=100*1024*1024,continentMaximumRows=1000000;
+    const continentId=value=>typeof value==='string' && /^[1-9]\d{0,29}$/.test(value);
+    function continentAborted(signal) {
+        if(signal?.aborted) throw new Error('Continent operation cancelled.');
+    }
+    function continentWorld(base) {
+        const url=new URL(base);
+        if(!['https:','http:'].includes(url.protocol) || url.username || url.password) throw new Error('Invalid continent world.');
+        return url.origin;
+    }
+    function parseContinentVillages(text) {
+        if(typeof text!=='string' || !text.length || text.length>continentMaximumBytes || /[<>\u0000]/.test(text)) throw new Error('Invalid or oversized village export.');
+        const rows=text.replace(/\r\n/g,'\n').split('\n');
+        if(rows[rows.length-1]==='') rows.pop();
+        if(!rows.length || rows.length>continentMaximumRows) throw new Error('Invalid village export size.');
+        const villages=new Set(),continents=new Set(),players=Object.create(null);
+        for(const row of rows) {
+            if(row.length>8192) throw new Error('Village export row is too large.');
+            const fields=row.split(',');
+            if(fields.length!==7) throw new Error('Invalid or truncated village export row.');
+            const [id,name,x,y,player,points,rank]=fields;
+            if(!continentId(id) || villages.has(id) || !name || name.length>4096 ||
+                !/^(?:0|[1-9]\d{0,2})$/.test(x) || !/^(?:0|[1-9]\d{0,2})$/.test(y) ||
+                !(player==='0' || continentId(player)) ||
+                !/^(?:0|[1-9]\d*)$/.test(points) || !Number.isSafeInteger(Number(points)) ||
+                !/^(?:0|[1-9]\d*)$/.test(rank) || !Number.isSafeInteger(Number(rank)) ||
+                /[\r\n\t]/.test(name)) throw new Error('Invalid or duplicate village export row.');
+            villages.add(id);
+            const continent=String(10*Math.floor(Number(y)/100)+Math.floor(Number(x)/100)).padStart(2,'0');
+            continents.add(continent);
+            if(player!=='0') (players[player] || (players[player]=new Set())).add(continent);
+        }
+        const memberships=Object.create(null);
+        for(const player of Object.keys(players)) memberships[player]=[...players[player]].sort();
+        return {continents:[...continents].sort(),players:memberships};
+    }
+    async function loadContinents({url,fetch,signal,timeoutMs=20000}) {
+        const target=new URL(url);
+        continentWorld(url);
+        if(target.pathname!=='/map/village.txt' || target.search || target.hash || typeof fetch!=='function' ||
+            !Number.isSafeInteger(timeoutMs) || timeoutMs<=0) throw new Error('Invalid continent request.');
+        continentAborted(signal);
+        const controller=new AbortController();
+        let timer,reader,stopped=false,rejectStopped;
+        const stopPromise=new Promise((_,reject)=>{rejectStopped=reject;});
+        const stop=error=>{
+            if(stopped)return;
+            stopped=true;controller.abort();
+            if(reader) Promise.resolve(reader.cancel()).catch(()=>{});
+            rejectStopped(error);
+        };
+        const cancel=()=>stop(new Error('Continent operation cancelled.'));
+        signal?.addEventListener('abort',cancel,{once:true});
+        timer=setTimeout(()=>stop(new Error('Continent request timed out.')),timeoutMs);
+        const read=async()=>{
+            const response=await fetch(target.href,{credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal});
+            continentAborted(controller.signal);
+            if(!response.ok || response.status!==200 || response.headers?.get('content-range') || response.redirected || !response.url || new URL(response.url).href!==target.href ||
+                /html/i.test(response.headers?.get('content-type')||'')) throw new Error('Invalid continent export response.');
+            const length=response.headers?.get('content-length');
+            if(length && (!/^\d+$/.test(length) || Number(length)>continentMaximumBytes)) throw new Error('Continent export is too large.');
+            let text='';
+            if(response.body?.getReader) {
+                reader=response.body.getReader();
+                const decoder=new TextDecoder('utf-8',{fatal:true});
+                let size=0;
+                try {
+                    while(true) {
+                        continentAborted(controller.signal);
+                        const chunk=await reader.read();
+                        continentAborted(controller.signal);
+                        if(chunk.done)break;
+                        size+=chunk.value.byteLength;
+                        if(size>continentMaximumBytes) throw new Error('Continent export is too large.');
+                        text+=decoder.decode(chunk.value,{stream:true});
+                    }
+                    text+=decoder.decode();
+                } catch(error) {
+                    Promise.resolve(reader.cancel()).catch(()=>{});
+                    throw error;
+                } finally {reader.releaseLock?.();}
+            } else text=await response.text();
+            continentAborted(controller.signal);
+            return parseContinentVillages(text);
+        };
+        try {return await Promise.race([read(),stopPromise]);}
+        finally {clearTimeout(timer);signal?.removeEventListener('abort',cancel);}
+    }
+    function normalizeContinentIndex(index) {
+        const list=(value,allowed)=>{
+            if(!Array.isArray(value) || !value.length || value.length>100) throw new Error('Invalid continent memberships.');
+            let previous='';
+            return Array.from(value,item=>{
+                if(typeof item!=='string' || !/^\d{2}$/.test(item) || item<=previous || (allowed && !allowed.has(item))) throw new Error('Invalid continent memberships.');
+                previous=item;return item;
+            });
+        };
+        if(!index || typeof index!=='object') throw new Error('Invalid continent index.');
+        const continents=list(index.continents),allowed=new Set(continents),players=Object.create(null);
+        if(!index.players || typeof index.players!=='object' || Array.isArray(index.players)) throw new Error('Invalid continent players.');
+        const ids=Object.keys(index.players);
+        if(ids.length>continentMaximumRows) throw new Error('Too many continent players.');
+        for(const id of ids) {
+            if(!continentId(id)) throw new Error('Invalid continent player ID.');
+            players[id]=list(index.players[id],allowed);
+        }
+        return {continents,players};
+    }
+    function createContinentCache(window) {
+        const databaseName='sg-combined-continent-cache',storeName='snapshots';
+        function snapshotFor(value,world) {
+            if(!value || value.schema!==1 || value.world!==world || !Number.isSafeInteger(value.loadedAt) ||
+                value.loadedAt<=0 || Number.isNaN(new Date(value.loadedAt).getTime())) throw new Error('Invalid continent cache snapshot.');
+            return {schema:1,world,loadedAt:value.loadedAt,...normalizeContinentIndex(value)};
+        }
+        function open(signal) {
+            return new Promise((resolve,reject)=>{
+                let finished=false,timer,opened;
+                const finish=(error,db)=>{
+                    if(finished){db?.close();return;}
+                    finished=true;window.clearTimeout(timer);signal?.removeEventListener('abort',cancel);
+                    if(error){opened?.close();reject(error);}else resolve(db);
+                };
+                const cancel=()=>finish(new Error('Continent cache operation cancelled.'));
+                try {
+                    continentAborted(signal);
+                    if(!window.indexedDB) throw new Error('Continent cache storage is unavailable.');
+                    signal?.addEventListener('abort',cancel,{once:true});
+                    timer=window.setTimeout(()=>finish(new Error('Continent cache storage timed out.')),3000);
+                    const request=window.indexedDB.open(databaseName,1);
+                    request.onblocked=()=>finish(new Error('Continent cache storage is blocked.'));
+                    request.onerror=()=>finish(request.error || new Error('Continent cache could not open.'));
+                    request.onupgradeneeded=()=>{
+                        if(finished){request.transaction?.abort();return;}
+                        opened=request.result;
+                        try {if(!opened.objectStoreNames.contains(storeName)) opened.createObjectStore(storeName);}
+                        catch(error){request.transaction?.abort();finish(error);}
+                    };
+                    request.onsuccess=()=>{opened=request.result;opened.onversionchange=()=>opened.close();finish(null,opened);};
+                }catch(error){finish(error);}
+            });
+        }
+        async function transaction(mode,key,value,signal) {
+            const db=await open(signal);
+            return new Promise((resolve,reject)=>{
+                let tx,result,failure,timer,finished=false;
+                const finish=error=>{
+                    if(finished)return;
+                    finished=true;window.clearTimeout(timer);signal?.removeEventListener('abort',cancel);db.close();
+                    if(error)reject(error);else resolve(result);
+                };
+                const abort=error=>{failure=error;try{tx.abort();}catch(_){finish(error);}};
+                const cancel=()=>abort(new Error('Continent cache operation cancelled.'));
+                try {
+                    continentAborted(signal);
+                    tx=db.transaction(storeName,mode);
+                    tx.oncomplete=()=>finish();
+                    tx.onerror=()=>{failure=tx.error || failure;};
+                    tx.onabort=()=>finish(failure || tx.error || new Error('Continent cache transaction aborted.'));
+                    signal?.addEventListener('abort',cancel,{once:true});
+                    timer=window.setTimeout(()=>abort(new Error('Continent cache transaction timed out.')),3000);
+                    const request=mode==='readonly'?tx.objectStore(storeName).get(key):tx.objectStore(storeName).put(value,key);
+                    request.onsuccess=()=>{result=mode==='readonly'?request.result:value;};
+                    request.onerror=()=>{failure=request.error;};
+                }catch(error){if(tx)abort(error);else finish(error);}
+            });
+        }
+        return {
+            async read(base) {
+                const world=continentWorld(base),saved=await transaction('readonly',world);
+                if(!saved)return null;
+                try{return snapshotFor(saved,world);}catch(_){return null;}
+            },
+            async write(base,index,loadedAt,{signal}={}) {
+                continentAborted(signal);
+                const world=continentWorld(base),snapshot=snapshotFor({schema:1,world,loadedAt,...normalizeContinentIndex(index)},world);
+                return transaction('readwrite',world,snapshot,signal);
+            }
+        };
+    }
+

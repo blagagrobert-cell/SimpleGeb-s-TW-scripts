@@ -9,7 +9,7 @@ function setup({version=current,fetch,loader=async()=>[]}={}){
  w.setTimeout=(fn,ms)=>{const value=++id;timers.set(value,{fn,ms});return value;};w.clearTimeout=id=>timers.delete(id);
  w.fetch=async(url,options)=>{calls.push({url,options});if(fetch)return fetch(url,options);return {ok:true,json:async()=>url.includes('api.github.com')?{ref:'refs/heads/release/combined-records',object:{type:'commit',sha}}:{name:'simplegeb-tw-scripts',version}};};
  const append=w.document.head.appendChild.bind(w.document.head);w.document.head.appendChild=node=>{scripts.push(node);return append(node);};
- mount(w,{read:async()=>null,write:async()=>{}},loader);
+ mount(w,{read:async()=>null,write:async()=>{}},loader,undefined,null,{cache:{read:async()=>null,write:async()=>{}},loader:async()=>({continents:[],players:{}})});
  const panel=w.document.getElementById('sg-combined-records'),button=panel.querySelector('[data-action="update"]'),status=panel.querySelector('[data-role="update-status"]');
  const execute=(script,{partial=false}={})=>{entry=script;let code=source.replace(`VERSION='${current}'`,`VERSION='${next}'`);if(partial){assert.ok(code.includes('editionControls.mounted();'),'partial mount injection must match the completion receipt');code=code.replace('editionControls.mounted();',"throw Error('Synthetic partial mount failure');");}try{w.eval(code);}catch(error){if(!partial)throw error;}finally{entry=null;}script.onload?.();};
  return {dom,w,panel,button,status,calls,scripts,timers,execute};

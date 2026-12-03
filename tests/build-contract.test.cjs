@@ -10,7 +10,7 @@ test('both standalone editions are deterministic and checked artifacts are fresh
  assert.throws(()=>buildEdition('unknown'),/Unknown edition/);
 });
 test('explicit manifests share algorithms and isolate development modules',()=>{
- for(const name of ['core','parser','requests','ranking','cache','today','panel']){
+ for(const name of ['core','parser','requests','ranking','cache','today','continents','panel']){
   const file=`src/shared/${name}.js`;
   assert.ok(editions.development.modules.includes(file));assert.ok(editions.library.modules.includes(file));
  }

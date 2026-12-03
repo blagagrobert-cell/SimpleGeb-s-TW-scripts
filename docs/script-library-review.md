@@ -2,7 +2,7 @@
 
 ## Identity and status
 
-- Script: Combined daily records, candidate **v0.10.3** by Simple Geb.
+- Script: Combined daily records, candidate **v0.10.4** by Simple Geb.
 - Submission artifact: `scripts/library/combined-records.js` on `acceptance`.
 - Maintained source: shared modules and explicit edition entries under `src/`. Generated development output: `scripts/combined-records.js`; its hosted launcher and Update feature are not the submission artifact.
 - Approval status: **not submitted or approved**. No scripts qualify for `live` yet.
@@ -14,6 +14,8 @@ Reads the native in-a-day scavenging and resource-plunder rankings, joins player
 
 The panel provides player/tribe views, local search and pagination, own-player/tribe navigation, per-world settings, complete local snapshots, and player/tribe resource and rank changes against the previous same-mode complete snapshot. The viewer's Today table uses current-day native fields and compares them with their own best-ever records.
 
+An Individual players continent dropdown intersects current village-export presence with tribe/search filters, preserving full player-wide records and global ranks/percentages. It defaults to All each launch, lists only populated continents and hides in Tribes. It is not a measurement of resources earned on a particular continent or historical ownership.
+
 ## Requests and proposed review profile
 
 **No numerical request interval or concurrency limit has been verified as approved.** The Library candidate proposes **300 ms between starts and three simultaneous requests**, with enforced minimum spacing/maximum concurrency. This is a conservative review proposal, not an InnoGames requirement or approval. Development's 50 ms/32 defaults and 25 ms/64 experiments are separate.
@@ -23,6 +25,8 @@ Library controls offer intervals of 1,000/500/300 ms and request caps of 3/2/1, 
 - Opening the Library panel restores local data only; it does not automatically request Today values.
 - Load/Refresh traverses both complete resource rankings and, by default, the village ranking. Turning villages off omits its full ranking; a missing personal Today village component may require one additional page after collection.
 - Refresh today explicitly reads up to three page-zero category pages. A full load reuses its first-page responses where possible.
+- Load/Refresh additionally reads `/map/village.txt` once after saving complete rankings. Load/Refresh continents can explicitly read that one file independently. These jobs are serialized with ranking/Today/update work, use the same start pace and have a body-inclusive timeout; they do not retry automatically or poll. Opening restores local membership only. Metadata failure cannot discard the complete ranking.
+- Village export reads require a complete HTTP 200 response with no Content-Range and reject redirects, unexpected response URLs and HTML. Streamed payloads are capped at 100 MiB, parsed exports at 1,000,000 rows, with bounded row/name lengths and coordinates 0–999. Malformed or duplicate records invalidate the whole index; no partial membership cache is written.
 - Verified count discovery uses bounded probes and reuses their results. Native next links still control complete ordered traversal; unknown counts do not truncate collection.
 - Each category is bounded to 10,000 pages and 30 discovery probes: at most 30,090 logical ranking requests for three categories. Each logical read permits at most three actual attempts; Today-only loading permits at most nine attempts.
 - Requests time out after 20 seconds. Transient network/timeouts and HTTP 429/502/503/504 receive at most two retries with 1/2-second backoff and respected Retry-After. Server waits above 60 seconds stop instead of retrying early. Detected authentication/CAPTCHA pages, unexpected response origins and parser failures stay fatal.
@@ -41,6 +45,8 @@ Names and record details render as text; remaining native tooltip integration es
 ## Local storage and accuracy
 
 IndexedDB retains only current and previous sanitized complete snapshots per origin/world and village-count mode. Public player/tribe IDs, names, records and load timestamps are stored; hrefs and session context are not. Links are reconstructed in the current game context. Preferences are local and separately validated; personal Today values are not persisted.
+
+Continent metadata uses a separate IndexedDB cache with one validated snapshot per world origin: populated continent codes, public player IDs, their continent memberships and download time. Village names, coordinates, game URLs and account context are not persisted in that cache. The existing ranking cache schema/history remain unchanged. A missing or invalid membership index never becomes an empty successful filter result.
 
 Refresh keeps the previous complete view visible. Failed/cancelled or incomplete loads cannot replace complete cached data. Preview ranks/percentages and missing values are explicitly provisional. Global competition ranks and previous-snapshot changes are independent of local filters. Historical tribe comparisons use each snapshot's membership, so changes can include membership changes.
 

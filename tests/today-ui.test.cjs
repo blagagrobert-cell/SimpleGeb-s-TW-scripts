@@ -71,15 +71,15 @@ test('personal reads serialize with full loads; cancellation and close ignore la
  }finally{dom.window.close();}
 });
 
-test('main and personal job handoff preserves the global 300 ms start gap',async()=>{
- const dom=new JSDOM('<div id="content_value"></div>',{url:base}),w=dom.window;let now=0;const starts=[];
+test('main, continent and personal job handoff preserves the global 300 ms start gap',async()=>{
+ const dom=new JSDOM('<div id="content_value"></div>',{url:base}),w=dom.window;let now=0;const starts=[],urls=[];
  w.game_data={player:{id:99,name:'Viewer'}};Object.defineProperty(w.performance,'now',{value:()=>now});
  const timers=new Map();let id=0;w.setTimeout=(fn,ms)=>{const key=++id;timers.set(key,fn);now+=ms;queueMicrotask(()=>{if(timers.delete(key))fn();});return key;};w.clearTimeout=key=>timers.delete(key);
- w.fetch=async url=>{starts.push(now);return {ok:true,url,text:async()=>html(new URL(url).searchParams.get('type'))};};
+ w.fetch=async url=>{starts.push(now);urls.push(url);return {ok:true,status:200,url,text:async()=>new URL(url).pathname==='/map/village.txt'?'1,Village,500,500,1,1,0':html(new URL(url).searchParams.get('type'))};};
  source.mount(w,{read:async()=>null,write:async()=>{}},async options=>{await options.fetch(base+'&type=scavenge');now+=100;return [row];},options=>source.loadPersonalToday({...options,wait:async ms=>{now+=ms;}}));
  const panel=w.document.querySelector('section');
  const interval=panel.querySelector('[data-field="request-interval"]');interval.value='300';interval.dispatchEvent(new w.Event('change'));
- try{panel.querySelector('[data-action="load"]').click();await tick();panel.querySelector('[data-action="refresh-today"]').click();await tick();assert.deepEqual(starts,[0,300,600,900]);}
+ try{panel.querySelector('[data-action="load"]').click();await tick();assert.ok(panel.querySelector('[data-field="continent"] option[value="55"]'),'successful map load adds K55');panel.querySelector('[data-action="refresh-today"]').click();await tick();assert.deepEqual(starts,[0,300,600,900,1200]);assert.equal(urls[1],'https://en999.tribalwars.net/map/village.txt');}
  finally{w.close();}
 });
 

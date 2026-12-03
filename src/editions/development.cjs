@@ -31,6 +31,7 @@ module.exports={
     "src/shared/ranking.js",
     "src/shared/cache.js",
     "src/shared/today.js",
+    "src/shared/continents.js",
     "src/shared/panel.js",
     "src/shared/exports.js",
     "src/entries/development.js"
