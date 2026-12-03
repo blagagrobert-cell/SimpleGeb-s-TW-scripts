@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.10.5
+/* Simple Geb — Combined daily records v0.10.6
  * UNAPPROVED Script Library acceptance candidate.
  * Proposed review bounds: 300 ms minimum, three requests maximum; not approved limits.
  * Same-origin ranking reads only. Today reads require an explicit button press.
@@ -6,7 +6,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.10.5';
+    const VERSION='0.10.6';
     const EDITION=Object.freeze({"maximumConcurrency":3,"minimumDelay":300,"defaultDelay":300,"defaultConcurrency":3,"delayOptions":[1000,500,300],"concurrencyOptions":[3,2,1],"settingsNamespace":"sg-combined-records:library-settings:v1","automaticToday":false});
     // Source: src/library/panel-controls.js
     function prepareExistingPanel(window,existing){existing.scrollIntoView?.();return false;}
@@ -930,7 +930,8 @@
         const updateContinents=()=>{
             if(renderedContinentIndex!==continentIndex){
                 continentSelect.replaceChildren();const all=add('option','All continents',continentSelect);all.value='';
-                for(const value of continentIndex?.continents||[]){const option=add('option','K'+value,continentSelect);option.value=value;}
+                const ownContinents=new Set(viewer?.id!=null?continentIndex?.players?.[String(viewer.id)]||[]:[]);
+                for(const value of continentIndex?.continents||[]){const own=ownContinents.has(value),option=add('option','K'+value+(own?' (you)':''),continentSelect);option.value=value;if(own)option.style.fontWeight='bold';}
                 if(selectedContinent&&!continentIndex?.continents.includes(selectedContinent)){selectedContinent='';continentError='Selected continent is no longer populated; showing all continents.';}
                 renderedContinentIndex=continentIndex;
             }

@@ -2,7 +2,7 @@
 
 ## Identity and status
 
-- Script: Combined daily records, candidate **v0.10.5** by Simple Geb.
+- Script: Combined daily records, candidate **v0.10.6** by Simple Geb.
 - Submission artifact: `scripts/library/combined-records.js` on `acceptance`.
 - Maintained source: shared modules and explicit edition entries under `src/`. Generated development output: `scripts/combined-records.js`; its hosted launcher and Update feature are not the submission artifact.
 - Approval status: **not submitted or approved**. No scripts qualify for `live` yet.

@@ -64,7 +64,8 @@
         const updateContinents=()=>{
             if(renderedContinentIndex!==continentIndex){
                 continentSelect.replaceChildren();const all=add('option','All continents',continentSelect);all.value='';
-                for(const value of continentIndex?.continents||[]){const option=add('option','K'+value,continentSelect);option.value=value;}
+                const ownContinents=new Set(viewer?.id!=null?continentIndex?.players?.[String(viewer.id)]||[]:[]);
+                for(const value of continentIndex?.continents||[]){const own=ownContinents.has(value),option=add('option','K'+value+(own?' (you)':''),continentSelect);option.value=value;if(own)option.style.fontWeight='bold';}
                 if(selectedContinent&&!continentIndex?.continents.includes(selectedContinent)){selectedContinent='';continentError='Selected continent is no longer populated; showing all continents.';}
                 renderedContinentIndex=continentIndex;
             }

@@ -8,9 +8,9 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const index={continents:['00','54','99'],players:{'1':['00','54'],'2':['54'],'3':['00']}};
 const snapshot={schema:1,world:new URL(base).origin,loadedAt:1700000000000,...index};
 function change(dom,field,value){if(field.type==='checkbox')field.checked=value;else field.value=value;field.dispatchEvent(new dom.window.Event('change'));}
-async function setup({read=async()=>snapshot,load=async()=>index,write=async()=>snapshot,rankingLoader=async()=>rows,todayLoader}={}){
+async function setup({read=async()=>snapshot,load=async()=>index,write=async()=>snapshot,rankingLoader=async()=>rows,todayLoader,viewer={id:1,ally:5}}={}){
  const dom=new JSDOM('<div id="content_value"></div>',{url:base});
- dom.window.game_data={player:{id:1,ally:5}};dom.window.fetch=()=>{throw Error('Unexpected network');};
+ dom.window.game_data={player:viewer};dom.window.fetch=()=>{throw Error('Unexpected network');};
  mount(dom.window,{read:async()=>({rows,loadedAt:1700000000000}),write:async()=>{}},rankingLoader,todayLoader,null,{cache:{read,write},loader:load});await tick();
  return {dom,panel:dom.window.document.querySelector('section')};
 }
@@ -19,7 +19,8 @@ test('continent select restores local data only and intersects tribe/search with
  let requests=0;const {dom,panel}=await setup({load:async()=>{requests++;return index;}});
  try{
  const select=panel.querySelector('[data-field="continent"]');assert.ok(select,'native continent dropdown exists');assert.equal(select.value,'');assert.equal(requests,0);
- assert.deepEqual([...select.options].map(option=>[option.value,option.textContent]),[['','All continents'],['00','K00'],['54','K54'],['99','K99']]);
+ assert.deepEqual([...select.options].map(option=>[option.value,option.textContent]),[['','All continents'],['00','K00 (you)'],['54','K54 (you)'],['99','K99']]);
+ assert.deepEqual([...select.options].map(option=>option.style.fontWeight),['','bold','bold','']);
  change(dom,select,'54');assert.deepEqual(names(panel),['Alpha','Beta']);change(dom,panel.querySelector('[data-field="tribe"]'),'5');change(dom,panel.querySelector('[data-field="tribe-only"]'),true);
  const search=panel.querySelector('[data-field="search"]');search.value='Beta';panel.querySelector('[data-role="search-form"]').dispatchEvent(new dom.window.Event('submit',{cancelable:true}));
  assert.deepEqual(names(panel),['Beta']);const tr=panel.querySelector('[data-role="ranking-table"] tbody tr');assert.equal(tr.cells[0].textContent,'2');assert.match(tr.cells[3].textContent,/90\.91%/);assert.match(panel.querySelector('[data-action="self"]').title,/hidden by the current filters/);
@@ -29,6 +30,10 @@ test('continent select restores local data only and intersects tribe/search with
  assert.match(panel.querySelector('[data-role="continent-info"]').textContent,/player-wide/);
  }finally{dom.window.close();}
 });
+test('missing viewer identity never marks continent ownership',async()=>{
+ const {dom,panel}=await setup({viewer:null});
+ try{assert.deepEqual([...panel.querySelector('[data-field="continent"]').options].map(option=>[option.textContent,option.style.fontWeight]),[['All continents',''],['K00',''],['K54',''],['K99','']]);}finally{dom.window.close();}
+});
 test('metadata failure retains cached membership and complete ranking; successful unsaved refresh remains usable',async()=>{
  let fail=true;const {dom,panel}=await setup({load:async()=>{if(fail)throw Error('Export unavailable');return {continents:['12'],players:{'2':['12']}};},write:async()=>{throw Error('Storage full');}});
  try{
@@ -37,6 +42,7 @@ test('metadata failure retains cached membership and complete ranking; successfu
   fail=false;panel.querySelector('[data-action="refresh-continents"]').click();await tick();
   assert.match(panel.querySelector('[data-role="continent-status"]').textContent,/Not saved.*Storage full/);assert.deepEqual(names(panel),['Alpha','Beta','Gamma']);
   assert.deepEqual([...panel.querySelector('[data-field="continent"]').options].map(option=>option.value),['','12'],'removed continents never remain as stale options');assert.equal(panel.querySelector('[data-field="continent"]').value,'');
+  assert.deepEqual([...panel.querySelector('[data-field="continent"]').options].map(option=>[option.textContent,option.style.fontWeight]),[['All continents',''],['K12','']],'refresh removes old ownership markers when the viewer has no membership');
   change(dom,panel.querySelector('[data-field="continent"]'),'12');assert.deepEqual(names(panel),['Beta']);assert.equal(panel.querySelector('[data-role="snapshot-comparison"]').textContent,'Changes: — · No matching previous snapshot');
  }finally{dom.window.close();}
 });

@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.10.5
+/* Simple Geb — Combined daily records v0.10.6
  * Script Library review candidate. Standalone ranking reads stay on the game origin.
  * The optional hosted entry resolves a public GitHub release and loads it through jsDelivr.
  * No automatic game actions.
@@ -7,7 +7,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.10.5';
+    const VERSION='0.10.6';
     const EDITION=Object.freeze({"maximumConcurrency":64,"minimumDelay":null,"defaultDelay":50,"defaultConcurrency":32,"delayOptions":[300,100,50,25],"concurrencyOptions":[64,32,18,6,3],"settingsNamespace":"sg-combined-records:settings:v1","automaticToday":true});
     // Source: src/development/bootstrap.js
     const UPDATE_LAUNCH_KEY='__sgCombinedRecordsUpdateV1';
@@ -1036,7 +1036,8 @@
         const updateContinents=()=>{
             if(renderedContinentIndex!==continentIndex){
                 continentSelect.replaceChildren();const all=add('option','All continents',continentSelect);all.value='';
-                for(const value of continentIndex?.continents||[]){const option=add('option','K'+value,continentSelect);option.value=value;}
+                const ownContinents=new Set(viewer?.id!=null?continentIndex?.players?.[String(viewer.id)]||[]:[]);
+                for(const value of continentIndex?.continents||[]){const own=ownContinents.has(value),option=add('option','K'+value+(own?' (you)':''),continentSelect);option.value=value;if(own)option.style.fontWeight='bold';}
                 if(selectedContinent&&!continentIndex?.continents.includes(selectedContinent)){selectedContinent='';continentError='Selected continent is no longer populated; showing all continents.';}
                 renderedContinentIndex=continentIndex;
             }
