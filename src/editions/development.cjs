@@ -1,0 +1,42 @@
+module.exports={
+  "output": "scripts/combined-records.js",
+  "profile": {
+    "maximumConcurrency": 64,
+    "minimumDelay": null,
+    "defaultDelay": 50,
+    "defaultConcurrency": 32,
+    "delayOptions": [
+      300,
+      100,
+      50,
+      25
+    ],
+    "concurrencyOptions": [
+      64,
+      32,
+      18,
+      6,
+      3
+    ],
+    "settingsNamespace": "sg-combined-records:settings:v1",
+    "automaticToday": true,
+    "worldRefreshInterval": 0
+  },
+  "modules": [
+    "src/development/bootstrap.js",
+    "src/development/panel-update.js",
+    "src/shared/profile.js",
+    "src/shared/core.js",
+    "src/shared/parser.js",
+    "src/shared/requests.js",
+    "src/shared/ranking.js",
+    "src/shared/cache.js",
+    "src/shared/today.js",
+    "src/shared/continents.js",
+    "src/shared/world-refresh.js",
+    "src/shared/panel.js",
+    "src/shared/exports.js",
+    "src/entries/development.js"
+  ],
+  "header": "Script Library review candidate. Standalone ranking reads stay on the game origin.\n * The optional hosted entry resolves a public GitHub release and loads it through jsDelivr.\n * No automatic game actions.\n * Records may have been achieved on different dates; this is not one day's income."
+};

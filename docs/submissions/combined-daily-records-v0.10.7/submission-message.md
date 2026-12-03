@@ -1,0 +1,20 @@
+**Combined daily records — v0.10.7 (initial review candidate)**
+
+Author: Simple Geb. Contact: [repository issues](https://github.com/blagagrobert-cell/SimpleGeb-s-TW-scripts/issues).
+
+The readable standalone submission artifact is `scripts/library/combined-records.js`; the accompanying `candidate.json` identifies its exact frozen source commit and SHA-256. Please assess those bytes, not the separate development launcher.
+
+Source commit: `4f19639e36e0c4d156bcb2f494b8042412747764`.
+Artifact SHA-256: `d8bbd31b8c54f3264db5191fb495f01a951d647d531b93891e1cc86814c64ecd`.
+
+This read-only script joins native best-ever daily scavenged and plundered resource records into player and tribe rankings. Record dates may differ; tribe totals cover listed contributors, not a shared calendar day or necessarily the full roster. It includes optional village counts, filters, Today values and comparisons with the previous complete same-mode local snapshot. Continent filtering uses current village-export membership while preserving player-wide records. No Premium dependency is intended; it does not interact with Premium features or the Premium Exchange.
+
+Runtime reads stay on the current game origin. This Library edition has no external bootstrap, updater, telemetry, automatic Today reads or polling. Opening restores local data. Load/Refresh traverses selected complete rankings and reads `/map/village.txt`; an explicit continent refresh also reads that file. Refresh today reads up to three category pages; full collection reuses page-zero results where possible, with a possible additional personal village page when villages are disabled. The candidate introduces an hourly world-data guard; see final validation evidence for its verified behavior.
+
+The proposed profile enforces at least 300 ms between starts and at most three simultaneous requests. Each logical ranking read permits at most three attempts (two retries), with a 20-second timeout, 1/2-second retry backoff and Retry-After handling; server waits above 60 seconds stop. Ranking traversal is bounded to 10,000 pages and 30 discovery probes per category: at most 30,090 logical ranking reads across three categories, excluding the village export. Today-only loading permits at most nine attempts. The village export has no automatic retry. Authentication/CAPTCHA, unexpected-origin and parsing failures stop collection. Cancel drains queued/active work and retry waits.
+
+Local IndexedDB retains current and previous sanitized complete public ranking snapshots per world and village-count mode. Settings use an isolated Library namespace. A separate local continent cache retains public player IDs, memberships and download time. Session URLs, credentials and personal Today values are not persisted; failed or incomplete loads do not replace complete snapshots. The script does not read or write cookies through JavaScript; same-origin requests use the existing authenticated game session. Please confirm how the cookie restriction applies to these requests and local storage.
+
+The Beta in-game Script Library Rules were read on 2026-12-03. Technical checks are recorded in the accompanying generated validation report/test log. A representative live-game run of these exact frozen Library bytes has not yet been performed. Earlier user testing concerned development. World/language/layout compatibility, midnight Today behavior and live performance are not universally verified. This is a prepared candidate, not an approved release; license acceptance and final submission remain author actions.
+
+Please accept or revise the proposed 300 ms/three-request profile, multiple reads triggered by one Load/Refresh or Refresh today click, and retries under the one-action-per-click rule. These numbers are our proposal, not claimed official approved limits. Please confirm hourly world-data guard interpretation, cookie/session handling, acceptable total request volume, permitted testing scope and market/world conditions. We understand official Library hosting, security review and review of version updates remain required.

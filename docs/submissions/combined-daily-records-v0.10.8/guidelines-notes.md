@@ -1,0 +1,10 @@
+# In-game submission guidelines observed
+
+Source: [Beta Script Library Rules](https://zz1.tribalwars.works/game.php?screen=workshop_author), Settings → Community Scripts Author → Script Library Rules, read on 2026-12-03 in an existing authenticated session. No login, license acceptance or submission was performed. These notes paraphrase the observed rules.
+
+- Requests need direct player action; automatic requests or account-event reactions are prohibited. The one-action-per-click rule has specific exceptions for renaming commands, villages and report titles; no read-batching exception is assumed.
+- Prohibitions include attacks/troop automation and gameplay click reduction, rally-point Attack/Support/Send focus or automatic clicks, world-data collection more than once hourly, excessive requests, third-party servers, Premium replication/Premium Exchange interaction, bot-protection bypass, tampering, alarms and cookies.
+- Submissions need a meaningful description, official Library hosting and in-game configuration rather than code edits. Any Premium dependency must be declared. Security review, requested-market rules, market variability and review of version updates apply. Exceptions are case-specific.
+- The author must accept a license granting InnoGames perpetual, irrevocable, worldwide, royalty-free, nonexclusive rights to use, reproduce, distribute, display, modify and create derivatives, including commercial/promotional uses, without compensation or attribution. The author warrants the rights to grant this license and absence of third-party infringement. German law applies. The author must review the full license before acceptance.
+
+The frozen hourly guard is verified offline in the accompanying report. Hourly/personal-read and batching/retry interpretation, acceptable request volume, cookie restrictions versus authenticated requests/local storage, live compatibility and market acceptance remain open. No official numerical request interval/concurrency limit or script approval is inferred.

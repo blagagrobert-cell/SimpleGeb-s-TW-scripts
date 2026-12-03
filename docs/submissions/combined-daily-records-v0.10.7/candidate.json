@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "name": "Combined daily records",
+  "author": "Simple Geb",
+  "version": "0.10.7",
+  "status": "unapproved_review_candidate",
+  "sourceCommit": "4f19639e36e0c4d156bcb2f494b8042412747764",
+  "artifact": {
+    "path": "scripts/library/combined-records.js",
+    "sha256": "d8bbd31b8c54f3264db5191fb495f01a951d647d531b93891e1cc86814c64ecd"
+  },
+  "requestProfile": {
+    "minimumStartIntervalMs": 300,
+    "maximumConcurrentRequests": 3,
+    "worldCollectionIntervalMs": 3600000,
+    "status": "hourly_collection_rule_observed; request_pace_and_batching_require_review"
+  },
+  "guidelines": {
+    "observedOn": "2026-12-03",
+    "source": "https://zz1.tribalwars.works/game.php?screen=workshop_author",
+    "route": "Settings > Community Scripts Author > Script Library Rules"
+  },
+  "liveRuntimeVerification": "not_completed; computer-use URL verification stopped the live session",
+  "authorLicenceAccepted": false,
+  "submitted": false
+}
