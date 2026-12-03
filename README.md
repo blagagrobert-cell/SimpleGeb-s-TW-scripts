@@ -54,7 +54,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel title includes its running version, for example **Combined daily records v0.10.6**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
+The panel title includes its running version, for example **Combined daily records v0.10.7**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
 
 Use **Update** beside the version to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -218,6 +218,8 @@ Submit the exact Library artifact from a frozen acceptance commit, with its SHA-
 ## Loading controls
 
 **Settings** is collapsed by default and contains village-count loading, request interval and maximum concurrent requests. The header keeps Load/Refresh and Close together; Cancel appears only while a job is active. Today sits above the grouped View/tribe/continent filters, followed by Search and self-navigation. Pagination has its own row directly above the ranking table. Settings and map disclosures retain their open state while browsing; saved settings and request behaviour are unchanged.
+
+The **Library edition** admits one world-data collection per world/browser each hour, following the in-game Script Library Rules read on Beta zz1. Full rankings and standalone map refresh share that allowance; the map read at the end of a full load belongs to the same collection. Starts are recorded across tabs/reloads, including cancelled or failed collections. The panel shows when world refresh becomes available. Cached views, local filtering and explicit personal Today refresh remain available; reviewers still need to confirm the interpretation of personal reads, batching and request volume. Library world collection requires working IndexedDB for the persistent limit. Development's separate experimental request controls are unchanged.
 
 Spacing uses compact consistent gaps; empty feedback and hidden controls do not reserve rows. On narrow screens the control groups wrap, while horizontal scrolling stays within the tables.
 

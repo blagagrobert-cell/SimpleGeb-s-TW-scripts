@@ -2,7 +2,7 @@
 
 ## Identity and status
 
-- Script: Combined daily records, candidate **v0.10.6** by Simple Geb.
+- Script: Combined daily records, candidate **v0.10.7** by Simple Geb.
 - Submission artifact: `scripts/library/combined-records.js` on `acceptance`.
 - Maintained source: shared modules and explicit edition entries under `src/`. Generated development output: `scripts/combined-records.js`; its hosted launcher and Update feature are not the submission artifact.
 - Approval status: **not submitted or approved**. No scripts qualify for `live` yet.
@@ -21,6 +21,8 @@ An Individual players continent dropdown intersects current village-export prese
 ## Requests and proposed review profile
 
 **No numerical request interval or concurrency limit has been verified as approved.** The Library candidate proposes **300 ms between starts and three simultaneous requests**, with enforced minimum spacing/maximum concurrency. This is a conservative review proposal, not an InnoGames requirement or approval. Development's 50 ms/32 defaults and 25 ms/64 experiments are separate.
+
+The in-game **Script Library Rules**, read on Beta zz1 on 2026-12-03, explicitly prohibit world-data collection more than once per hour. This is a collection-frequency restriction, not an approved per-request interval/concurrency. The Library edition now shares one persistent hourly allowance across ranking modes and standalone continent refresh. Full ranking plus its map tail is one admitted collection. A started collection consumes the allowance even if cancelled or failed. Atomic IndexedDB admission prevents competing tabs/reloads from starting a second collection; missing or invalid gate storage prevents world collection while retaining cached views and personal Today access. A local timer only re-enables buttons; it makes no requests. Whether personal Today page reads and batched collections satisfy all rule interpretations remains for reviewers to decide.
 
 Library controls offer intervals of 1,000/500/300 ms and request caps of 3/2/1, defaulting to 300 ms/3. Runtime helpers enforce at least 300 ms and at most three requests, including when called directly.
 
@@ -58,7 +60,7 @@ Today's components require a valid common server day. Valid single-digit server 
 
 - Development correctness, cache, comparison, retry, cancellation and update checks are recorded in [verification.md](verification.md).
 - Regenerate and validate the **actual Library artifact** with `npm run build:library`, `npm run check:library` and `node --test tests/library-artifact.test.cjs`. These check no external requests, no automatic Today reads, separated settings and enforced profile bounds. Record the results against the submitted commit; development checks alone are insufficient.
-- Read the full **Script Library – Submission Guidelines inside Beta zz1**. They have not been accessed for this candidate; do not mark this gate complete from the public FAQ alone.
+- The in-game **Script Library Rules** have now been read in an existing authenticated Beta session, at **Settings → Community Scripts Author → Script Library Rules**. The hourly restriction triggered the v0.10.7 revision. The remaining exact-form requirements and author licence acceptance must be checked at manual submission; no form was submitted or agreement accepted here.
 - Obtain permission for the relevant test environment and record representative runtime/world/language behavior, performance, Today values (including midnight), cache restore and cancellation. Do not claim universal live compatibility.
 - Ask reviewers to accept or revise the proposed request profile and batching behavior.
 - Submit the frozen candidate through Beta zz1 in-game. Record the decision, exact artifact hash/version, market/world scope and any conditions before promotion to `live`.
@@ -69,3 +71,5 @@ Today's components require a valid common server day. Valid single-digit server 
 - [English International rules](https://www.tribalwars.net/en-dk/page/rules): approval, accessible/unobfuscated source and one-action-per-click rules. No approved numeric spacing/concurrency was found there.
 
 The [approval workflow](approval-workflow.md) governs repository channels. A green build or an acceptance branch is not game-team approval.
+
+The observed in-game rules also prohibit cookie use, automatic/account-reactive requests, excessive requests, third-party servers, Premium replication/exchange interaction, bot-check interference and multi-action clicks outside specified renaming exceptions. The script does not read/write cookie APIs; authenticated same-origin fetch uses the existing browser session, whose treatment requires reviewer confirmation. Official hosting, a meaningful description, in-game configuration, requested-market compliance and author licence acceptance are submission requirements. These findings are recorded in the prepared submission evidence without publishing private page/session data.

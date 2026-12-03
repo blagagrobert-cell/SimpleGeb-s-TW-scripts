@@ -1,0 +1,102 @@
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const {IDBFactory}=require('fake-indexeddb'),{JSDOM}=require('jsdom');
+const library=require('../scripts/library/combined-records.js'),development=require('../scripts/combined-records.js');
+const base='https://zz1.tribalwars.works/game.php?screen=ranking&mode=in_a_day',hour=3600000;
+const surface=indexedDB=>({location:{href:base},indexedDB});
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+const settle=async predicate=>{for(let i=0;i<100;i++){if(predicate())return;await tick();}assert.ok(predicate(),'local asynchronous operation settled');};
+test('hourly status stays visually hidden in actual development and visible in Library',async()=>{
+ for(const [source,display] of [[development,'none'],[library,'block']]){
+  const dom=new JSDOM('<div id="content_value"></div>',{url:base});dom.window.indexedDB=new IDBFactory();
+  try{
+   source.mount(dom.window,{read:async()=>null,write:async()=>{}},async()=>[],async()=>{},null,{cache:{read:async()=>null,write:async()=>{}}});
+   const status=dom.window.document.querySelector('[data-role="world-refresh"]');
+   assert.equal(dom.window.getComputedStyle(status).display,display);assert.equal(status.hidden,source===development);
+   if(source===development)assert.equal(status.textContent,'');else assert.match(status.textContent,/Checking world refresh/);
+  }finally{dom.window.close();}
+ }
+});
+test('hourly starts persist across instances, modes, failures and exact deadline',async()=>{
+ const indexedDB=new IDBFactory();let now=1000;
+ const gate=()=>library.createWorldRefreshGate(surface(indexedDB),hour,()=>now);
+ assert.deepEqual(await gate().read(),{nextAllowedAt:0});
+ assert.deepEqual(await gate().claim(),{nextAllowedAt:1000+hour});
+ // No completion or cancellation API can erase the committed start.
+ for(const mode of ['full','resource-only','map'])await assert.rejects(gate().claim(),e=>e.code==='WORLD_REFRESH_COOLDOWN'&&e.nextAllowedAt===1000+hour,mode);
+ now+=hour-1;await assert.rejects(gate().claim(),{code:'WORLD_REFRESH_COOLDOWN'});
+ now++;assert.deepEqual(await gate().claim(),{nextAllowedAt:now+hour});
+});
+test('two tabs atomically admit one world job, origin scope remains separate',async()=>{
+ const indexedDB=new IDBFactory(),a=library.createWorldRefreshGate(surface(indexedDB),hour,()=>1000),b=library.createWorldRefreshGate(surface(indexedDB),hour,()=>1000);
+ const results=await Promise.allSettled([a.claim(),b.claim()]);
+ assert.equal(results.filter(r=>r.status==='fulfilled').length,1);assert.equal(results.find(r=>r.status==='rejected').reason.code,'WORLD_REFRESH_COOLDOWN');
+ const other={...surface(indexedDB),location:{href:base.replace('zz1','zz2')}};
+ await library.createWorldRefreshGate(other,hour,()=>1000).claim();
+});
+test('unavailable storage fails closed, aborted admission does not start, development bypasses storage',async()=>{
+ await assert.rejects(library.createWorldRefreshGate(surface(undefined)).claim(),{code:'WORLD_REFRESH_STORAGE'});
+ const indexedDB=new IDBFactory(),gate=library.createWorldRefreshGate(surface(indexedDB),hour,()=>1000),controller=new AbortController();controller.abort();
+ await assert.rejects(gate.claim({signal:controller.signal}),{code:'ABORT_ERR'});assert.equal((await gate.read()).nextAllowedAt,0);
+ await development.createWorldRefreshGate(surface(undefined)).claim();await development.createWorldRefreshGate(surface(undefined)).claim();
+});
+test('corrupt persisted timestamps fail closed and stalled storage times out',async()=>{
+ const indexedDB=new IDBFactory();
+ const db=await new Promise((resolve,reject)=>{const request=indexedDB.open('sg-combined-records:world-refresh:v1',1);request.onupgradeneeded=()=>request.result.createObjectStore('starts');request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});
+ await new Promise(resolve=>{const tx=db.transaction('starts','readwrite');tx.objectStore('starts').put(Number.MAX_SAFE_INTEGER,new URL(base).origin);tx.oncomplete=resolve;});db.close();
+ const gate=library.createWorldRefreshGate(surface(indexedDB));await assert.rejects(gate.read(),{code:'WORLD_REFRESH_STORAGE'});await assert.rejects(gate.claim(),{code:'WORLD_REFRESH_STORAGE'});
+ await assert.rejects(library.createWorldRefreshGate(surface({open:()=>({})})).claim(),{code:'WORLD_REFRESH_STORAGE'});
+});
+function panelFixture(indexedDB,loader,continentLoader,read=async()=>null){
+ const dom=new JSDOM('<div id="content_value"></div><table id="in_a_day_ranking_table"></table>',{url:base});dom.window.indexedDB=indexedDB;
+ let fetches=0,today=0;dom.window.fetch=()=>{fetches++;throw Error('unexpected fetch');};
+ library.mount(dom.window,{read,write:async()=>{}},loader,async()=>{today++;return {total:2,loot:1,scavenge:1,villages:1,date:'2026-12-03',time:'12:00:00'};},null,{cache:{read:async()=>null,write:async()=>{}},loader:continentLoader});
+ return {dom,panel:dom.window.document.getElementById('sg-combined-records'),get fetches(){return fetches;},get today(){return today;}};
+}
+test('Library open is local, failed world collection retains cooldown, Today works and reload remains blocked',async()=>{
+ const indexedDB=new IDBFactory();let loads=0,maps=0;
+ const fixture=()=>panelFixture(indexedDB,async()=>{loads++;throw Error('failed collection');},async()=>{maps++;});
+ const f=fixture();try{
+  const load=f.panel.querySelector('[data-action="load"]'),today=f.panel.querySelector('[data-action="refresh-today"]'),map=f.panel.querySelector('[data-action="refresh-continents"]');
+  await settle(()=>!load.disabled);assert.equal(loads,0);assert.equal(f.fetches,0);assert.equal(map.disabled,true);assert.match(map.title,/Load rankings first/);
+  load.click();await settle(()=>loads===1&&f.panel.querySelector('[data-action="cancel"]').hidden);
+  assert.equal(load.disabled,true);assert.equal(map.disabled,true);assert.match(f.panel.querySelector('[data-role="world-refresh"]').textContent,/World refresh available/);
+  f.panel.querySelector('[data-field="include-villages"]').click();load.onclick();await settle(()=>f.panel.querySelector('[data-action="cancel"]').hidden);assert.equal(loads,1);assert.equal(maps,0);
+  today.click();await settle(()=>f.today===1);assert.equal(loads,1);
+  f.panel.querySelector('[data-action="close"]').click();
+  const second=fixture();try{await settle(()=>!/Checking/.test(second.panel.querySelector('[data-role="world-refresh"]').textContent));assert.equal(second.panel.querySelector('[data-action="load"]').disabled,true);assert.equal(second.fetches,0);}finally{second.dom.window.close();}
+ }finally{f.dom.window.close();}
+});
+test('storage denial preserves cached display and explicit personal Today without world fetch',async()=>{
+ let loads=0;const f=panelFixture(undefined,async()=>{loads++;},async()=>{},async()=>({rows:[],loadedAt:Date.now(),includeVillages:true}));
+ try{
+  await settle(()=>/storage is unavailable/.test(f.panel.querySelector('[data-role="world-refresh"]').textContent));
+  assert.equal(f.panel.querySelector('[data-action="refresh"]').disabled,true);assert.match(f.panel.querySelector('[data-role="status-line"]').textContent,/Cached/);
+  await f.panel.querySelector('[data-action="refresh"]').onclick();assert.equal(loads,0);assert.equal(f.fetches,0);assert.ok(f.panel.querySelector('[data-role="ranking-table"]'));
+  f.panel.querySelector('[data-action="refresh-today"]').click();await settle(()=>f.today===1);
+ }finally{f.dom.window.close();}
+});
+test('map-only admission blocks full ranking while full ranking includes its map tail under one admission',async()=>{
+ const cached=async()=>({rows:[],loadedAt:Date.now(),includeVillages:true});let worlds=0,maps=0;
+ const f=panelFixture(new IDBFactory(),async()=>{worlds++;return [];},async()=>{maps++;return {continents:[],players:{}};},cached);
+ try{
+  const map=f.panel.querySelector('[data-action="refresh-continents"]');await settle(()=>!map.disabled);await map.onclick();assert.equal(maps,1);
+  await f.panel.querySelector('[data-action="refresh"]').onclick();assert.equal(worlds,0);assert.equal(maps,1);
+ }finally{f.dom.window.close();}
+ const g=panelFixture(new IDBFactory(),async()=>{worlds++;return [];},async()=>{maps++;return {continents:[],players:{}};});
+ try{
+  const load=g.panel.querySelector('[data-action="load"]');await settle(()=>!load.disabled);await load.onclick();assert.equal(worlds,1);assert.equal(maps,2);assert.equal(g.panel.querySelector('[data-action="refresh"]').disabled,true);
+ }finally{g.dom.window.close();}
+});
+test('cancellation after admitted ranking start retains hourly cooldown',async()=>{
+ let starts=0;const f=panelFixture(new IDBFactory(),options=>{starts++;return new Promise((resolve,reject)=>options.signal.addEventListener('abort',()=>reject(Error('cancelled')),{once:true}));},async()=>{});
+ try{const load=f.panel.querySelector('[data-action="load"]');await settle(()=>!load.disabled);load.click();await settle(()=>starts===1);f.panel.querySelector('[data-action="cancel"]').click();await settle(()=>f.panel.querySelector('[data-action="cancel"]').hidden);assert.equal(load.disabled,true);await load.onclick();assert.equal(starts,1);}finally{f.dom.window.close();}
+});
+test('local cooldown timer reenables world controls at the deadline without network',async context=>{
+ context.mock.timers.enable({apis:['Date','setTimeout'],now:100000});let starts=0;
+ const f=panelFixture(new IDBFactory(),async()=>{starts++;throw Error('failed');},async()=>{});
+ try{
+  const load=f.panel.querySelector('[data-action="load"]');await settle(()=>!load.disabled);await load.onclick();assert.equal(load.disabled,true);
+  context.mock.timers.tick(hour+1);assert.equal(load.disabled,false);assert.equal(starts,1);assert.equal(f.fetches,0);
+  f.panel.querySelector('[data-action="close"]').click();context.mock.timers.tick(hour);assert.equal(starts,1);
+ }finally{f.dom.window.close();context.mock.timers.reset();}
+});

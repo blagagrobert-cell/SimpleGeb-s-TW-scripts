@@ -19,7 +19,8 @@ module.exports={
       3
     ],
     "settingsNamespace": "sg-combined-records:settings:v1",
-    "automaticToday": true
+    "automaticToday": true,
+    "worldRefreshInterval": 0
   },
   "modules": [
     "src/development/bootstrap.js",
@@ -32,6 +33,7 @@ module.exports={
     "src/shared/cache.js",
     "src/shared/today.js",
     "src/shared/continents.js",
+    "src/shared/world-refresh.js",
     "src/shared/panel.js",
     "src/shared/exports.js",
     "src/entries/development.js"

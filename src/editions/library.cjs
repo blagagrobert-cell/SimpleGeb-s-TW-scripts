@@ -16,7 +16,8 @@ module.exports={
       1
     ],
     "settingsNamespace": "sg-combined-records:library-settings:v1",
-    "automaticToday": false
+    "automaticToday": false,
+    "worldRefreshInterval": 3600000
   },
   "modules": [
     "src/library/panel-controls.js",
@@ -28,6 +29,7 @@ module.exports={
     "src/shared/cache.js",
     "src/shared/today.js",
     "src/shared/continents.js",
+    "src/shared/world-refresh.js",
     "src/shared/panel.js",
     "src/shared/exports.js",
     "src/entries/library.js"

@@ -1,5 +1,6 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs');
 const {JSDOM}=require('jsdom'),{buildLibrary}=require('../tools/build-library.cjs');
+const {IDBFactory}=require('fake-indexeddb');
 const artifactPath='scripts/library/combined-records.js',artifact=fs.readFileSync(artifactPath,'utf8'),source=require('../'+artifactPath);
 const base='https://zz1.tribalwars.works/game.php?screen=ranking&mode=in_a_day';
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
@@ -12,6 +13,7 @@ test('Library opening is local-only, ignores development preferences and retains
  const dom=new JSDOM('<div id="content_value"></div><table id="in_a_day_ranking_table"></table>',{url:base});let todayCalls=0,worldCalls=0,captured;
  try{
   dom.window.game_data={world:'zz1',player:{id:1,ally:0}};
+  dom.window.indexedDB=new IDBFactory();
   dom.window.localStorage.setItem('sg-combined-records:settings:v1:https://zz1.tribalwars.works:zz1',JSON.stringify({version:1,pageSize:25,view:'players',tribeOnly:false,selectedTribe:'',includeVillages:true,requestDelay:25,requestMaximum:64}));
   dom.window.fetch=()=>{throw Error('Opening candidate must not read any page');};
   source.mount(dom.window,{read:async()=>null,write:async()=>{}},async options=>{worldCalls++;captured=options;return [];},async()=>{todayCalls++;return {total:20,loot:10,scavenge:10,villages:10,date:'2026-12-03',time:'12:00:00'};});
@@ -21,7 +23,8 @@ test('Library opening is local-only, ignores development preferences and retains
   assert.deepEqual([...panel.querySelector('[data-field="maximum-requests"]').options].map(o=>o.value),['3','2','1']);
   assert.equal(panel.querySelector('[data-field="request-interval"]').value,'300');assert.equal(panel.querySelector('[data-field="maximum-requests"]').value,'3');
   panel.querySelector('[data-action="refresh-today"]').click();await tick();assert.equal(todayCalls,1);
-  panel.querySelector('[data-action="load"]').click();await tick();assert.equal(worldCalls,1);assert.equal(captured.delay,300);assert.equal(captured.concurrency,3);
+  for(let i=0;i<30&&panel.querySelector('[data-action="load"]').disabled;i++)await tick();
+  panel.querySelector('[data-action="load"]').click();for(let i=0;i<30&&!worldCalls;i++)await tick();assert.equal(worldCalls,1);assert.equal(captured.delay,300);assert.equal(captured.concurrency,3);
  }finally{dom.window.close();}
 });
 test('actual Library Today reader clamps direct fast callers to the proposed minimum and reads same-origin pages',async()=>{
