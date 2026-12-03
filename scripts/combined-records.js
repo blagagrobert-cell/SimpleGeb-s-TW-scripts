@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.10.0
+/* Simple Geb — Combined daily records v0.10.1
  * Script Library review candidate. Standalone ranking reads stay on the game origin.
  * The optional hosted entry resolves a public GitHub release and loads it through jsDelivr.
  * No automatic game actions.
@@ -6,7 +6,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.10.0',UPDATE_LAUNCH_KEY='__sgCombinedRecordsUpdateV1';
+    const VERSION='0.10.1',UPDATE_LAUNCH_KEY='__sgCombinedRecordsUpdateV1';
     // Keep this protocol stable: an older cached entry can launch a newer immutable file.
     const LATEST_LAUNCH_KEY='__sgCombinedRecordsLatestV1';
     const browser=typeof module!=='undefined'&&module.exports?null:typeof window!=='undefined'?window:null;
@@ -197,7 +197,7 @@
         for(const name of ['players','tribes']){
             const current=ranked(name==='players'?rows:aggregateTribes(rows)),previous=ranked(name==='players'?previousRows:aggregateTribes(previousRows));
             const old=new Map(previous.map(row=>[String(row.id),row]));
-            result[name]=new Map(current.map(row=>{const before=old.get(String(row.id));return [String(row.id),before?{isNew:false,totalDelta:row.total-before.total,rankDelta:before.rank-row.rank}:{isNew:true}];}));
+            result[name]=new Map(current.map(row=>{const before=old.get(String(row.id));return [String(row.id),before?{isNew:false,totalDelta:row.total-before.total,lootDelta:row.loot-before.loot,scavengeDelta:row.scavenge-before.scavenge,rankDelta:before.rank-row.rank}:{isNew:true}];}));
         }
         return result;
     }
@@ -952,9 +952,10 @@
             const dateCell=(row,key,pending,tr)=>add('td',preview&&row.pending?.[pending]?'…':row[key],tr);
             const change=(cell,row,kind)=>{
                 const delta=model.changes?.[viewName].get(String(row.id));if(!delta)return;
-                const value=kind==='rank'?delta.rankDelta:delta.totalDelta;
+                const value=delta[kind==='rank'?'rankDelta':kind+'Delta'];
                 const text=delta.isNew?'New':kind==='rank'?(value>0?'↑'+value.toLocaleString():value<0?'↓'+(-value).toLocaleString():'='):(value>0?'+':'')+value.toLocaleString();
-                const label=delta.isNew?'New entry since the previous complete snapshot':kind==='rank'?(value>0?`Rank improved by ${value}`:value<0?`Rank fell by ${-value}`:'Rank unchanged'):`Total resources changed by ${value>0?'+':''}${value.toLocaleString()}`;
+                const metric={total:'Total resources',loot:'Plundered resources',scavenge:'Scavenged resources'};
+                const label=delta.isNew?'New entry since the previous complete snapshot':kind==='rank'?(value>0?`Rank improved by ${value}`:value<0?`Rank fell by ${-value}`:'Rank unchanged'):`${metric[kind]} changed by ${value>0?'+':''}${value.toLocaleString()}`;
                 const indicator=add('small',' '+text,cell);indicator.dataset.role=kind+'-change';indicator.setAttribute('aria-label',label);indicator.style.cssText='display:block;font-weight:normal;white-space:nowrap;';
                 if(kind==='rank'&&!delta.isNew&&value!==0)indicator.style.color=value>0?'#006400':'#b00020';
             };
@@ -966,14 +967,14 @@
                 const rankCell=add('td',preview?'—':String(row.rank),tr);change(rankCell,row,'rank');link(add('td',undefined,tr),row);if(!isTribe)link(add('td',undefined,tr),row.tribe);
                 const total=add('td',undefined,tr);total.classList.add('nowrap');add('strong',number(row,'total'),total);
                 change(total,row,'total');
-                add('td',number(row,'loot'),tr).classList.add('nowrap');
+                const loot=add('td',number(row,'loot'),tr);loot.classList.add('nowrap');change(loot,row,'loot');
                 const villagePending=preview&&!isTribe&&row.pending?.villages;
                 const villageText=!model.includeVillages?'Not loaded':villagePending?'…':(preview&&isTribe?'≥ ':'')+row.villages.toLocaleString();
                 const villageDetail=!model.includeVillages?'Village counts not loaded.':villagePending?'Village record pending.':isTribe?`Members' village records: ${row.villages.toLocaleString()} · Mixed dates.`:`Village record: ${row.villages.toLocaleString()} · ${row.villagesDate}`;
                 const villages=add('td',villageText,tr);villages.classList.add('nowrap');villages.setAttribute('aria-label',villageDetail);
                 if(model.includeVillages&&!villagePending){villages.textContent='';const details=add('details',undefined,villages);details.dataset.role='village-details';const toggle=add('summary',villageText,details);toggle.style.cursor='pointer';toggle.setAttribute('aria-label',`Village record details: ${villageText}`);const text=add('div','',details);text.style.cssText='white-space:normal;max-width:28em;margin-top:4px;';details.ontoggle=()=>{text.textContent=details.open?villageDetail:'';};}
                 if(!isTribe)dateCell(row,'lootDate','loot',tr);
-                add('td',number(row,'scavenge'),tr).classList.add('nowrap');
+                const scavenge=add('td',number(row,'scavenge'),tr);scavenge.classList.add('nowrap');change(scavenge,row,'scavenge');
                 if(isTribe)add('td',String(row.members),tr);else dateCell(row,'scavengeDate','scavenge',tr);
             }
             const prev=add('button','Previous',controls);prev.type='button';prev.dataset.action='previous';prev.disabled=page===0;prev.onclick=()=>{page--;render();};

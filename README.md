@@ -44,7 +44,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel title includes its running version, for example **Combined daily records v0.10.0**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
+The panel title includes its running version, for example **Combined daily records v0.10.1**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
 
 Use **Update** beside the version to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -82,7 +82,7 @@ The repository must be public for this hosted launcher to work. A private reposi
 
 ### Saved world rankings and Refresh
 
-Complete rankings retain the previous complete snapshot for the same world and village-count mode. Player and tribe totals show signed resource changes beside the current total, while ranks show movement (**↑** improvement, **↓** decline, **=** unchanged). **New** means the entry was absent from the previous snapshot; an em dash means no comparable baseline. The comparison caption identifies the previous load time. Previews never show definitive changes, and local filters do not alter global ranks or deltas. Tribe changes include membership and listed-player changes as well as record improvements; this is snapshot-to-snapshot movement, not resources earned today.
+Complete rankings retain the previous complete snapshot for the same world and village-count mode. Player and tribe total, plundered and scavenged values show signed resource changes beneath each current value, while ranks show movement (**↑** improvement, **↓** decline, **=** unchanged). **New** means the entry was absent from the previous snapshot; an em dash means no comparable baseline. The comparison caption identifies the previous load time. Previews never show definitive changes, and local filters do not alter global ranks or deltas. Tribe changes include membership and listed-player changes as well as record improvements; this is snapshot-to-snapshot movement, not resources earned today.
 
 Your preferences are remembered separately for each world in this browser: page size, player/tribe view, tribe filter and selected tribe, village counts, request interval and maximum requests. Search text and the current page are not saved. Restoring settings adds no ranking requests and preserves your selected request pace. Invalid or unavailable browser storage falls back to usable defaults.
 
