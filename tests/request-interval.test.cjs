@@ -27,7 +27,7 @@ test('descending interval selection defaults to 50 ms and changes neither reques
  const x=setup();try{
   await tick();assert.ok(x.interval,'request interval selector is present');assert.equal(x.interval.value,'50');
   assert.deepEqual([...x.interval.options].map(option=>option.value),['300','100','50','25']);
-  assert.match(x.interval.closest('label').textContent,/Request interval/);
+  assert.match(x.interval.closest('label').textContent,/Interval/);assert.equal(x.interval.getAttribute('aria-label'),'Request interval in milliseconds');
   const before=x.counts();x.select(300);await tick();assert.deepEqual(x.counts(),before);assert.deepEqual(x.starts,[]);
  }finally{x.w.close();}
 });
@@ -47,7 +47,7 @@ test('descending maximum requests defaults to thirty-two and locks each active j
  let options,finish,todayFinish;const x=setup(o=>{options=o;return new Promise(resolve=>finish=resolve);},()=>new Promise(resolve=>todayFinish=resolve));
  try{
   await tick();assert.ok(x.maximum,'maximum requests selector is present');assert.equal(x.maximum.value,'32');
-  assert.deepEqual([...x.maximum.options].map(option=>option.value),['64','32','18','6','3']);assert.match(x.maximum.closest('label').textContent,/Maximum requests/);
+  assert.deepEqual([...x.maximum.options].map(option=>option.value),['64','32','18','6','3']);assert.match(x.maximum.closest('label').textContent,/Max requests/);assert.equal(x.maximum.getAttribute('aria-label'),'Maximum concurrent requests');
   const before=x.counts();x.selectMaximum(3);await tick();assert.deepEqual(x.counts(),before);assert.deepEqual(x.starts,[]);
   x.panel.querySelector('[data-action="load"]').click();assert.equal(options.concurrency,3);assert.equal(x.maximum.disabled,true);
   x.selectMaximum(6);assert.equal(x.maximum.value,'3');finish([row]);await tick();assert.equal(x.maximum.disabled,false);
