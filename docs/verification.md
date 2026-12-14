@@ -294,3 +294,9 @@ Synthetic panel tests cover hover, keyboard focus, tap, dismissal, the page poin
 ## v0.10.11 independent distance filter
 
 Offline tests verify a separate unchecked **Within distance** checkbox and a radius input that enables on selection. They cover continent and radius changes in both orders, ties, precise boundaries, tribe and search filters, unavailable coordinates and restoration of resource ranks without further requests.
+
+## v0.10.12 compact panel
+
+A local Chromium preview used the development bundle, synthetic data and approximate game styles with network access blocked. At viewport widths of 945, 675 and 395 pixels the Today section filled its container and no document overflow was measured. At 945 pixels the sample player ranking fit with distance both off and on. Narrower screens retained horizontal scrolling within the ranking table. The preview also covered expanded settings. Live styles and actual data can change wrapping.
+
+Focused tests cover the grouped actions and disclosures, full-width Today table, editable page indicator, navigation, focus preservation, filters, date controls and cached comparisons. Exact Library validation is recorded in the review packet.

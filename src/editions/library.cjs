@@ -35,6 +35,7 @@ module.exports={
     "src/shared/points.js",
     "src/shared/defeated.js",
     "src/shared/details.js",
+    "src/shared/layout.js",
     "src/shared/world-refresh.js",
     "src/shared/panel.js",
     "src/shared/exports.js",

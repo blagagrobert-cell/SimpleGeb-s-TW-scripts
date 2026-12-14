@@ -12,6 +12,8 @@ The bounded reader in `src/shared/continents.js` serves the village export, play
 
 The map cache also stores public village positions packed as x × 1000 + y for each owner. Distance filtering takes the minimum Euclidean distance from the active village and ranks a separate copy of the filtered records. Legacy caches remain usable for continents. Distance requires a new map load if the saved map has no positions.
 
+The panel's responsive rules live in `src/shared/layout.js` and are scoped to `#sg-combined-records`. The Today table and filter rows respond to their available width, independent of the surrounding game layout. The ranking table scrolls inside its own wrapper. Keep search, filters and disclosures mounted while changing pages.
+
 `src/shared/details.js` supplies the text-only record date tooltip and mirrors the game's own points label. These controls do not request data or modify snapshots.
 
 `src/development/` contains the external bootstrap and panel updater. The Library entry does not include them. `src/editions/` explicitly selects each edition's modules and settings; changing edition behavior belongs there rather than in source-text replacements.

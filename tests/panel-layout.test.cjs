@@ -69,3 +69,23 @@ test('open metadata and result paragraphs use controlled margins without changin
  const view=field(panel,'view');view.value='tribes';view.dispatchEvent(new dom.window.Event('change'));const tribeNote=[...panel.querySelectorAll('p')].find(p=>p.textContent.startsWith('Totals sum'));assert.ok(tribeNote);assert.equal(tribeNote.style.margin,'6px 0px');
  }finally{dom.window.close();}
 });
+
+test('compact toolbar keeps the same actions, one editable page number and a full-width Today table',async()=>{
+ const {dom,panel}=await setup({index:{continents:['54'],players:{1:['54']},loadedAt:1700000000000}});
+ try{
+  const header=role(panel,'header-actions'),summary=role(panel,'status-line');
+  for(const name of ['update','refresh','close'])assert.ok(header.contains(action(panel,name)));
+  for(const name of ['settings','record-info','continent-info'])assert.ok(summary.contains(role(panel,name)));
+  const tools=role(panel,'tools'),jump=role(panel,'page-jump');
+  assert.ok(tools.contains(field(panel,'search'))&&tools.contains(jump));
+  assert.ok(jump.contains(field(panel,'page-number')));
+  assert.equal(panel.querySelectorAll('[data-field="page-number"]').length,1);
+  assert.match(jump.textContent,/of 2/);
+  await action(panel,'refresh-today').onclick();
+  const today=role(panel,'personal-today');
+  assert.equal(today.querySelector('table').style.width,'100%');
+  assert.deepEqual([...today.querySelectorAll('th')].map(th=>th.textContent),['Player','Total','Plundered','Villages plundered','Scavenged']);
+  assert.ok(role(panel,'today-heading').contains(action(panel,'refresh-today')));
+  assert.equal(role(panel,'ranking-scroll').style.overflowX,'auto');
+ }finally{dom.window.close();}
+});

@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.10.11 submission packet](docs/submissions/combined-daily-records-v0.10.11/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
+The [v0.10.12 submission packet](docs/submissions/combined-daily-records-v0.10.12/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
 
 ## Combined daily records
 
@@ -46,7 +46,7 @@ javascript:(async function(){if(document.getElementById('sg-combined-records')){
 
 Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
 
-This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.10.11, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.10.12, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
 
 ### Quickbar installation and use
 
@@ -70,7 +70,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel title includes its running version, for example **Combined daily records v0.10.11**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
+The panel title includes its running version, for example **Combined daily records v0.10.12**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
 
 Use **Update** beside the version to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -130,9 +130,9 @@ When a good cached snapshot exists, Refresh keeps showing that complete saved vi
 
 ### Your resources today
 
-A small viewer-only table above the ranking filters shows **Total today**, **Plundered today**, **Villages plundered today** and **Scavenged today**, with **Refresh today** beside its status. These come from the game's personal **My score today** fields, not the best-ever records below. Total adds the two resource values only; the village count is separate. The server date/time identifies when the values were read. All components must belong to the same server day; missing or unsupported values are unavailable, never assumed zero.
+**Your resources today** fills the available width above the ranking filters. It shows your own total, plundered resources, villages plundered and scavenged resources. In compact layouts each label sits beside its value. **Refresh today** updates this section. The total is the sum of the two resource amounts. Village counts stay separate. Each value comes from the game's personal daily score. The panel checks that all readings belong to one server day and marks missing values as unavailable.
 
-Opening the panel on a native ranking page reads three fresh category pages for this row, including when a world snapshot is cached. Use **Refresh today** to update just these values without loading the full ranking. A full Load/Refresh reuses its first category-page responses for the personal row. If world village counts are disabled, only one additional village page is read for your personal count, not the full village ranking. Personal-only reads and full loading are serialized and use the selected request interval; there is no automatic polling. Cancel and Close stop pending work.
+The development edition reads three category pages when opened on a native ranking page, even with cached rankings. The Library edition makes no automatic opening requests. Use **Refresh today** to update just these values without loading the full ranking. A full Load/Refresh reuses its first category-page responses for the personal row. If world village counts are disabled, only one additional village page is read for your personal count, not the full village ranking. Personal-only reads and full loading are serialized and use the selected request interval; there is no automatic polling. Cancel and Close stop pending work.
 
 Each today value shows its percentage of **your own best-ever record** from the displayed complete world snapshot, including the combined resource total and villages plundered. These are personal comparisons; the main ranking still compares world leaders. Percentages can exceed 100% when today beats a listed record. Missing or zero denominators show `(—)`; village comparisons also need historical village records loaded. Click **Comparison info** for the record values, snapshot time and explanations. This does not depend on hover help or fetch extra pages.
 
@@ -249,7 +249,9 @@ Submit the readable script and describe its metric, same-origin ranking requests
 Submit the exact Library artifact from a frozen acceptance commit, with its SHA-256 and [candidate notes](docs/script-library-review.md). The public sources checked do not give an approved numerical request rate or concurrency limit. Ask reviewers to accept or revise the proposed profile and multi-page batching. The full Beta zz1 guidelines and authorized runtime checks remain required review gates; they have not been treated as complete merely because development tests pass.
 ## Loading controls
 
-**Settings** is collapsed by default and contains village-count loading, request interval and maximum concurrent requests. The header keeps Load/Refresh and Close together; Cancel appears only while a job is active. Today sits above the grouped View/tribe/continent filters, followed by Search and self-navigation. Pagination has its own row directly above the ranking table. Settings and map disclosures retain their open state while browsing; saved settings retain their values.
+The header groups the main actions on the right. **Record information**, **Settings** and **Map data** expand from the status line. Settings includes village-count loading, the request interval and the maximum simultaneous requests. Cancel appears only during a job.
+
+The player view groups the view, tribe, continent and distance controls above the search and navigation row. Type a page number between **Previous** and **Next** and press **Go** or Enter. On smaller screens the controls wrap and the ranking table scrolls horizontally within the panel.
 
 The **Library edition** admits one world-data collection per world/browser each hour, following the in-game Script Library Rules read on Beta zz1. Full rankings and standalone map refresh share that allowance; all six public map exports during a full load belong to the same collection. Starts are recorded across tabs/reloads, including cancelled or failed collections. The panel shows when world refresh becomes available. Cached views, local filtering and explicit personal Today refresh remain available; reviewers still need to confirm the interpretation of personal reads, batching and request volume. Library world collection requires working IndexedDB for the persistent limit. Development's separate experimental request controls are unchanged.
 

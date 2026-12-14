@@ -8,7 +8,12 @@
                 value=native?parseScore(native.textContent):window.game_data?.player?.points;
             } catch {value=null;}
             element.hidden=!validSnapshotScore(value);
-            element.textContent=element.hidden?'':'Your points on this page · '+value.toLocaleString();
+            element.replaceChildren();
+            if(element.hidden)return;
+            const label=document.createElement('span'),context=document.createElement('span');
+            context.textContent=' on this page';
+            label.append('Your points',context,' · ');
+            element.append(label,value.toLocaleString());
         };
         update();
         if(!native||!window.MutationObserver)return;
