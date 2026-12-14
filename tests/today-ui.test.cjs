@@ -75,11 +75,11 @@ test('main, continent and personal job handoff preserves the global 300 ms start
  const dom=new JSDOM('<div id="content_value"></div>',{url:base}),w=dom.window;let now=0;const starts=[],urls=[];
  w.game_data={player:{id:99,name:'Viewer'}};Object.defineProperty(w.performance,'now',{value:()=>now});
  const timers=new Map();let id=0;w.setTimeout=(fn,ms)=>{const key=++id;timers.set(key,fn);now+=ms;queueMicrotask(()=>{if(timers.delete(key))fn();});return key;};w.clearTimeout=key=>timers.delete(key);
- w.fetch=async url=>{starts.push(now);urls.push(url);return {ok:true,status:200,url,text:async()=>new URL(url).pathname==='/map/village.txt'?'1,Village,500,500,1,1,0':html(new URL(url).searchParams.get('type'))};};
+ w.fetch=async url=>{starts.push(now);urls.push(url);return {ok:true,status:200,url,text:async()=>new URL(url).pathname==='/map/player.txt'?'1,Player,5,1,12345,1':new URL(url).pathname==='/map/village.txt'?'1,Village,500,500,1,1,0':html(new URL(url).searchParams.get('type'))};};
  source.mount(w,{read:async()=>null,write:async()=>{}},async options=>{await options.fetch(base+'&type=scavenge');now+=100;return [row];},options=>source.loadPersonalToday({...options,wait:async ms=>{now+=ms;}}));
  const panel=w.document.querySelector('section');
  const interval=panel.querySelector('[data-field="request-interval"]');interval.value='300';interval.dispatchEvent(new w.Event('change'));
- try{panel.querySelector('[data-action="load"]').click();await tick();assert.ok(panel.querySelector('[data-field="continent"] option[value="55"]'),'successful map load adds K55');panel.querySelector('[data-action="refresh-today"]').click();await tick();assert.deepEqual(starts,[0,300,600,900,1200]);assert.equal(urls[1],'https://en999.tribalwars.net/map/village.txt');}
+ try{panel.querySelector('[data-action="load"]').click();await tick();assert.ok(panel.querySelector('[data-field="continent"] option[value="55"]'),'successful map load adds K55');panel.querySelector('[data-action="refresh-today"]').click();await tick();assert.deepEqual(starts,[0,300,600,900,1200,1500]);assert.deepEqual(urls.slice(1,3),['https://en999.tribalwars.net/map/player.txt','https://en999.tribalwars.net/map/village.txt']);}
  finally{w.close();}
 });
 
@@ -122,10 +122,10 @@ test('resource-only world refresh fetches just the missing personal village page
  dom.window.fetch=async url=>{requests.push(url);return {ok:true,url,text:async()=>html('loot_vil',99)};};
  try{
   await tick();const include=panel.querySelector('[data-field="include-villages"]');include.checked=false;include.dispatchEvent(new dom.window.Event('change'));await tick();
-  panel.querySelector('[data-action="refresh"]').click();await tick();
-  assert.equal(personalCalls,1);assert.equal(requests.length,1);assert.equal(new URL(requests[0]).searchParams.get('type'),'loot_vil');
+  await panel.querySelector('[data-action="refresh"]').onclick();
+  assert.equal(personalCalls,1);assert.deepEqual(requests.map(url=>new URL(url).pathname),['/game.php','/map/player.txt','/map/village.txt']);assert.equal(new URL(requests[0]).searchParams.get('type'),'loot_vil');
   assert.deepEqual(cells(panel),['Actual viewer','5','3','99','2']);assert.match(panel.querySelector('[role="status"]').textContent,/Complete/);
-  assert.equal(written[3].includeVillages,false);assert.equal(written[1][0].villages,0);assert.equal(panel.querySelector('[data-role="ranking-table"] tbody tr').cells[5].textContent,'Not loaded');
+  assert.equal(written[3].includeVillages,false);assert.equal(written[1][0].villages,0);assert.equal(panel.querySelector('[data-role="ranking-table"] tbody tr').cells[6].textContent,'Not loaded');
  }finally{dom.window.close();}
 });
 
@@ -134,9 +134,9 @@ test('failed personal village supplement does not discard a valid resource-only 
  const {dom,panel}=setup({cache:{read:async()=>({rows:[row],loadedAt:Date.now()}),write:async()=>{writes++;}},loader:async options=>{
   for(const type of ['scavenge','loot_res'])options.onFirstPage({type,document:new JSDOM(html(type,1)).window.document});return [row];
  },todayLoader:options=>{let now=0;return source.loadPersonalToday({...options,clock:()=>now,wait:async ms=>{now+=ms;}});}});
- dom.window.fetch=async()=>{reads++;return {ok:false,status:503};};
+ dom.window.fetch=async url=>{if(new URL(url).pathname==="/game.php")reads++;return {ok:false,status:503};};
  try{
-  await tick();const include=panel.querySelector('[data-field="include-villages"]');include.checked=false;include.dispatchEvent(new dom.window.Event('change'));await tick();panel.querySelector('[data-action="refresh"]').click();await tick();
+  await tick();const include=panel.querySelector('[data-field="include-villages"]');include.checked=false;include.dispatchEvent(new dom.window.Event('change'));await tick();await panel.querySelector('[data-action="refresh"]').onclick();
   assert.equal(reads,3);assert.equal(writes,1);assert.match(panel.querySelector('[role="status"]').textContent,/Complete/);assert.deepEqual(cells(panel).slice(1),['—','—','—','—']);assert.match(panel.querySelector('[data-role="today-status"]').textContent,/Unavailable.*503/);
  }finally{dom.window.close();}
 });

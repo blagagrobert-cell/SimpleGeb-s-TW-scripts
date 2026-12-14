@@ -14,7 +14,7 @@ function setup(loader=async()=>[row],todayLoader=async()=>pair){
  Object.defineProperty(w.performance,'now',{value:()=>now});
  w.setTimeout=(fn,ms)=>{const key=++id;timers.set(key,fn);now+=ms;queueMicrotask(()=>{if(timers.delete(key))fn();});return key;};
  w.clearTimeout=key=>timers.delete(key);
- w.fetch=async url=>{starts.push(now);urls.push(url);return {ok:true,status:200,url,text:async()=>new URL(url).pathname==='/map/village.txt'?'1,Village,500,500,1,1,0':html(new URL(url).searchParams.get('type'))};};
+ w.fetch=async url=>{starts.push(now);urls.push(url);return {ok:true,status:200,url,text:async()=>new URL(url).pathname==='/map/player.txt'?'1,Player,5,1,12345,1':new URL(url).pathname==='/map/village.txt'?'1,Village,500,500,1,1,0':html(new URL(url).searchParams.get('type'))};};
  source.mount(w,{read:async()=>{reads++;return null;},write:async()=>{writes++;}},loader,todayLoader);
  const panel=w.document.querySelector('section'),interval=panel.querySelector('[data-field="request-interval"]');
  const select=value=>{interval.value=String(value);interval.dispatchEvent(new w.Event('change'));};
@@ -38,7 +38,7 @@ for(const delay of [25,50,100,300])test(`${delay} ms selection controls personal
   await tick();assert.ok(x.interval);x.select(delay);x.selectMaximum(3);x.panel.querySelector('[data-action="load"]').click();await tick();
   assert.match(x.panel.querySelector('[role="status"]').textContent,new RegExp(`${delay} ms interval`));
   x.panel.querySelector('[data-action="refresh-today"]').click();await tick();
-  assert.deepEqual(x.starts,[0,delay,delay*2,delay*3,delay*4]);assert.equal(x.urls[1],'https://en999.tribalwars.net/map/village.txt');assert.ok(x.panel.querySelector('[data-field="continent"] option[value="55"]'));
+  assert.deepEqual(x.starts,[0,delay,delay*2,delay*3,delay*4,delay*5]);assert.deepEqual(x.urls.slice(1,3),['https://en999.tribalwars.net/map/player.txt','https://en999.tribalwars.net/map/village.txt']);assert.ok(x.panel.querySelector('[data-field="continent"] option[value="55"]'));
   assert.equal(x.interval.disabled,false);
  }finally{x.w.close();}
 });
@@ -89,7 +89,7 @@ test('Today-to-main and resource-only village supplement both use the captured 1
   await tick();assert.ok(x.interval);x.select(100);x.panel.querySelector('[data-action="refresh-today"]').click();await tick();
   x.panel.querySelector('[data-field="include-villages"]').checked=false;
   x.panel.querySelector('[data-action="load"]').click();await tick();
-  assert.deepEqual(x.starts,[0,100,200,300,400,500]);assert.equal(x.urls.at(-1),'https://en999.tribalwars.net/map/village.txt');assert.ok(x.panel.querySelector('[data-field="continent"] option[value="55"]'));assert.equal(todayOptions.length,2);
+  assert.deepEqual(x.starts,[0,100,200,300,400,500,600]);assert.equal(x.urls.at(-1),'https://en999.tribalwars.net/map/village.txt');assert.ok(x.panel.querySelector('[data-field="continent"] option[value="55"]'));assert.equal(todayOptions.length,2);
   assert.equal(todayOptions[1].delay,100);assert.equal(todayOptions[1].initialValues.size,2);
   assert.equal(x.interval.disabled,false);assert.equal(x.counts().writes,1);
  }finally{x.w.close();}

@@ -87,7 +87,7 @@ async function loadedUI(rows, {lootRows=rows, villageRows=[], player, transformH
  let requests=0;const urls=[];
  dom.window.fetch=async(url)=>{
   requests++;urls.push(url);const type=new URL(url).searchParams.get('type');
-  return {ok:true,status:200,url,text:async()=>new URL(url).pathname==='/map/village.txt'?'1,Village,500,500,1,1,0':transformHTML(page(type==='scavenge'?rows:type==='loot_res'?lootRows:villageRows,'',type))};
+  return {ok:true,status:200,url,text:async()=>new URL(url).pathname==='/map/player.txt'?'1,Player,5,1,12345,1':new URL(url).pathname==='/map/village.txt'?'1,Village,500,500,1,1,0':transformHTML(page(type==='scavenge'?rows:type==='loot_res'?lootRows:villageRows,'',type))};
  };
  dom.window.eval(fs.readFileSync('scripts/combined-records.js','utf8'));
  const panel=dom.window.document.getElementById('sg-combined-records');
@@ -95,7 +95,7 @@ async function loadedUI(rows, {lootRows=rows, villageRows=[], player, transformH
  const deadline=Date.now()+5000;
  while((!panel.textContent.includes('Complete:')||panel.querySelector('[data-action="refresh"]').disabled) && Date.now()<deadline) await new Promise(resolve=>setTimeout(resolve,20));
  assert.match(panel.textContent,/Complete:/);
- assert.equal(panel.querySelector('[data-action="refresh"]').disabled,false);assert.equal(urls.at(-1),'https://en999.tribalwars.net/map/village.txt');assert.equal(requests,4);
+ assert.equal(panel.querySelector('[data-action="refresh"]').disabled,false);assert.equal(urls.at(-1),'https://en999.tribalwars.net/map/village.txt');assert.equal(requests,5);
  return {dom,panel,requests:()=>requests};
 }
 function change(window,field,value) {field.value=value;field.dispatchEvent(new window.Event('change'));}
@@ -109,8 +109,8 @@ test('current player and same tribe retain native row highlighting and safe cosm
   assert.ok(rows[0].classList.contains('lit'));
   assert.ok(rows[1].classList.contains('lit2'));
   assert.ok([...rows[0].cells].every(cell=>cell.classList.contains('lit-item')));
-  assert.ok(rows[0].cells[1].classList.contains('nowrap'));
-  const name=rows[1].cells[1].querySelector('a');
+  assert.ok(rows[0].cells[2].classList.contains('nowrap'));
+  const name=rows[1].cells[2].querySelector('a');
   assert.ok(name.classList.contains('cosmetic-name-blue'));assert.equal(name.classList.contains('unrelated'),false);assert.equal(name.hasAttribute('onclick'),false);
  } finally {dom.window.close();}
 });
@@ -125,7 +125,7 @@ test('25 players default, page jumps and size changes navigate locally with inpu
  try {
   const tableRows=()=>panel.querySelectorAll('tbody tr');
   assert.equal(tableRows().length,25);
-  assert.deepEqual([...panel.querySelectorAll('thead th')].map(th=>th.textContent),['Rank','Player','Tribe','Combined total','Plundered record','Villages plundered','Resource date','Scavenged record','Date']);
+  assert.deepEqual([...panel.querySelectorAll('thead th')].map(th=>th.textContent),['Rank','Points','Player','Tribe','Combined total','Plundered record','Villages plundered','Resource date','Scavenged record','Date']);
   assert.ok(panel.querySelector('[data-action="previous"]').disabled);
   assert.equal(panel.querySelector('[data-field="page-size"]').value,'25');
   let jump=panel.querySelector('[data-field="page-number"]');
@@ -147,7 +147,7 @@ test('25 players default, page jumps and size changes navigate locally with inpu
   assert.equal(tableRows().length,11);
   change(dom.window,panel.querySelector('[data-field="page-size"]'),'250');
   assert.equal(tableRows().length,61);
-  assert.equal(requests(),4,'pagination makes no requests after the rankings and continent export');
+  assert.equal(requests(),5,'pagination makes no requests after the rankings and both map exports');
  } finally {dom.window.close();}
 });
 test('scavenged and total percentages use global column leaders across output pages',async()=>{
@@ -156,14 +156,14 @@ test('scavenged and total percentages use global column leaders across output pa
  const {dom,panel}=await loadedUI(input,{lootRows:loot});
  try {
   let first=panel.querySelector('tbody tr');
-  assert.match(first.cells[7].textContent,/\(71%\)/);
-  assert.match(first.cells[3].textContent,/\(100%\)/);
-  const playerOne=[...panel.querySelectorAll('tbody tr')].find(row=>row.cells[1].textContent==='Player 1');
-  assert.match(playerOne.cells[7].textContent,/\(100%\)/);
-  assert.match(playerOne.cells[3].textContent,/\(0\.99%\)/);
+  assert.match(first.cells[8].textContent,/\(71%\)/);
+  assert.match(first.cells[4].textContent,/\(100%\)/);
+  const playerOne=[...panel.querySelectorAll('tbody tr')].find(row=>row.cells[2].textContent==='Player 1');
+  assert.match(playerOne.cells[8].textContent,/\(100%\)/);
+  assert.match(playerOne.cells[4].textContent,/\(0\.99%\)/);
   panel.querySelector('[data-action="next"]').click();
   first=panel.querySelector('tbody tr');
-  assert.match(first.cells[7].textContent,/\(76%\)/);
+  assert.match(first.cells[8].textContent,/\(76%\)/);
   assert.equal(panel.querySelector('[data-field="page-number"]').value,'2');
  } finally {dom.window.close();}
 });
@@ -171,8 +171,8 @@ test('leader ties show 100 percent and zero column has an undefined percentage',
  const {dom,panel}=await loadedUI([['1','0'],['2','0']],{lootRows:[['1','10'],['2','10']]});
  try {
   for(const row of panel.querySelectorAll('tbody tr')) {
-   assert.match(row.cells[7].textContent,/\(—\)/);
-   assert.match(row.cells[3].textContent,/\(100%\)/);
+   assert.match(row.cells[8].textContent,/\(—\)/);
+   assert.match(row.cells[4].textContent,/\(100%\)/);
   }
  } finally {dom.window.close();}
 });
@@ -182,16 +182,16 @@ test('plundered percentages use their global leader and retain ties and zero han
  const loot=input.map(([id])=>[id,id==='30'?'100':id==='29'?'100':id==='1'?'50':'0']);
  const {dom,panel}=await loadedUI(input,{lootRows:loot});
  try {
-  const playerOne=[...panel.querySelectorAll('tbody tr')].find(row=>row.cells[1].textContent==='Player 1');
-  assert.match(playerOne.cells[4].textContent,/50 \(50%\)/);
+  const playerOne=[...panel.querySelectorAll('tbody tr')].find(row=>row.cells[2].textContent==='Player 1');
+  assert.match(playerOne.cells[5].textContent,/50 \(50%\)/);
   panel.querySelector('[data-action="next"]').click();
   for(const name of ['Player 29','Player 30']) {
-   const row=[...panel.querySelectorAll('tbody tr')].find(row=>row.cells[1].textContent===name);
-   assert.match(row.cells[4].textContent,/100 \(100%\)/);
+   const row=[...panel.querySelectorAll('tbody tr')].find(row=>row.cells[2].textContent===name);
+   assert.match(row.cells[5].textContent,/100 \(100%\)/);
   }
  } finally {dom.window.close();}
  const zero=await loadedUI([['1','10']],{lootRows:[['1','0']]});
- try {assert.match(zero.panel.querySelector('tbody tr').cells[4].textContent,/0 \(—\)/);}
+ try {assert.match(zero.panel.querySelector('tbody tr').cells[5].textContent,/0 \(—\)/);}
  finally {zero.dom.window.close();}
 });
 
@@ -249,9 +249,9 @@ test('failed and cancelled discovery never publishes partial records',async()=>{
 test('plunder details show independent village record and date accessibly',async()=>{
  const {dom,panel}=await loadedUI([['1','100']],{lootRows:[['1','50']],villageRows:[['1','2204']],transformHTML:html=>html.includes('value="loot_vil" selected')?html.replace('yesterday','01.12.2026'):html});
  try {
-  const row=panel.querySelector('tbody tr'),cell=row.cells[5];
-  assert.equal(row.cells[4].textContent,'50 (100%)');assert.equal(cell.textContent,'2,204');
-  assert.equal(row.cells[6].textContent,'yesterday');
+  const row=panel.querySelector('tbody tr'),cell=row.cells[6];
+  assert.equal(row.cells[5].textContent,'50 (100%)');assert.equal(cell.textContent,'2,204');
+  assert.equal(row.cells[7].textContent,'yesterday');
   assert.equal(cell.hasAttribute('title'),false);assert.match(cell.getAttribute('aria-label'),/01.12.2026/);
   assert.match(cell.getAttribute('aria-label'),/01.12.2026/);
  } finally {dom.window.close();}
@@ -398,19 +398,19 @@ test('Go to yourself uses the sorted player index across ties and page sizes wit
   assert.ok(go(),'self navigation button is rendered');assert.equal(go().textContent,'Go to yourself');assert.equal(go().disabled,false);
   go().click();
   assert.equal(panel.querySelector('[data-field="page-number"]').value,'3');
-  let self=panel.querySelector('tbody tr.lit');assert.equal(self.cells[1].textContent,'Player 51');
+  let self=panel.querySelector('tbody tr.lit');assert.equal(self.cells[2].textContent,'Player 51');
   assert.equal(self.cells[0].textContent,'1','competition rank must not determine page');
   assert.equal(scrolled.at(-1),self);assert.equal(dom.window.document.activeElement,self);
   change(dom.window,panel.querySelector('[data-field="page-size"]'),'50');
   go().click();
   assert.equal(panel.querySelector('[data-field="page-number"]').value,'2');
   assert.equal(panel.querySelector('[data-field="page-size"]').value,'50');
-  assert.equal(panel.querySelector('tbody tr.lit').cells[1].textContent,'Player 51');
+  assert.equal(panel.querySelector('tbody tr.lit').cells[2].textContent,'Player 51');
   change(dom.window,panel.querySelector('[data-field="page-size"]'),'250');
   go().click();
   assert.equal(panel.querySelector('[data-field="page-number"]').value,'1');
   assert.equal(panel.querySelector('[data-field="page-size"]').value,'250');
-  assert.equal(requests(),4,'self navigation makes no requests after the rankings and continent export');
+  assert.equal(requests(),5,'self navigation makes no requests after the rankings and both map exports');
  } finally {dom.window.close();}
 });
 test('Go to yourself is disabled with an explanation when identity or record is unavailable',async()=>{

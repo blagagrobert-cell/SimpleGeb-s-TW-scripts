@@ -13,10 +13,10 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parent.parent
-PACKET = "combined-daily-records-v0.10.8"
+VERSION = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
+PACKET = f"combined-daily-records-v{VERSION}"
 SOURCE = ROOT / "docs" / "submissions" / PACKET
 ARTIFACT = "scripts/library/combined-records.js"
-VERSION = "0.10.8"
 
 
 def digest(data):
@@ -48,7 +48,7 @@ def frozen_candidate():
     if (not re.fullmatch(r"[a-f0-9]{40}", commit) or manifest.get("version") != VERSION
             or identity != {"path": ARTIFACT, "sha256": sha256}
             or not re.fullmatch(r"[a-f0-9]{64}", sha256)):
-        raise ValueError("Candidate manifest must identify an exact v0.10.8 commit and artifact SHA-256")
+        raise ValueError(f"Candidate manifest must identify an exact v{VERSION} commit and artifact SHA-256")
     result = subprocess.run(["git", "show", f"{commit}:{ARTIFACT}"], cwd=ROOT,
                             check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     code = result.stdout

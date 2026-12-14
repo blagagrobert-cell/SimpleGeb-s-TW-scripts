@@ -1,0 +1,95 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {JSDOM}=require('jsdom');
+const {loadRankings,parsePage,mount}=require('../scripts/combined-records.js');
+const base='https://en999.tribalwars.net/game.php?screen=ranking&mode=in_a_day&type=scavenge';
+const parseHTML=html=>new JSDOM(html).window.document;
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+
+function page(offset,ranks,next=null,notice='',type='scavenge') {
+    const rows=ranks.map((rank,index)=>{
+        const id=offset+index+1;
+        return `<tr><td>${rank}</td><td><a href="?screen=info_player&id=${id}">Player ${id}</a></td><td></td><td>100</td><td>yesterday</td></tr>`;
+    }).join('');
+    const link=next===null?'':`<a href="?screen=ranking&mode=in_a_day&type=${type}&offset=${next}">next</a>`;
+    return `<select><option selected value="${type}"></option></select>
+        <table id="in_a_day_ranking_table"><tr><th>Rank</th><th>Name</th><th>Tribe</th><th>Score</th><th>Date</th></tr>${rows}${notice}</table>
+        <table><tr><td>${link}</td></tr></table>`;
+}
+function source(scavenge) {
+    return async url=>{
+        const params=new URL(url).searchParams,type=params.get('type');
+        return {ok:true,url,text:()=>type==='scavenge'?scavenge(Number(params.get('offset'))):page(0,[],null,'',type)};
+    };
+}
+function load(scavenge) {
+    return loadRankings({url:base,parseHTML,delay:0,concurrency:6,fetch:source(scavenge)});
+}
+
+test('malformed same-category offsets never turn a forward link into an apparent end',()=>{
+    for(const offset of ['2x','-1','','2.0','2&offset=4','9007199254740993']) {
+        assert.throws(()=>parsePage(parseHTML(page(0,[1,2],offset)),base,'scavenge'),/offset/i);
+    }
+    const unrelated=page(0,[1,2],'bad').replace('type=scavenge','type=loot_res');
+    assert.equal(parsePage(parseHTML(unrelated),base,'scavenge').next,null);
+});
+
+test('only recognized standalone empty notices may end a ranking',()=>{
+    const empty='<tr><td colspan="5">No records at this offset</td></tr>';
+    const parse=html=>parsePage(parseHTML(html),base,'scavenge');
+    assert.equal(parse(page(0,[],25,empty)).empty,true);
+    assert.equal(parse(page(0,[],25)).empty,true);
+    assert.throws(()=>parse(page(0,[],null,empty.replace('No records at this offset','Service unavailable'))),/ranking row/i);
+    assert.throws(()=>parse(page(0,[1],null,empty)),/ranking row/i);
+    assert.throws(()=>parse(page(0,[],null,empty.replace('colspan="5"','colspan="3"'))),/ranking row/i);
+});
+
+test('numeric rank gaps are rejected even when the page is not ordinal',async()=>{
+    for(const ranks of [[3,5],['?',5],[3,2]]) {
+        await assert.rejects(load(offset=>offset===0?page(0,[1,2],2):page(offset,ranks)),/rank.*(gap|position)/i);
+    }
+});
+
+test('unknown ranks, competition ties and dense ties spanning pages remain valid',async()=>{
+    for(const ranks of [['?','?','?','?'],[1,2,2,4],[1,1,2,3],[1,2,2,3]]) {
+        const rows=await load(offset=>page(offset,ranks.slice(offset,offset+2),offset===0?2:null));
+        assert.deepEqual(rows.map(row=>row.id),['1','2','3','4']);
+    }
+});
+
+// Discovery sees occupied pages at 0, 1, 2, 4 and 8 before visiting 3.
+function brokenChain(offset) {
+    if(offset===3)return page(3,[],4);
+    return page(offset,[offset+1],offset===8?null:offset+1);
+}
+test('an empty intervening page cannot discard verified records further down the ranking',async()=>{
+    await assert.rejects(load(brokenChain),/incomplete|contradict/i);
+});
+
+test('a premature terminal page cannot discard occupied pages, including late lookahead',async()=>{
+    let lateStarted=false,lateFinished=false;
+    const run=load(async offset=>{
+        if(offset===3){await tick();return page(3,[4]);}
+        if(offset===5){lateStarted=true;await tick();await tick();lateFinished=true;}
+        return brokenChain(offset);
+    });
+    await assert.rejects(run,/incomplete|contradict/i);
+    assert.ok(lateStarted&&lateFinished,'lookahead body was drained before settlement');
+});
+
+test('contradictory pagination cannot overwrite the previous complete snapshot',async()=>{
+    const dom=new JSDOM('<div id="content_value"></div>',{url:base});
+    let writes=0;
+    const saved={id:'99',name:'Saved player',rank:1,href:base,scavenge:1,loot:0,total:1,villages:0};
+    const cache={read:async()=>({rows:[saved],loadedAt:Date.now()}),write:async()=>{writes++;}};
+    try {
+        dom.window.fetch=source(brokenChain);
+        mount(dom.window,cache,options=>loadRankings({...options,delay:0}));
+        await tick();
+        const panel=dom.window.document.getElementById('sg-combined-records');
+        await panel.querySelector('[data-action="refresh"]').onclick();
+        assert.match(panel.querySelector('[role="status"]').textContent,/previous complete snapshot/i);
+        assert.match(panel.querySelector('[data-role="ranking-table"]').textContent,/Saved player/);
+        assert.equal(writes,0);
+    } finally {dom.window.close();}
+});

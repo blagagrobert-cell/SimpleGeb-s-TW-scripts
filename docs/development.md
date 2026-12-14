@@ -8,6 +8,8 @@ Both delivered scripts are generated, readable standalone files. They need no mo
 
 `src/shared/continents.js` handles the same-origin public village export, strict continent membership parsing and a separate per-world metadata cache. The panel combines that membership with existing player filters. Continent reads participate in panel pacing/cancellation and never change ranking totals or the ranking cache schema.
 
+The bounded map reader in `src/shared/continents.js` also serves `src/shared/points.js`. After ranking collection, the panel reads the public player export once for a nonempty result and joins points by player ID. It stores only the numeric value or null on each ranked player. Existing snapshots without points remain readable. Filter changes, Today and standalone continent refreshes do not request points.
+
 `src/development/` contains the external bootstrap and panel updater. The Library entry does not include them. `src/editions/` explicitly selects each edition's modules and settings; changing edition behavior belongs there rather than in source-text replacements.
 
 Both profiles offer trial intervals of 300/100/50/25 ms and caps of 64/32/18/6/3, defaulting to 50 ms/32 requests. The Library profile keeps separate preferences, no opening requests, no external updater and the persistent hourly world-collection guard. These request settings are proposed for review, not official approved limits. Each job enforces its selected global start spacing and body-inclusive request cap. Internal reader defaults and saved settings retain their existing semantics; development still performs its automatic opening Today read.

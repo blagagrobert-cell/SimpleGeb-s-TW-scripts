@@ -278,3 +278,9 @@ Live runtime verification was attempted but the computer-use tool stopped twice 
 Restores Library intervals 300/100/50/25 ms and caps 64/32/18/6/3, defaulting to 50 ms/32 requests while retaining the persistent hourly collection guard, same-origin isolation and explicit Today reads. Source and generated output changes are limited to the edition profile/header and version; shared ranking, scheduler, cache and recovery algorithms are unchanged. Existing valid saved Library settings remain respected.
 
 Scoped build/hourly/settings checks passed 17 tests. Actual Library artifact/hourly checks passed 15 tests, including matching complete 2,500-player results at 32/50 and capped64/25 with body-inclusive concurrency. Independent source review found no actionable defects. The new frozen packet records exact-byte integration validation separately. No live compatibility or official acceptance is claimed.
+
+## v0.10.9 ranking completeness and player points
+
+Offline regressions exercise premature ends with later occupied pages, delayed prefetches, unexpected table notices, malformed offsets, numeric rank gaps and preservation of the prior snapshot. Legitimate empty pages, ties and unknown rank labels remain covered. Unknown localized empty messages stop the load until their format can be verified.
+
+Point tests cover the public six-field player export, ID joins, zero and missing values, optional export failures, cancellation, cache restoration and the player-only column. The request pacing tests include both public exports. The frozen review packet records separate validation of the exact standalone Library file. No in-game testing or review decision is claimed.

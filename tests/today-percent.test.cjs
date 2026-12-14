@@ -13,7 +13,7 @@ function nativeDocument(type,value){return new JSDOM(`<select>${['scavenge','loo
 function setup({rows=[leader,best],includeVillages=true,values=today,cache,loader=async()=>rows}={}){
  const dom=new JSDOM('<div id="content_value"></div>',{url:base}),w=dom.window;
  let reads=0,loads=0,writes=0,requests=0;const urls=[];
- w.game_data={player:{id:99,name:'Viewer',ally:5}};w.fetch=async url=>{requests++;urls.push(url);assert.equal(url,'https://en999.tribalwars.net/map/village.txt');return {ok:true,status:200,url,text:async()=>'1,Village,500,500,99,1,0'};};
+ w.game_data={player:{id:99,name:'Viewer',ally:5}};w.fetch=async url=>{requests++;urls.push(url);if(new URL(url).pathname==='/map/player.txt')return {ok:true,status:200,url,text:async()=>'99,Viewer,5,1,12,1'};assert.equal(url,'https://en999.tribalwars.net/map/village.txt');return {ok:true,status:200,url,text:async()=>'1,Village,500,500,99,1,0'};};
  mount(w,cache||{read:async()=>{reads++;return {rows,loadedAt:stamp,includeVillages};},write:async()=>{writes++;}},async options=>{loads++;return loader(options);},async()=>values);
  const panel=w.document.querySelector('section');
  return {dom,panel,urls,requests:()=>requests,loads:()=>loads,writes:()=>writes,reads:()=>reads};
@@ -84,6 +84,6 @@ test('a cached comparison stays tied to the retained snapshot until fresh comple
   finish([{...best,total:300,scavenge:200,loot:100,villages:40}]);await tick();
   assert.deepEqual(display(h.panel),['65 (21.67%)','30 (30%)','10 (25%)','35 (17.5%)']);
   assert.doesNotMatch(h.panel.querySelector('[data-role="today-comparison-info"]').textContent,/cached/i);
-  assert.equal(h.requests(),1);assert.deepEqual(h.urls,['https://en999.tribalwars.net/map/village.txt']);assert.equal(h.loads(),1);assert.equal(h.writes(),1);
+  assert.equal(h.requests(),2);assert.deepEqual(h.urls,['https://en999.tribalwars.net/map/player.txt','https://en999.tribalwars.net/map/village.txt']);assert.equal(h.loads(),1);assert.equal(h.writes(),1);
  }finally{h.dom.window.close();}
 });

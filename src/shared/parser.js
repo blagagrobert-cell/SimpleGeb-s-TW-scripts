@@ -26,17 +26,18 @@
         if (select && !select.querySelector(`option[value="${type}"]`)) throw new Error(`${CATEGORY_NAMES[type]} ranking is unavailable on this world.`);
         if (select && select.value !== type) throw new Error('Ranking response displays a different category.');
         const table = document.querySelector('#in_a_day_ranking_table');
-        if (!table || table.querySelectorAll('tr:first-child th').length !== 5) {
+        const [header,...body] = table ? table.querySelectorAll('tr') : [];
+        if (!header || header.children.length !== 5 || ![...header.children].every(cell=>cell.tagName==='TH')) {
             const error=new Error('Unsupported or unavailable ranking layout.');error.code='UNSUPPORTED_RANKING_LAYOUT';throw error;
         }
         if (!select) throw new Error(`${CATEGORY_NAMES[type]} ranking is unavailable on this world.`);
         const rows = [];
-        for (const tr of table.querySelectorAll('tr')) {
-            if (tr.querySelector('th')) continue;
+        for (const tr of body) {
             const cells = [...tr.children];
-            // Some worlds display a single informational row for an empty ranking.
-            if (cells.length === 1 && cells[0].hasAttribute('colspan')) continue;
-            if (cells.length !== 5) throw new Error('Unsupported ranking row.');
+            // Unknown status messages must not replace a complete snapshot with an empty list.
+            if (body.length===1 && cells.length===1 && cells[0].tagName==='TD' && cells[0].getAttribute('colspan')==='5' &&
+                !cells[0].childElementCount && /^No (?:records|results|entries)(?: at this offset| found| available)?[.]?$/i.test(cells[0].textContent.trim())) continue;
+            if (cells.length !== 5 || cells.some(cell=>cell.tagName!=='TD')) throw new Error('Unsupported ranking row.');
             const player = safeLink(cells[1].querySelector('a[href]'), base, 'info_player');
             if (!player || !player.name) throw new Error('Missing ranking player.');
             const tribe = safeLink(cells[2].querySelector('a[href]'), base, 'info_ally');
@@ -48,26 +49,31 @@
             rows.push({...player, tribe, score: parseScore(cells[3].textContent), date, sourceRank});
         }
         const offset = Number(new URL(base).searchParams.get('offset') || 0);
-        // A validated empty category table is a boundary even when the game retains mechanical next links.
-        if(!rows.length) return {rows,ordinal:false,actualOffset:null,next:null,empty:true};
         const ordinal = rows.length > 0 && rows.every((row,i)=>row.sourceRank !== null && row.sourceRank === rows[0].sourceRank+i) && rows[0].sourceRank > 0;
         const actualOffset = ordinal ? rows[0].sourceRank-1 : null;
         const navigationOffset = probe && actualOffset !== null ? actualOffset : offset;
         const candidates = [];
         // Native pagination is the table immediately after the ranking, not page actions or quickbar links.
         const navigation = table.nextElementSibling;
-        if(navigation?.tagName !== 'TABLE' || navigation.querySelector('form,input,select,textarea,button')) {
+        const hasNavigation = navigation?.tagName === 'TABLE' && !navigation.querySelector('form,input,select,textarea,button');
+        if(rows.length && !hasNavigation) {
             const error=new Error('Unsupported or unavailable ranking navigation layout.');error.code='UNSUPPORTED_RANKING_LAYOUT';throw error;
         }
-        const links = navigation.querySelectorAll('a[href]');
+        const links = hasNavigation ? navigation.querySelectorAll('a[href]') : [];
         for (const a of links) {
             const href = a.getAttribute('href');
             const u = new URL(href, base);
             if (u.origin !== new URL(base).origin || !u.pathname.endsWith('/game.php') || u.searchParams.get('screen') !== 'ranking' || u.searchParams.get('mode') !== 'in_a_day' || u.searchParams.get('type') !== type) continue;
-            const raw = u.searchParams.get('offset');
-            if (raw !== null && Number(raw) === offset) continue;
-            if (raw && /^\d+$/.test(raw) && Number(raw) > navigationOffset) candidates.push(Number(raw));
+            const offsets = u.searchParams.getAll('offset');
+            if (!offsets.length) continue;
+            const target = Number(offsets[0]);
+            if (offsets.length!==1 || !/^\d+$/.test(offsets[0]) || !Number.isSafeInteger(target)) {
+                throw new Error(`Invalid ranking navigation offset [category=${type}; requested offset=${offset}].`);
+            }
+            if (target !== offset && target > navigationOffset) candidates.push(target);
         }
+        // A validated empty category table is a boundary even with mechanical next links.
+        if(!rows.length) return {rows,ordinal:false,actualOffset:null,next:null,empty:true};
         const nextOffset = candidates.length ? Math.min(...candidates) : null;
         const step=pageSize === null ? rows.length : pageSize;
         if (nextOffset !== null && (rows.length>step || nextOffset !== navigationOffset + step)) {

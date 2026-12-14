@@ -187,7 +187,7 @@
             aborted(signal);
         };
         const updateSnapshotInfo=()=>{
-            recordInfo.hidden=!model;recordInfo.style.display=model?'inline-block':'none';recordInfoText.textContent=model?(model.complete?`${model.saved?'Saved in this browser.':'Not saved in this browser.'} Only players with listed resource records count. Relative dates use the snapshot load time shown above. Records may change during loading. Village records may be from different dates than resource records.`:'Incomplete preview: missing records are pending, world ranks are not final, and no complete snapshot has been saved.'):'';
+            recordInfo.hidden=!model;recordInfo.style.display=model?'inline-block':'none';recordInfoText.textContent=model?(model.complete?`${model.saved?'Saved in this browser.':'Not saved in this browser.'} Only players with listed resource records count. Relative dates use the snapshot load time shown above. Records may change during loading. Village records may be from different dates than resource records. Points come from the public player export at refresh time and can lag the game. A dash means unavailable. Points do not affect rank.`:'Incomplete preview: missing records are pending, world ranks are not final, and no complete snapshot has been saved.'):'';
             snapshotInfo.hidden=!model;snapshotInfo.style.display=model?'':'none';
             if(!model)return;
             const mode=model.includeVillages?'Villages on':'Villages off';
@@ -244,7 +244,7 @@
             const tableScroll=add('div',undefined,output);tableScroll.dataset.role='ranking-scroll';tableScroll.style.cssText='overflow-x:auto;max-width:100%;';
             const table=add('table',undefined,tableScroll);table.dataset.role='ranking-table';table.className='vis';table.style.width='100%';
             const head=add('thead',undefined,table),hr=add('tr',undefined,head);
-            const headers=isTribe?['Rank','Tribe','Combined total','Plundered record','Villages plundered','Scavenged record',preview?'Players loaded':'Players listed']:['Rank','Player','Tribe','Combined total','Plundered record','Villages plundered','Resource date','Scavenged record','Date'];
+            const headers=isTribe?['Rank','Tribe','Combined total','Plundered record','Villages plundered','Scavenged record',preview?'Players loaded':'Players listed']:['Rank','Points','Player','Tribe','Combined total','Plundered record','Villages plundered','Resource date','Scavenged record','Date'];
             for(const title of headers)add('th',title,hr);
             const body=add('tbody',undefined,table);let selfRow=null;
             const link=(cell,record)=>{cell.classList.add('nowrap');if(record?.href){const a=add('a',record.name,cell);a.href=record.href;a.classList.add(...(record.classes||[]));}else cell.textContent='—';};
@@ -269,7 +269,15 @@
                 if(isTribe&&viewer?.ally&&String(viewer.ally)!=='0'&&row.id===String(viewer.ally)){tr.className='lit2';tr.setAttribute('aria-label','Your tribe');tr.tabIndex=-1;selfRow=tr;}
                 else if(!isTribe&&viewer&&row.id===String(viewer.id)){tr.className='lit';tr.setAttribute('aria-label','Your player');tr.tabIndex=-1;selfRow=tr;}
                 else if(!isTribe&&viewer?.ally&&String(viewer.ally)!=='0'&&row.tribe?.id===String(viewer.ally)){tr.className='lit2';tr.setAttribute('aria-label','Your tribe');}
-                const rankCell=add('td',preview?'—':String(row.rank),tr);change(rankCell,row,'rank');link(add('td',undefined,tr),row);if(!isTribe)link(add('td',undefined,tr),row.tribe);
+                const rankCell=add('td',preview?'—':String(row.rank),tr);change(rankCell,row,'rank');
+                if(!isTribe){
+                    const points=add('td',preview&&!model.stopped?'…':row.points?.toLocaleString()??'—',tr);
+                    points.dataset.role='player-points';
+                    points.classList.add('nowrap');
+                    points.style.cssText='text-align:right;font-variant-numeric:tabular-nums;';
+                    if(!preview&&row.points==null)points.setAttribute('aria-label','Player points unavailable');
+                }
+                link(add('td',undefined,tr),row);if(!isTribe)link(add('td',undefined,tr),row.tribe);
                 const total=add('td',undefined,tr);total.classList.add('nowrap');add('strong',number(row,'total'),total);
                 change(total,row,'total');
                 const loot=add('td',number(row,'loot'),tr);loot.classList.add('nowrap');change(loot,row,'loot');
@@ -369,7 +377,7 @@
                     updateStatus();
                 }};
                 if(!lastComplete)options.onPreview=snapshot=>{if(active()&&snapshot.complete===false){install(prepare(snapshot.rows,{complete:false,cached:false,loadedAt:null,stopped:false,includeVillages:runIncludeVillages}));}};
-                const rows=await loader(options);aborted(runController.signal);if(!active())return;
+                let rows=await loader(options);aborted(runController.signal);if(!active())return;
                 // Resource-only world loads still need one personal village page, not its full ranking.
                 if(!runIncludeVillages&&!todayFailed&&todayValues.has('scavenge')&&todayValues.has('loot_res')&&!todayValues.has('loot_vil')){
                     progressText='Loading your villages plundered today.';updateStatus();
@@ -381,6 +389,23 @@
                     }catch(error){if(runController.signal.aborted)throw error;todayFailed=true;if(active()&&todayEpoch===todayToken)setToday('unavailable',null,error.message);}
                 }
                 aborted(runController.signal);if(!active())return;
+                // One optional public export per world load, under the same hourly admission.
+                // Keep a failed export distinct from zero points and never reuse stale values.
+                let pointsUnavailable=false;
+                if(rows.length){
+                    progressText='Loading player points.';updateStatus();
+                    await waitForPanelPace(runController.signal,runDelay);
+                    aborted(runController.signal);
+                    let points;
+                    try{
+                        points=await loadPlayerPoints({url:new URL('/map/player.txt',currentURL).href,fetch:sharedFetch,signal:runController.signal});
+                    }catch(error){
+                        if(runController.signal.aborted)throw error;
+                        pointsUnavailable=true;
+                    }
+                    aborted(runController.signal);if(!active())return;
+                    rows=rows.map(row=>({...row,points:points?.get(row.id)??null}));
+                }
                 const baseline=lastComplete?.complete&&lastComplete.includeVillages===runIncludeVillages?{rows:lastComplete.rows,loadedAt:lastComplete.loadedAt,includeVillages:runIncludeVillages,saved:lastComplete.saved}:null;
                 const loadedAt=Date.now();let prepared=prepare(rows,{complete:true,cached:false,loadedAt,saved:false,includeVillages:runIncludeVillages,previous:baseline});
                 progressText='Saving complete ranking snapshot.';updateStatus();
@@ -388,7 +413,7 @@
                 catch(error){if(runController.signal.aborted)throw error;notice(`Cache could not be saved: ${error.message}. Fresh results are available; any previous saved snapshot remains unchanged.`);}
                 aborted(runController.signal);if(!active())return;
                 refreshing=false;install(prepared);clearTicker();
-                status.textContent=`Complete: ${rows.length.toLocaleString()} players. Loaded in ${elapsed()} (${runDelay} ms interval; max ${runMaximum} requests).`;
+                status.textContent=`Complete: ${rows.length.toLocaleString()} players. Loaded in ${elapsed()} (${runDelay} ms interval; max ${runMaximum} requests).${pointsUnavailable?' Player points unavailable.':''}`;
                 await refreshContinents(runController,active);
             } catch(error) {
                 clearTicker();refreshing=false;

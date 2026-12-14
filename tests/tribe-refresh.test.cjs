@@ -21,10 +21,10 @@ test('tribe ranks, selector, membership and changes update across two Refreshes 
  try{
   mount(dom.window,cache,loader,undefined,null,continentServices);await tick();let panel=dom.window.document.getElementById('sg-combined-records');setView(dom,panel);
   assert.deepEqual(options(panel),['1. Tribe 5','2. Tribe 9']);assert.deepEqual(table(panel).map(row=>[row.name,row.rank]),[['Tribe 5','1'],['Tribe 9','2']]);
-  panel.querySelector('[data-action="refresh"]').click();await tick();
+  await panel.querySelector('[data-action="refresh"]').onclick();
   assert.deepEqual(options(panel),['2. Tribe 5','1. Tribe 9']);
   assert.deepEqual(table(panel).map(row=>[row.name,row.rank,row.rankChange,row.totalChange,row.members]),[['Tribe 9','1','↑1','+100','2'],['Tribe 5','2','↓1','0','1']]);
-  panel.querySelector('[data-action="refresh"]').click();await tick();
+  await panel.querySelector('[data-action="refresh"]').onclick();
   assert.deepEqual(options(panel),['1. Tribe 5','2. Tribe 9']);
   const expected=[['Tribe 5','1','↑1','+400','1'],['Tribe 9','2','↓1','+80','2']];
   assert.deepEqual(table(panel).map(row=>[row.name,row.rank,row.rankChange,row.totalChange,row.members]),expected);

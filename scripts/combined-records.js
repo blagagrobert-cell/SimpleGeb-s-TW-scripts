@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.10.8
+/* Simple Geb — Combined daily records v0.10.9
  * Script Library review candidate. Standalone ranking reads stay on the game origin.
  * The optional hosted entry resolves a public GitHub release and loads it through jsDelivr.
  * No automatic game actions.
@@ -7,7 +7,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.10.8';
+    const VERSION='0.10.9';
     const EDITION=Object.freeze({"maximumConcurrency":64,"minimumDelay":null,"defaultDelay":50,"defaultConcurrency":32,"delayOptions":[300,100,50,25],"concurrencyOptions":[64,32,18,6,3],"settingsNamespace":"sg-combined-records:settings:v1","automaticToday":true,"worldRefreshInterval":0});
     // Source: src/development/bootstrap.js
     const UPDATE_LAUNCH_KEY='__sgCombinedRecordsUpdateV1';
@@ -211,17 +211,18 @@
         if (select && !select.querySelector(`option[value="${type}"]`)) throw new Error(`${CATEGORY_NAMES[type]} ranking is unavailable on this world.`);
         if (select && select.value !== type) throw new Error('Ranking response displays a different category.');
         const table = document.querySelector('#in_a_day_ranking_table');
-        if (!table || table.querySelectorAll('tr:first-child th').length !== 5) {
+        const [header,...body] = table ? table.querySelectorAll('tr') : [];
+        if (!header || header.children.length !== 5 || ![...header.children].every(cell=>cell.tagName==='TH')) {
             const error=new Error('Unsupported or unavailable ranking layout.');error.code='UNSUPPORTED_RANKING_LAYOUT';throw error;
         }
         if (!select) throw new Error(`${CATEGORY_NAMES[type]} ranking is unavailable on this world.`);
         const rows = [];
-        for (const tr of table.querySelectorAll('tr')) {
-            if (tr.querySelector('th')) continue;
+        for (const tr of body) {
             const cells = [...tr.children];
-            // Some worlds display a single informational row for an empty ranking.
-            if (cells.length === 1 && cells[0].hasAttribute('colspan')) continue;
-            if (cells.length !== 5) throw new Error('Unsupported ranking row.');
+            // Unknown status messages must not replace a complete snapshot with an empty list.
+            if (body.length===1 && cells.length===1 && cells[0].tagName==='TD' && cells[0].getAttribute('colspan')==='5' &&
+                !cells[0].childElementCount && /^No (?:records|results|entries)(?: at this offset| found| available)?[.]?$/i.test(cells[0].textContent.trim())) continue;
+            if (cells.length !== 5 || cells.some(cell=>cell.tagName!=='TD')) throw new Error('Unsupported ranking row.');
             const player = safeLink(cells[1].querySelector('a[href]'), base, 'info_player');
             if (!player || !player.name) throw new Error('Missing ranking player.');
             const tribe = safeLink(cells[2].querySelector('a[href]'), base, 'info_ally');
@@ -233,26 +234,31 @@
             rows.push({...player, tribe, score: parseScore(cells[3].textContent), date, sourceRank});
         }
         const offset = Number(new URL(base).searchParams.get('offset') || 0);
-        // A validated empty category table is a boundary even when the game retains mechanical next links.
-        if(!rows.length) return {rows,ordinal:false,actualOffset:null,next:null,empty:true};
         const ordinal = rows.length > 0 && rows.every((row,i)=>row.sourceRank !== null && row.sourceRank === rows[0].sourceRank+i) && rows[0].sourceRank > 0;
         const actualOffset = ordinal ? rows[0].sourceRank-1 : null;
         const navigationOffset = probe && actualOffset !== null ? actualOffset : offset;
         const candidates = [];
         // Native pagination is the table immediately after the ranking, not page actions or quickbar links.
         const navigation = table.nextElementSibling;
-        if(navigation?.tagName !== 'TABLE' || navigation.querySelector('form,input,select,textarea,button')) {
+        const hasNavigation = navigation?.tagName === 'TABLE' && !navigation.querySelector('form,input,select,textarea,button');
+        if(rows.length && !hasNavigation) {
             const error=new Error('Unsupported or unavailable ranking navigation layout.');error.code='UNSUPPORTED_RANKING_LAYOUT';throw error;
         }
-        const links = navigation.querySelectorAll('a[href]');
+        const links = hasNavigation ? navigation.querySelectorAll('a[href]') : [];
         for (const a of links) {
             const href = a.getAttribute('href');
             const u = new URL(href, base);
             if (u.origin !== new URL(base).origin || !u.pathname.endsWith('/game.php') || u.searchParams.get('screen') !== 'ranking' || u.searchParams.get('mode') !== 'in_a_day' || u.searchParams.get('type') !== type) continue;
-            const raw = u.searchParams.get('offset');
-            if (raw !== null && Number(raw) === offset) continue;
-            if (raw && /^\d+$/.test(raw) && Number(raw) > navigationOffset) candidates.push(Number(raw));
+            const offsets = u.searchParams.getAll('offset');
+            if (!offsets.length) continue;
+            const target = Number(offsets[0]);
+            if (offsets.length!==1 || !/^\d+$/.test(offsets[0]) || !Number.isSafeInteger(target)) {
+                throw new Error(`Invalid ranking navigation offset [category=${type}; requested offset=${offset}].`);
+            }
+            if (target !== offset && target > navigationOffset) candidates.push(target);
         }
+        // A validated empty category table is a boundary even with mechanical next links.
+        if(!rows.length) return {rows,ordinal:false,actualOffset:null,next:null,empty:true};
         const nextOffset = candidates.length ? Math.min(...candidates) : null;
         const step=pageSize === null ? rows.length : pageSize;
         if (nextOffset !== null && (rows.length>step || nextOffset !== navigationOffset + step)) {
@@ -487,7 +493,7 @@
                 // A ready category can collect while another is still discovering its count.
                 await discover(state);
                 const rows=[],players=new Set(),visited=new Set();
-                let next=pageURL(state.type,0),pages=0,previousShort=false;
+                let next=pageURL(state.type,0),pages=0,previousShort=false,lastRank=null;
                 while(next) {
                     aborted(runSignal);
                     if(visited.has(next) || visited.size>=MAX_PAGES_PER_CATEGORY) throw new Error('Repeated or excessive ranking pages.');
@@ -504,12 +510,34 @@
                         }
                     }
                     const parsed=await required;
-                    if(parsed.ordinal && parsed.actualOffset!==offset)throw new Error(`Ranking returned a different page position [category=${state.type}; requested offset=${offset}; returned offset=${parsed.actualOffset}]; no complete ranking can be produced.`);
+                    // A dense ranking can trail the row index after a tie, even on a page of distinct ranks.
+                    const previousRank=rows.at(-1)?.sourceRank,firstRank=parsed.rows[0]?.sourceRank;
+                    const followsTie=previousRank!=null && firstRank!=null && !players.has(parsed.rows[0].id) &&
+                        (firstRank===previousRank || previousRank<rows.length && firstRank===previousRank+1);
+                    if(parsed.ordinal && parsed.actualOffset!==offset && !followsTie)throw new Error(`Ranking returned a different page position [category=${state.type}; requested offset=${offset}; returned offset=${parsed.actualOffset}]; no complete ranking can be produced.`);
+                    if(!parsed.next) {
+                        // Later pages may finish after this apparent end. Check all evidence before declaring completion.
+                        if(state.pending.size) await Promise.all([...state.pending.values()].map(entry=>entry.promise));
+                        aborted(runSignal);
+                        for(const [position,page] of state.cache) {
+                            if(position>offset && page.rows.length) {
+                                throw new Error(`Incomplete ranking [category=${state.type}; end offset=${offset}; later records at offset=${position}].`);
+                            }
+                        }
+                    }
                     // Empty boundary probes are not extra loaded record pages.
                     if(parsed.empty && pages>0) {state.total=pages;state.discoveryReason=null;state.done=true;emit(state,'load',pages,rows.length);emitPreview(true);break;}
                     if(previousShort && !parsed.empty) throw new Error(`Incomplete source page followed by records [category=${state.type}; phase=ranking-page; offset=${offset}]; no complete ranking can be produced.`);
                     for(const row of parsed.rows) {
                         if(players.has(row.id)) throw new Error('Repeated player across ranking pages; reload once the rankings settle.');
+                        // Unknown labels are allowed. A known rank cannot decrease or exceed its row number,
+                        // even when ties or missing labels prevent inferring a page offset.
+                        if(row.sourceRank!==null) {
+                            if(row.sourceRank<1 || row.sourceRank>rows.length+1 || lastRank!==null && row.sourceRank<lastRank) {
+                                throw new Error(`Ranking position gap [category=${state.type}; offset=${offset}; row=${rows.length+1}; rank=${row.sourceRank}].`);
+                            }
+                            lastRank=row.sourceRank;
+                        }
                         players.add(row.id);rows.push(row);
                         if(typeof onPreview === 'function') state.previewRows.set(row.id,row);
                     }
@@ -560,6 +588,8 @@
                 ids.add(row.id);
                 if(row.pending && Object.values(row.pending).some(Boolean)) throw new Error('Incomplete preview cannot be cached.');
                 for(const key of ['scavenge','loot','villages']) if(!Number.isSafeInteger(row[key]) || row[key]<0) throw new Error('Invalid ranking cache value.');
+                // Pre-v0.10.9 snapshots have no points. Only persist validated public numbers.
+                const points=Number.isSafeInteger(row.points)&&row.points>=0?row.points:null;
                 const total=row.scavenge+row.loot;
                 if(!Number.isSafeInteger(total) || row.total!==total) throw new Error('Invalid ranking cache total.');
                 for(const key of ['scavengeDate','lootDate','villagesDate']) if(!validText(row[key],128)) throw new Error('Invalid ranking cache record date.');
@@ -570,13 +600,13 @@
                     if(!validId(row.tribe.id) || !validText(row.tribe.name,256)) throw new Error('Invalid ranking cache tribe.');
                     tribe={id:row.tribe.id,name:row.tribe.name,href:gameURL(base,{screen:'info_ally',id:row.tribe.id})};
                 }
-                return {id:row.id,name:row.name,classes,tribe,href:gameURL(base,{screen:'info_player',id:row.id}),scavenge:row.scavenge,loot:row.loot,villages:row.villages,total,scavengeDate:row.scavengeDate,lootDate:row.lootDate,villagesDate:row.villagesDate};
+                return {id:row.id,name:row.name,points,classes,tribe,href:gameURL(base,{screen:'info_player',id:row.id}),scavenge:row.scavenge,loot:row.loot,villages:row.villages,total,scavengeDate:row.scavengeDate,lootDate:row.lootDate,villagesDate:row.villagesDate};
             }).sort((a,b)=>b.total-a.total || numericIDs.compare(a.id,b.id));
             result.forEach((row,index)=>{row.rank=index && row.total===result[index-1].total ? result[index-1].rank : index+1;});
             return result;
         }
         const validTime=value=>Number.isSafeInteger(value) && value>0 && !Number.isNaN(new Date(value).getTime());
-        const publicRecords=rows=>rows.map(row=>({id:row.id,name:row.name,classes:row.classes,tribe:row.tribe ? {id:row.tribe.id,name:row.tribe.name} : null,scavenge:row.scavenge,loot:row.loot,villages:row.villages,total:row.total,scavengeDate:row.scavengeDate,lootDate:row.lootDate,villagesDate:row.villagesDate}));
+        const publicRecords=rows=>rows.map(row=>({id:row.id,name:row.name,points:row.points,classes:row.classes,tribe:row.tribe ? {id:row.tribe.id,name:row.tribe.name} : null,scavenge:row.scavenge,loot:row.loot,villages:row.villages,total:row.total,scavengeDate:row.scavengeDate,lootDate:row.lootDate,villagesDate:row.villagesDate}));
         function normalizedSnapshot(snapshot,base,world,includeVillages) {
             if(!snapshot || snapshot.schema!==schema || snapshot.complete!==true || snapshot.world!==world || !validTime(snapshot.loadedAt))return undefined;
             if((snapshot.includeVillages===undefined?true:snapshot.includeVillages)!==includeVillages)return undefined;
@@ -792,7 +822,7 @@
     const continentMaximumBytes=100*1024*1024,continentMaximumRows=1000000;
     const continentId=value=>typeof value==='string' && /^[1-9]\d{0,29}$/.test(value);
     function continentAborted(signal) {
-        if(signal?.aborted) throw new Error('Continent operation cancelled.');
+        if(signal?.aborted) throw new Error('Map operation cancelled.');
     }
     function continentWorld(base) {
         const url=new URL(base);
@@ -825,11 +855,14 @@
         for(const player of Object.keys(players)) memberships[player]=[...players[player]].sort();
         return {continents:[...continents].sort(),players:memberships};
     }
-    async function loadContinents({url,fetch,signal,timeoutMs=20000}) {
+    function loadContinents(options) {
+        return loadMapExport(options,'/map/village.txt',parseContinentVillages);
+    }
+    async function loadMapExport({url,fetch,signal,timeoutMs=20000},expectedPath,parse) {
         const target=new URL(url);
         continentWorld(url);
-        if(target.pathname!=='/map/village.txt' || target.search || target.hash || typeof fetch!=='function' ||
-            !Number.isSafeInteger(timeoutMs) || timeoutMs<=0) throw new Error('Invalid continent request.');
+        if(target.pathname!==expectedPath || target.search || target.hash || typeof fetch!=='function' ||
+            !Number.isSafeInteger(timeoutMs) || timeoutMs<=0) throw new Error('Invalid map request.');
         continentAborted(signal);
         const controller=new AbortController();
         let timer,reader,stopped=false,rejectStopped;
@@ -840,16 +873,16 @@
             if(reader) Promise.resolve(reader.cancel()).catch(()=>{});
             rejectStopped(error);
         };
-        const cancel=()=>stop(new Error('Continent operation cancelled.'));
+        const cancel=()=>stop(new Error('Map operation cancelled.'));
         signal?.addEventListener('abort',cancel,{once:true});
-        timer=setTimeout(()=>stop(new Error('Continent request timed out.')),timeoutMs);
+        timer=setTimeout(()=>stop(new Error('Map request timed out.')),timeoutMs);
         const read=async()=>{
             const response=await fetch(target.href,{credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal});
             continentAborted(controller.signal);
             if(!response.ok || response.status!==200 || response.headers?.get('content-range') || response.redirected || !response.url || new URL(response.url).href!==target.href ||
-                /html/i.test(response.headers?.get('content-type')||'')) throw new Error('Invalid continent export response.');
+                /html/i.test(response.headers?.get('content-type')||'')) throw new Error('Invalid map export response.');
             const length=response.headers?.get('content-length');
-            if(length && (!/^\d+$/.test(length) || Number(length)>continentMaximumBytes)) throw new Error('Continent export is too large.');
+            if(length && (!/^\d+$/.test(length) || Number(length)>continentMaximumBytes)) throw new Error('Map export is too large.');
             let text='';
             if(response.body?.getReader) {
                 reader=response.body.getReader();
@@ -862,7 +895,7 @@
                         continentAborted(controller.signal);
                         if(chunk.done)break;
                         size+=chunk.value.byteLength;
-                        if(size>continentMaximumBytes) throw new Error('Continent export is too large.');
+                        if(size>continentMaximumBytes) throw new Error('Map export is too large.');
                         text+=decoder.decode(chunk.value,{stream:true});
                     }
                     text+=decoder.decode();
@@ -872,7 +905,7 @@
                 } finally {reader.releaseLock?.();}
             } else text=await response.text();
             continentAborted(controller.signal);
-            return parseContinentVillages(text);
+            return parse(text);
         };
         try {return await Promise.race([read(),stopPromise]);}
         finally {clearTimeout(timer);signal?.removeEventListener('abort',cancel);}
@@ -968,6 +1001,32 @@
                 return transaction('readwrite',world,snapshot,signal);
             }
         };
+    }
+    // Source: src/shared/points.js
+    // Public player.txt fields are ID, encoded name, tribe ID, village count, points and rank.
+    // Keep only string IDs and points. An absent ID is distinct from a recorded zero.
+    function parsePlayerPoints(text) {
+        if(typeof text!=='string' || !text.length || text.length>continentMaximumBytes || /[<>\u0000]/.test(text)) throw new Error('Invalid or oversized player export.');
+        const rows=text.replace(/\r\n/g,'\n').split('\n');
+        if(rows[rows.length-1]==='') rows.pop();
+        if(!rows.length || rows.length>continentMaximumRows) throw new Error('Invalid player export size.');
+        const points=new Map();
+        const validCount=value=>/^(?:0|[1-9]\d*)$/.test(value) && Number.isSafeInteger(Number(value));
+        for(const row of rows) {
+            if(row.length>8192) throw new Error('Player export row is too large.');
+            const fields=row.split(',');
+            if(fields.length!==6) throw new Error('Invalid or truncated player export row.');
+            const [id,name,tribe,villages,score,rank]=fields;
+            if(!continentId(id) || points.has(id) || !name.trim() || name.length>4096 || /[\r\n\t]/.test(name) ||
+                !(tribe==='0' || continentId(tribe)) || !validCount(villages) || !validCount(score) || !validCount(rank)) {
+                throw new Error('Invalid or duplicate player export row.');
+            }
+            points.set(id,Number(score));
+        }
+        return points;
+    }
+    function loadPlayerPoints(options) {
+        return loadMapExport(options,'/map/player.txt',parsePlayerPoints);
     }
     // Source: src/shared/world-refresh.js
     // Admission is shared by every Library world collection on this game origin.
@@ -1199,7 +1258,7 @@
             aborted(signal);
         };
         const updateSnapshotInfo=()=>{
-            recordInfo.hidden=!model;recordInfo.style.display=model?'inline-block':'none';recordInfoText.textContent=model?(model.complete?`${model.saved?'Saved in this browser.':'Not saved in this browser.'} Only players with listed resource records count. Relative dates use the snapshot load time shown above. Records may change during loading. Village records may be from different dates than resource records.`:'Incomplete preview: missing records are pending, world ranks are not final, and no complete snapshot has been saved.'):'';
+            recordInfo.hidden=!model;recordInfo.style.display=model?'inline-block':'none';recordInfoText.textContent=model?(model.complete?`${model.saved?'Saved in this browser.':'Not saved in this browser.'} Only players with listed resource records count. Relative dates use the snapshot load time shown above. Records may change during loading. Village records may be from different dates than resource records. Points come from the public player export at refresh time and can lag the game. A dash means unavailable. Points do not affect rank.`:'Incomplete preview: missing records are pending, world ranks are not final, and no complete snapshot has been saved.'):'';
             snapshotInfo.hidden=!model;snapshotInfo.style.display=model?'':'none';
             if(!model)return;
             const mode=model.includeVillages?'Villages on':'Villages off';
@@ -1256,7 +1315,7 @@
             const tableScroll=add('div',undefined,output);tableScroll.dataset.role='ranking-scroll';tableScroll.style.cssText='overflow-x:auto;max-width:100%;';
             const table=add('table',undefined,tableScroll);table.dataset.role='ranking-table';table.className='vis';table.style.width='100%';
             const head=add('thead',undefined,table),hr=add('tr',undefined,head);
-            const headers=isTribe?['Rank','Tribe','Combined total','Plundered record','Villages plundered','Scavenged record',preview?'Players loaded':'Players listed']:['Rank','Player','Tribe','Combined total','Plundered record','Villages plundered','Resource date','Scavenged record','Date'];
+            const headers=isTribe?['Rank','Tribe','Combined total','Plundered record','Villages plundered','Scavenged record',preview?'Players loaded':'Players listed']:['Rank','Points','Player','Tribe','Combined total','Plundered record','Villages plundered','Resource date','Scavenged record','Date'];
             for(const title of headers)add('th',title,hr);
             const body=add('tbody',undefined,table);let selfRow=null;
             const link=(cell,record)=>{cell.classList.add('nowrap');if(record?.href){const a=add('a',record.name,cell);a.href=record.href;a.classList.add(...(record.classes||[]));}else cell.textContent='—';};
@@ -1281,7 +1340,15 @@
                 if(isTribe&&viewer?.ally&&String(viewer.ally)!=='0'&&row.id===String(viewer.ally)){tr.className='lit2';tr.setAttribute('aria-label','Your tribe');tr.tabIndex=-1;selfRow=tr;}
                 else if(!isTribe&&viewer&&row.id===String(viewer.id)){tr.className='lit';tr.setAttribute('aria-label','Your player');tr.tabIndex=-1;selfRow=tr;}
                 else if(!isTribe&&viewer?.ally&&String(viewer.ally)!=='0'&&row.tribe?.id===String(viewer.ally)){tr.className='lit2';tr.setAttribute('aria-label','Your tribe');}
-                const rankCell=add('td',preview?'—':String(row.rank),tr);change(rankCell,row,'rank');link(add('td',undefined,tr),row);if(!isTribe)link(add('td',undefined,tr),row.tribe);
+                const rankCell=add('td',preview?'—':String(row.rank),tr);change(rankCell,row,'rank');
+                if(!isTribe){
+                    const points=add('td',preview&&!model.stopped?'…':row.points?.toLocaleString()??'—',tr);
+                    points.dataset.role='player-points';
+                    points.classList.add('nowrap');
+                    points.style.cssText='text-align:right;font-variant-numeric:tabular-nums;';
+                    if(!preview&&row.points==null)points.setAttribute('aria-label','Player points unavailable');
+                }
+                link(add('td',undefined,tr),row);if(!isTribe)link(add('td',undefined,tr),row.tribe);
                 const total=add('td',undefined,tr);total.classList.add('nowrap');add('strong',number(row,'total'),total);
                 change(total,row,'total');
                 const loot=add('td',number(row,'loot'),tr);loot.classList.add('nowrap');change(loot,row,'loot');
@@ -1381,7 +1448,7 @@
                     updateStatus();
                 }};
                 if(!lastComplete)options.onPreview=snapshot=>{if(active()&&snapshot.complete===false){install(prepare(snapshot.rows,{complete:false,cached:false,loadedAt:null,stopped:false,includeVillages:runIncludeVillages}));}};
-                const rows=await loader(options);aborted(runController.signal);if(!active())return;
+                let rows=await loader(options);aborted(runController.signal);if(!active())return;
                 // Resource-only world loads still need one personal village page, not its full ranking.
                 if(!runIncludeVillages&&!todayFailed&&todayValues.has('scavenge')&&todayValues.has('loot_res')&&!todayValues.has('loot_vil')){
                     progressText='Loading your villages plundered today.';updateStatus();
@@ -1393,6 +1460,23 @@
                     }catch(error){if(runController.signal.aborted)throw error;todayFailed=true;if(active()&&todayEpoch===todayToken)setToday('unavailable',null,error.message);}
                 }
                 aborted(runController.signal);if(!active())return;
+                // One optional public export per world load, under the same hourly admission.
+                // Keep a failed export distinct from zero points and never reuse stale values.
+                let pointsUnavailable=false;
+                if(rows.length){
+                    progressText='Loading player points.';updateStatus();
+                    await waitForPanelPace(runController.signal,runDelay);
+                    aborted(runController.signal);
+                    let points;
+                    try{
+                        points=await loadPlayerPoints({url:new URL('/map/player.txt',currentURL).href,fetch:sharedFetch,signal:runController.signal});
+                    }catch(error){
+                        if(runController.signal.aborted)throw error;
+                        pointsUnavailable=true;
+                    }
+                    aborted(runController.signal);if(!active())return;
+                    rows=rows.map(row=>({...row,points:points?.get(row.id)??null}));
+                }
                 const baseline=lastComplete?.complete&&lastComplete.includeVillages===runIncludeVillages?{rows:lastComplete.rows,loadedAt:lastComplete.loadedAt,includeVillages:runIncludeVillages,saved:lastComplete.saved}:null;
                 const loadedAt=Date.now();let prepared=prepare(rows,{complete:true,cached:false,loadedAt,saved:false,includeVillages:runIncludeVillages,previous:baseline});
                 progressText='Saving complete ranking snapshot.';updateStatus();
@@ -1400,7 +1484,7 @@
                 catch(error){if(runController.signal.aborted)throw error;notice(`Cache could not be saved: ${error.message}. Fresh results are available; any previous saved snapshot remains unchanged.`);}
                 aborted(runController.signal);if(!active())return;
                 refreshing=false;install(prepared);clearTicker();
-                status.textContent=`Complete: ${rows.length.toLocaleString()} players. Loaded in ${elapsed()} (${runDelay} ms interval; max ${runMaximum} requests).`;
+                status.textContent=`Complete: ${rows.length.toLocaleString()} players. Loaded in ${elapsed()} (${runDelay} ms interval; max ${runMaximum} requests).${pointsUnavailable?' Player points unavailable.':''}`;
                 await refreshContinents(runController,active);
             } catch(error) {
                 clearTicker();refreshing=false;
@@ -1428,7 +1512,7 @@
         editionControls.mounted();
     }
     // Source: src/shared/exports.js
-    if (typeof module !== 'undefined' && module.exports) module.exports = {parseScore, gameURL, parsePage, combine, aggregateTribes, compareSnapshots, loadRankings, createRankingCache, parsePersonalToday, loadPersonalToday, parseContinentVillages, loadContinents, createContinentCache, createWorldRefreshGate, mount};
+    if (typeof module !== 'undefined' && module.exports) module.exports = {parseScore, gameURL, parsePage, combine, aggregateTribes, compareSnapshots, loadRankings, createRankingCache, parsePersonalToday, loadPersonalToday, parsePlayerPoints, loadPlayerPoints, parseContinentVillages, loadContinents, createContinentCache, createWorldRefreshGate, mount};
     // Source: src/entries/development.js
     else mount(window,undefined,undefined,undefined,entryUpdate);
 }());

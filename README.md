@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.10.8 submission packet](docs/submissions/combined-daily-records-v0.10.8/README.md) freezes the current Library script with configurable request settings, its submission message and exact-artifact offline evidence. Build its ZIP with `python3 tools/prepare-submission.py`. Live runtime verification remains incomplete; author licence acceptance and final submission remain manual. The v0.10.7 packet is historical and has been superseded.
+The [v0.10.9 submission packet](docs/submissions/combined-daily-records-v0.10.9/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
 
 ## Combined daily records
 
@@ -46,7 +46,7 @@ javascript:(async function(){if(document.getElementById('sg-combined-records')){
 
 Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
 
-This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. The pinned v0.10.8 ZIP remains available for reproducible testing of that exact candidate; this launcher follows later acceptance changes.
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.10.9, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
 
 ### Quickbar installation and use
 
@@ -70,7 +70,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel title includes its running version, for example **Combined daily records v0.10.8**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
+The panel title includes its running version, for example **Combined daily records v0.10.9**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
 
 Use **Update** beside the version to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -102,17 +102,19 @@ The fixed-runtime option omits `sg_latest=1` and does not receive automatic upda
 
 If loading fails, check the error message. A CDN/network error or browser content-security restriction may prevent the launcher from running; do not disable browser security controls. An unavailable category or unsupported game layout stops the script without producing a partial ranking. If your account has no quickbar editor, this installation method is unavailable for that account. If collection stops on a pagination error, report the full panel message: it includes the category, collection/discovery phase, offset and row count without account tokens. Browser-extension messaging errors and blocked ad requests may be unrelated to the script.
 
-The **Combined total** column appears directly after **Tribe**, followed by **Plundered record**, **Villages plundered**, the plundered resource date, and then **Scavenged record** with its date.
+The player table starts with **Rank**, **Points**, **Player** and **Tribe**. The **Combined total** column appears directly after **Tribe**, followed by **Plundered record**, **Villages plundered**, the plundered resource date, and then **Scavenged record** with its date.
 
 The repository must be public for this hosted launcher to work. A private repository returns 404 to anonymous loaders. The game can still block the CDN host or quickbar execution under its [Content Security Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/script-src); this launcher does not bypass that policy. If blocked, use the game team's approved Script Library/testing route.
 
 ### Saved world rankings and Refresh
 
+If a page ends before records already seen farther down the ranking, the load stops and preserves the last complete snapshot. The same applies to malformed pagination offsets, impossible numeric ranks and unfamiliar status rows. Header-only empty tables and recognized English empty-list messages remain supported. An unfamiliar localized message may need a sanitized example before the script can recognize it safely.
+
 Complete rankings retain the previous complete snapshot for the same world and village-count mode. Player and tribe total, plundered and scavenged values show signed resource changes beneath each current value, while ranks show movement (**↑** improvement, **↓** decline, **=** unchanged). **New** means the entry was absent from the previous snapshot; an em dash means no comparable baseline. The comparison caption identifies the previous load time. Previews never show definitive changes, and local filters do not alter global ranks or deltas. Tribe changes include membership and listed-player changes as well as record improvements; this is snapshot-to-snapshot movement, not resources earned today.
 
 Your preferences are remembered separately for each world in this browser: page size, player/tribe view, tribe filter and selected tribe, village counts, request interval and maximum requests. Search text and the current page are not saved. Restoring settings adds no ranking requests and preserves your selected request pace. Invalid or unavailable browser storage falls back to usable defaults.
 
-The first successful full load saves a snapshot in this browser's IndexedDB storage, separated by world. On later launches, the saved table appears automatically without reloading the full ranking. The personal today row uses separate fresh values, as described below. One compact status line shows the player count, **last loaded** time and village-count mode. Hover over the snapshot information for storage and date details. Relative record dates such as “yesterday” refer to that snapshot's load time, not necessarily today.
+The first successful full load saves a snapshot in this browser's IndexedDB storage, separated by world. On later launches, the saved table appears automatically without reloading the full ranking. The personal today row uses separate fresh values, as described below. One compact status line shows the player count, **last loaded** time and village-count mode. Open **Record information** for storage and date details. Relative record dates such as “yesterday” refer to that snapshot's load time, not necessarily today.
 
 Use **Refresh** for fresh values. Your complete saved table remains usable while loading, and view/page-size choices are preserved. Fresh data replaces it only after successful full loading. Failed or cancelled refreshes do not overwrite the previous good snapshot. There is no automatic expiration or refresh; the displayed timestamp tells you how old the data is.
 
@@ -139,6 +141,8 @@ The three personal reads overlap while their starts remain at least the selected
 The row always refers to your current player, including in Per tribe view or when other players are filtered. Its values are not stored in the shared world snapshot. The world's cached timestamp and the personal row's server timestamp describe separate reads.
 
 ### Player and tribe views
+
+**Points** shows the player's world points from the public `/map/player.txt` export. Each nonempty world ranking load reads the file once and matches players by ID. The export can lag the game. A zero is a reported value. A dash means the export was unavailable, the player was missing or the snapshot predates this column. The panel saves points with the ranking and reuses them when browsing, filtering or reopening. They have no effect on resource totals, rank or the tribe view.
 
 Use **Players** for the existing personal-record leaderboard or **Tribes** to sum the loaded records of players listed under each tribe. Tribe totals combine members' personal daily records, which may come from different dates; they are not a tribe record achieved on one shared day. **Players listed** counts the players included in these sums, not the entire roster. Players without a tribe are excluded from the tribe view and their excluded count is shown.
 
@@ -235,7 +239,7 @@ Submit the exact Library artifact from a frozen acceptance commit, with its SHA-
 
 **Settings** is collapsed by default and contains village-count loading, request interval and maximum concurrent requests. The header keeps Load/Refresh and Close together; Cancel appears only while a job is active. Today sits above the grouped View/tribe/continent filters, followed by Search and self-navigation. Pagination has its own row directly above the ranking table. Settings and map disclosures retain their open state while browsing; saved settings and request behaviour are unchanged.
 
-The **Library edition** admits one world-data collection per world/browser each hour, following the in-game Script Library Rules read on Beta zz1. Full rankings and standalone map refresh share that allowance; the map read at the end of a full load belongs to the same collection. Starts are recorded across tabs/reloads, including cancelled or failed collections. The panel shows when world refresh becomes available. Cached views, local filtering and explicit personal Today refresh remain available; reviewers still need to confirm the interpretation of personal reads, batching and request volume. Library world collection requires working IndexedDB for the persistent limit. Development's separate experimental request controls are unchanged.
+The **Library edition** admits one world-data collection per world/browser each hour, following the in-game Script Library Rules read on Beta zz1. Full rankings and standalone map refresh share that allowance; the player and village export reads during a full load belong to the same collection. Starts are recorded across tabs/reloads, including cancelled or failed collections. The panel shows when world refresh becomes available. Cached views, local filtering and explicit personal Today refresh remain available; reviewers still need to confirm the interpretation of personal reads, batching and request volume. Library world collection requires working IndexedDB for the persistent limit. Development's separate experimental request controls are unchanged.
 
 Spacing uses compact consistent gaps; empty feedback and hidden controls do not reserve rows. On narrow screens the control groups wrap, while horizontal scrolling stays within the tables.
 

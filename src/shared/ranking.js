@@ -196,7 +196,7 @@
                 // A ready category can collect while another is still discovering its count.
                 await discover(state);
                 const rows=[],players=new Set(),visited=new Set();
-                let next=pageURL(state.type,0),pages=0,previousShort=false;
+                let next=pageURL(state.type,0),pages=0,previousShort=false,lastRank=null;
                 while(next) {
                     aborted(runSignal);
                     if(visited.has(next) || visited.size>=MAX_PAGES_PER_CATEGORY) throw new Error('Repeated or excessive ranking pages.');
@@ -213,12 +213,34 @@
                         }
                     }
                     const parsed=await required;
-                    if(parsed.ordinal && parsed.actualOffset!==offset)throw new Error(`Ranking returned a different page position [category=${state.type}; requested offset=${offset}; returned offset=${parsed.actualOffset}]; no complete ranking can be produced.`);
+                    // A dense ranking can trail the row index after a tie, even on a page of distinct ranks.
+                    const previousRank=rows.at(-1)?.sourceRank,firstRank=parsed.rows[0]?.sourceRank;
+                    const followsTie=previousRank!=null && firstRank!=null && !players.has(parsed.rows[0].id) &&
+                        (firstRank===previousRank || previousRank<rows.length && firstRank===previousRank+1);
+                    if(parsed.ordinal && parsed.actualOffset!==offset && !followsTie)throw new Error(`Ranking returned a different page position [category=${state.type}; requested offset=${offset}; returned offset=${parsed.actualOffset}]; no complete ranking can be produced.`);
+                    if(!parsed.next) {
+                        // Later pages may finish after this apparent end. Check all evidence before declaring completion.
+                        if(state.pending.size) await Promise.all([...state.pending.values()].map(entry=>entry.promise));
+                        aborted(runSignal);
+                        for(const [position,page] of state.cache) {
+                            if(position>offset && page.rows.length) {
+                                throw new Error(`Incomplete ranking [category=${state.type}; end offset=${offset}; later records at offset=${position}].`);
+                            }
+                        }
+                    }
                     // Empty boundary probes are not extra loaded record pages.
                     if(parsed.empty && pages>0) {state.total=pages;state.discoveryReason=null;state.done=true;emit(state,'load',pages,rows.length);emitPreview(true);break;}
                     if(previousShort && !parsed.empty) throw new Error(`Incomplete source page followed by records [category=${state.type}; phase=ranking-page; offset=${offset}]; no complete ranking can be produced.`);
                     for(const row of parsed.rows) {
                         if(players.has(row.id)) throw new Error('Repeated player across ranking pages; reload once the rankings settle.');
+                        // Unknown labels are allowed. A known rank cannot decrease or exceed its row number,
+                        // even when ties or missing labels prevent inferring a page offset.
+                        if(row.sourceRank!==null) {
+                            if(row.sourceRank<1 || row.sourceRank>rows.length+1 || lastRank!==null && row.sourceRank<lastRank) {
+                                throw new Error(`Ranking position gap [category=${state.type}; offset=${offset}; row=${rows.length+1}; rank=${row.sourceRank}].`);
+                            }
+                            lastRank=row.sourceRank;
+                        }
                         players.add(row.id);rows.push(row);
                         if(typeof onPreview === 'function') state.previewRows.set(row.id,row);
                     }

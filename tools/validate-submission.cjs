@@ -3,7 +3,8 @@
 // Offline integration against the submitted standalone bytes; never imports development output.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),{spawnSync}=require('node:child_process');
 const {JSDOM}=require('jsdom'),{IDBFactory}=require('fake-indexeddb');
-const root=path.resolve(__dirname,'..'),packet=path.join(root,'docs/submissions/combined-daily-records-v0.10.8');
+const root=path.resolve(__dirname,'..'),version=require('../package.json').version;
+const packet=path.join(root,'docs/submissions/combined-daily-records-v'+version);
 const manifestPath=path.join(packet,'candidate.json');
 const args=process.argv.slice(2);assert.ok(args.length===0 || args.length===2&&args[0]==='--artifact','Usage: node tools/validate-submission.cjs [--artifact path]');
 let artifactPath,expected;
@@ -24,6 +25,57 @@ function rankingHTML(type,offset){
 }
 function scheduler(){let now=0;const events=[];return {clock:()=>now,wait:(ms,signal)=>new Promise((resolve,reject)=>{if(signal?.aborted)return reject(Error('Loading cancelled.'));const event={time:now+ms,resolve:()=>{signal?.removeEventListener('abort',cancel);resolve();}};const cancel=()=>{const index=events.indexOf(event);if(index>=0)events.splice(index,1);reject(Error('Loading cancelled.'));};signal?.addEventListener('abort',cancel,{once:true});events.push(event);}),async drive(promise){let done=false,value,error;promise.then(v=>{value=v;done=true;},e=>{error=e;done=true;});for(let i=0;!done;i++){assert.ok(i<20000,'virtual simulation must settle');await tick();if(done)break;events.sort((a,b)=>a.time-b.time);assert.ok(events.length,'reader stalled without scheduled work');now=events[0].time;while(events[0]?.time===now)events.shift().resolve();}if(error)throw error;assert.equal(events.length,0,'no leftover virtual timers');return value;}};}
 function change(dom,element,value){if(element.type==='checkbox')element.checked=value;else element.value=value;element.dispatchEvent(new dom.window.Event('change'));}
+function smallRanking(type,offset,count,next,defect){
+ const records=Array.from({length:count},(_,i)=>{
+  const id=offset+i+1,rank=defect==='rank gap'&&i===1?id+1:id;
+  return `<tr><td>${rank}</td><td><a href="?screen=info_player&id=${id}">Player ${id}</a></td><td></td><td>${100-id}</td><td>today</td></tr>`;
+ }).join('');
+ const rows=defect==='notice'?'<tr><td colspan="5">Temporarily unavailable</td></tr>':defect==='empty'?'':records;
+ const link=next?`<a href="?screen=ranking&mode=in_a_day&type=${type}&offset=${next}${defect==='invalid offset'?'x':''}">Next</a>`:'';
+ return `<select><option selected value="${type}"></option></select><table id="in_a_day_ranking_table"><tr>${'<th>x</th>'.repeat(5)}</tr>${rows}</table><table><tr><td>${link}</td></tr></table>`;
+}
+async function checkPlayerPoints(source){
+ const database=new IDBFactory(),requests=[];
+ const exportsByPath={'/map/player.txt':'2,Two,0,1,12345,1\n1,One,0,1,0,2\n','/map/village.txt':'1,Town,555,555,1,1,0'};
+ for(const restoring of [false,true]){
+  const dom=new JSDOM('<div id="content_value"></div>',{url:base});
+  const win=dom.window;
+  win.indexedDB=database;
+  win.fetch=async(url,options)=>{
+   const u=new URL(url),type=u.searchParams.get('type');
+   requests.push({url,credentials:options.credentials});
+   const body=u.pathname==='/game.php'?smallRanking(type,0,3,null):exportsByPath[u.pathname];
+   return {ok:true,status:200,url,text:async()=>body};
+  };
+  try{
+   source.mount(win);
+   const panel=win.document.getElementById('sg-combined-records');
+   if(restoring)await until(()=>panel.textContent.includes('Cached'));
+   else {
+    const load=panel.querySelector('[data-action="load"]');
+    await until(()=>!load.disabled);
+    assert.equal(requests.length,0);
+    load.click();
+    // Let the real panel pace the three category pages and two export requests.
+    const deadline=Date.now()+5000;
+    while(!panel.querySelector('[data-action="cancel"]').hidden&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,10));
+    assert.match(panel.textContent,/Complete: 3 players/);
+    assert.equal(panel.querySelector('[data-action="refresh"]').disabled,true);
+   }
+   assert.equal(requests.length,5,'one request per category and export, none on reopening');
+   const table=panel.querySelector('[data-role="ranking-table"]');
+   assert.deepEqual([...table.tHead.rows[0].cells].slice(0,3).map(cell=>cell.textContent),['Rank','Points','Player']);
+   assert.deepEqual([...table.tBodies[0].rows].map(row=>[row.cells[0].textContent,row.cells[1].textContent,row.cells[2].textContent]),[
+    ['1','0','Player 1'],['2',(12345).toLocaleString(),'Player 2'],['3','—','Player 3']
+   ]);
+   const cached=await source.createRankingCache(win).read(base);
+   assert.deepEqual(cached.rows.map(row=>[row.id,row.points??null,row.total]),[['1',0,198],['2',12345,196],['3',null,194]]);
+  }finally{win.close();}
+ }
+ for(const req of requests){assert.equal(new URL(req.url).origin,new URL(base).origin);assert.equal(req.credentials,'same-origin');}
+ for(const path of Object.keys(exportsByPath))assert.equal(requests.filter(req=>req.url===new URL(path,base).href).length,1);
+ return {rankingPages:3,playerExportRequests:1,villageExportRequests:1,requestsOnRestore:0,pointsByPlayerId:true,zeroDistinctFromMissing:true,resourceTotalsUnchanged:true,hourlyGuardActive:true};
+}
 async function main(){
  const candidate=JSON.parse(fs.readFileSync(manifestPath,'utf8'));expected=candidate.artifact.sha256;assert.match(expected,/^[a-f0-9]{64}$/);assert.match(candidate.sourceCommit,/^[a-f0-9]{40}$/);report.version=candidate.version;report.sourceCommit=candidate.sourceCommit;
  report.guidelines={status:'recorded separately; not assessed by this offline tool',...candidate.guidelines};report.liveRuntimeVerification=candidate.liveRuntimeVerification;
@@ -33,6 +85,8 @@ async function main(){
  const artifact=bytes.toString('utf8');const source=require(artifactPath);let blockedNetwork=0;
  global.fetch=async()=>{blockedNetwork++;throw Error('Real network forbidden in offline validator');};
  for(const mod of ['node:http','node:https'])for(const method of ['request','get'])require(mod)[method]=()=>{blockedNetwork++;throw Error('Real network forbidden in offline validator');};
+ assert.equal(candidate.version,version);
+ assert.ok(artifact.startsWith('/* Simple Geb — Combined daily records v'+version+'\n'));
  await check('frozen artifact identity and external updater exclusion',async()=>{assert.match(artifact,/UNAPPROVED/);assert.doesNotMatch(artifact,/api\.github|cdn\.jsdelivr|UPDATE_LAUNCH|LATEST_LAUNCH|updateLaunch|createElement\(['"]script/);return {sha256:expected,externalHostAndUpdaterSignaturesAbsent:true};});
  await check('actual Library hourly world admission persists and serializes tabs',async()=>{
   const indexedDB=new IDBFactory(),hour=3600000;let now=1000;const surface={location:{href:base},indexedDB};
@@ -45,6 +99,22 @@ async function main(){
  });
  const parserDOM=new JSDOM(''),parser=new parserDOM.window.DOMParser();const parseHTML=text=>parser.parseFromString(text,'text/html');let rows;
  try {
+ await check('Library player points, shared hourly collection and local restore',()=>checkPlayerPoints(source));
+ await check('Library rejects interrupted rankings before publishing totals',async()=>{
+  const defects={notice:/Unsupported ranking row/i,empty:/Incomplete ranking/i,'invalid offset':/Invalid ranking navigation offset/i,'rank gap':/ranking.*(gap|position)/i};
+  for(const [defect,message] of Object.entries(defects)){
+   const sim=scheduler(),offsets=[];
+   const job=source.loadRankings({url:base,includeVillages:false,delay:50,concurrency:32,clock:sim.clock,wait:sim.wait,parseHTML,fetch:async url=>{
+    const params=new URL(url).searchParams,type=params.get('type'),offset=Number(params.get('offset'));
+    if(type==='scavenge')offsets.push(offset);
+    const html=smallRanking(type,offset,2,offset<8?offset+2:null,type==='scavenge'&&offset===6?defect:null);
+    return {ok:true,url,text:async()=>html};
+   }});
+   await assert.rejects(sim.drive(job),message);
+   assert.ok(offsets.includes(8)&&offsets.indexOf(8)<offsets.indexOf(6),'discovery already saw the later occupied page');
+  }
+  return {rejected:Object.keys(defects),occupiedPageBeyondFailure:true};
+ });
  await check('actual Library full HTML traversal, ID join, ranks and bounded request pool',async()=>{
   const sim=scheduler(),starts=[],requested=new Map(),progress=[];let active=0,peak=0,firstPages=0;
   rows=await sim.drive(source.loadRankings({url:base,concurrency:64,delay:25,clock:sim.clock,wait:sim.wait,parseHTML,onProgress:p=>progress.push(p),onFirstPage:()=>firstPages++,fetch:async(url,options)=>{

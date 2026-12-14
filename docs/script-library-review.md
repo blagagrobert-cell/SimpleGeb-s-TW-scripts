@@ -2,17 +2,17 @@
 
 ## Identity and status
 
-- Script: Combined daily records, candidate **v0.10.8** by Simple Geb.
-- Submission artifact: `scripts/library/combined-records.js` on `acceptance`.
-- Maintained source: shared modules and explicit edition entries under `src/`. Generated development output: `scripts/combined-records.js`; its hosted launcher and Update feature are not the submission artifact.
-- Approval status: **not submitted or approved**. No scripts qualify for `live` yet.
-- Freeze the acceptance commit and artifact SHA-256 before submission. Record them with the reviewer reference; do not submit a moving quickbar launcher.
+Simple Geb prepared [Combined daily records v0.10.9](submissions/combined-daily-records-v0.10.9/README.md) on `codex/combined-records` for review. The packet identifies the exact `scripts/library/combined-records.js` commit and SHA-256. Preparing it leaves `acceptance` and `live` unchanged. The author has yet to submit the candidate for approval.
+
+Shared modules and explicit edition entries under `src/` generate both standalone scripts. Use the Library file for submission. The development file `scripts/combined-records.js` includes a hosted launcher and Update feature for testing.
 
 ## Function
 
 Reads the native in-a-day scavenging and resource-plunder rankings, joins player IDs and ranks the sum of their best-ever daily resource records. Dates may differ. The villages-plundered ranking supplies a separate count, not part of the resource total. Tribe totals sum listed members' records, not the full tribe roster or a shared calendar day.
 
 The panel provides player/tribe views, local search and pagination, own-player/tribe navigation, per-world settings, complete local snapshots, and player/tribe resource and rank changes against the previous same-mode complete snapshot. The viewer's Today table uses current-day native fields and compares them with their own best-ever records.
+
+In the player view, **Points** appears between **Rank** and **Player**. A single public player export supplies points by player ID at export time. Zero is displayed as 0. Missing players, unavailable exports and older snapshots without points display an em dash. Points have no effect on rank, resource totals or tribe calculations.
 
 The grouped layout keeps primary loading actions in the header, Today above filters, and pagination directly above the ranking table. Settings holds village-count inclusion, interval and concurrency; Map data holds membership maintenance. Both disclosures start closed, preserve their state while browsing and keep failures visible. Layout changes do not change requests, algorithms or stored settings.
 
@@ -29,9 +29,9 @@ Library controls offer intervals of **300/100/50/25 ms** and request caps of **6
 - Opening the Library panel restores local data only; it does not automatically request Today values.
 - Load/Refresh traverses both complete resource rankings and, by default, the village ranking. Turning villages off omits its full ranking; a missing personal Today village component may require one additional page after collection.
 - Refresh today explicitly reads up to three page-zero category pages. A full load reuses its first-page responses where possible.
-- Load/Refresh additionally reads `/map/village.txt` once after saving complete rankings. Load/Refresh continents can explicitly read that one file independently. These jobs are serialized with ranking/Today/update work, use the same start pace and have a body-inclusive timeout; they do not retry automatically or poll. Opening restores local membership only. Metadata failure cannot discard the complete ranking.
+- Each full Load or Refresh reads `/map/player.txt` once for points before saving the ranking, then `/map/village.txt` once for continent membership. Both requests share the same world collection and request pacing. Each has a timeout covering the response body and neither retries automatically. A standalone continent refresh reads only the village file. A missing export does not invalidate complete resource rankings.
 - Village export reads require a complete HTTP 200 response with no Content-Range and reject redirects, unexpected response URLs and HTML. Streamed payloads are capped at 100 MiB, parsed exports at 1,000,000 rows, with bounded row/name lengths and coordinates 0–999. Malformed or duplicate records invalidate the whole index; no partial membership cache is written.
-- Verified count discovery uses bounded probes and reuses their results. Native next links still control complete ordered traversal; unknown counts do not truncate collection.
+- Count discovery uses bounded probes and reuses their results. Native next links control ordered traversal even with unknown totals. Unexpected ranking notices, malformed offsets, impossible numeric rank gaps and early ends contradicted by later occupied pages prevent publication.
 - Each category is bounded to 10,000 pages and 30 discovery probes: at most 30,090 logical ranking requests for three categories. Each logical read permits at most three actual attempts; Today-only loading permits at most nine attempts.
 - Requests time out after 20 seconds. Transient network/timeouts and HTTP 429/502/503/504 receive at most two retries with 1/2-second backoff and respected Retry-After. Server waits above 60 seconds stop instead of retrying early. Detected authentication/CAPTCHA pages, unexpected response origins and parser failures stay fatal.
 - Cancel drains queued/active work and retry waits. No gameplay action, automatic polling, premium-feature interaction or account-event reaction is performed.
@@ -40,7 +40,7 @@ Please confirm whether one explicitly requested multi-page ranking collection, a
 
 ## Submission artifact security
 
-The explicit Library build excludes the development GitHub/CDN bootstrap, panel Update action and their handoff code. Both editions assemble shared modules into readable standalone files; the Library build does not remove features by matching development source text. It makes ranking reads only on the current game origin, with no external runtime dependencies or telemetry. Its settings use a separate namespace so development preferences cannot overwrite Library choices. Configuration remains in the panel, without code edits.
+The explicit Library build excludes the development GitHub/CDN bootstrap, panel Update action and their handoff code. Both editions assemble shared modules into readable standalone files. The Library makes ranking and public map reads only on the current game origin, with no external runtime dependencies or telemetry. Its settings use a separate namespace so development preferences cannot overwrite Library choices. Configuration remains in the panel, without code edits.
 
 The preference namespace is `sg-combined-records:library-settings:v1:`. Shared sanitized world snapshots remain local data; runtime request settings are separately validated.
 
@@ -48,7 +48,7 @@ Names and record details render as text; remaining native tooltip integration es
 
 ## Local storage and accuracy
 
-IndexedDB retains only current and previous sanitized complete snapshots per origin/world and village-count mode. Public player/tribe IDs, names, records and load timestamps are stored; hrefs and session context are not. Links are reconstructed in the current game context. Preferences are local and separately validated; personal Today values are not persisted.
+IndexedDB retains the current and previous sanitized complete snapshots per origin/world and village-count mode. Each snapshot stores public player and tribe IDs, names, records, available player points and the load timestamp. Links are reconstructed in the current game context. Preferences are local and separately validated. Personal Today values, session context and URLs are excluded from storage.
 
 Continent metadata uses a separate IndexedDB cache with one validated snapshot per world origin: populated continent codes, public player IDs, their continent memberships and download time. Village names, coordinates, game URLs and account context are not persisted in that cache. The existing ranking cache schema/history remain unchanged. A missing or invalid membership index never becomes an empty successful filter result.
 

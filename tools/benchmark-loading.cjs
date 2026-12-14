@@ -8,9 +8,10 @@ const currentPath=resolve(process.argv[3]||'scripts/combined-records.js');
 function parseHTML(json){
  const {type,requested,lengths}=JSON.parse(json),length=lengths[type],offset=Math.min(requested,Math.floor((length-1)/25)*25),size=Math.min(25,length-offset);
  const anchor=id=>({getAttribute:()=>`?screen=info_player&id=${id}`,classList:[],textContent:`P${id}`});
- const rows=Array.from({length:size},(_,i)=>({querySelector:()=>null,children:[{textContent:String(offset+i+1)},{querySelector:()=>anchor(offset+i+1)},{querySelector:()=>null},{textContent:String(length-offset-i)},{textContent:'yesterday'}]}));
+ const rows=Array.from({length:size},(_,i)=>({querySelector:()=>null,children:[{textContent:String(offset+i+1)},{querySelector:()=>anchor(offset+i+1)},{querySelector:()=>null},{textContent:String(length-offset-i)},{textContent:'yesterday'}].map(cell=>({tagName:'TD',...cell}))}));
  const next=offset+25<length?[{getAttribute:()=>`?screen=ranking&mode=in_a_day&type=${type}&offset=${offset+25}`}]:[];
- const table={querySelectorAll:s=>s==='tr:first-child th'?Array(5):rows,nextElementSibling:{tagName:'TABLE',querySelector:()=>null,querySelectorAll:()=>next}};
+ const header={querySelector:selector=>selector==='th'?{}:null,children:Array.from({length:5},()=>({tagName:'TH'}))};
+ const table={querySelectorAll:s=>s==='tr:first-child th'?header.children:[header,...rows],nextElementSibling:{tagName:'TABLE',querySelector:()=>null,querySelectorAll:()=>next}};
  const select={value:type,querySelector:()=>({})};
  return {querySelector:s=>s==='#in_a_day_ranking_table'?table:null,querySelectorAll:s=>s==='select'?[select]:[]};
 }

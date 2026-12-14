@@ -1,7 +1,7 @@
     const continentMaximumBytes=100*1024*1024,continentMaximumRows=1000000;
     const continentId=value=>typeof value==='string' && /^[1-9]\d{0,29}$/.test(value);
     function continentAborted(signal) {
-        if(signal?.aborted) throw new Error('Continent operation cancelled.');
+        if(signal?.aborted) throw new Error('Map operation cancelled.');
     }
     function continentWorld(base) {
         const url=new URL(base);
@@ -34,11 +34,14 @@
         for(const player of Object.keys(players)) memberships[player]=[...players[player]].sort();
         return {continents:[...continents].sort(),players:memberships};
     }
-    async function loadContinents({url,fetch,signal,timeoutMs=20000}) {
+    function loadContinents(options) {
+        return loadMapExport(options,'/map/village.txt',parseContinentVillages);
+    }
+    async function loadMapExport({url,fetch,signal,timeoutMs=20000},expectedPath,parse) {
         const target=new URL(url);
         continentWorld(url);
-        if(target.pathname!=='/map/village.txt' || target.search || target.hash || typeof fetch!=='function' ||
-            !Number.isSafeInteger(timeoutMs) || timeoutMs<=0) throw new Error('Invalid continent request.');
+        if(target.pathname!==expectedPath || target.search || target.hash || typeof fetch!=='function' ||
+            !Number.isSafeInteger(timeoutMs) || timeoutMs<=0) throw new Error('Invalid map request.');
         continentAborted(signal);
         const controller=new AbortController();
         let timer,reader,stopped=false,rejectStopped;
@@ -49,16 +52,16 @@
             if(reader) Promise.resolve(reader.cancel()).catch(()=>{});
             rejectStopped(error);
         };
-        const cancel=()=>stop(new Error('Continent operation cancelled.'));
+        const cancel=()=>stop(new Error('Map operation cancelled.'));
         signal?.addEventListener('abort',cancel,{once:true});
-        timer=setTimeout(()=>stop(new Error('Continent request timed out.')),timeoutMs);
+        timer=setTimeout(()=>stop(new Error('Map request timed out.')),timeoutMs);
         const read=async()=>{
             const response=await fetch(target.href,{credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal});
             continentAborted(controller.signal);
             if(!response.ok || response.status!==200 || response.headers?.get('content-range') || response.redirected || !response.url || new URL(response.url).href!==target.href ||
-                /html/i.test(response.headers?.get('content-type')||'')) throw new Error('Invalid continent export response.');
+                /html/i.test(response.headers?.get('content-type')||'')) throw new Error('Invalid map export response.');
             const length=response.headers?.get('content-length');
-            if(length && (!/^\d+$/.test(length) || Number(length)>continentMaximumBytes)) throw new Error('Continent export is too large.');
+            if(length && (!/^\d+$/.test(length) || Number(length)>continentMaximumBytes)) throw new Error('Map export is too large.');
             let text='';
             if(response.body?.getReader) {
                 reader=response.body.getReader();
@@ -71,7 +74,7 @@
                         continentAborted(controller.signal);
                         if(chunk.done)break;
                         size+=chunk.value.byteLength;
-                        if(size>continentMaximumBytes) throw new Error('Continent export is too large.');
+                        if(size>continentMaximumBytes) throw new Error('Map export is too large.');
                         text+=decoder.decode(chunk.value,{stream:true});
                     }
                     text+=decoder.decode();
@@ -81,7 +84,7 @@
                 } finally {reader.releaseLock?.();}
             } else text=await response.text();
             continentAborted(controller.signal);
-            return parseContinentVillages(text);
+            return parse(text);
         };
         try {return await Promise.race([read(),stopPromise]);}
         finally {clearTimeout(timer);signal?.removeEventListener('abort',cancel);}

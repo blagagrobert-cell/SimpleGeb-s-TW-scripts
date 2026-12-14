@@ -14,7 +14,7 @@ async function setup({read=async()=>snapshot,load=async()=>index,write=async()=>
  mount(dom.window,{read:async()=>({rows,loadedAt:1700000000000}),write:async()=>{}},rankingLoader,todayLoader,null,{cache:{read,write},loader:load});await tick();
  return {dom,panel:dom.window.document.querySelector('section')};
 }
-function names(panel){return [...panel.querySelectorAll('[data-role="ranking-table"] tbody tr')].map(tr=>tr.cells[1].textContent);}
+function names(panel){return [...panel.querySelectorAll('[data-role="ranking-table"] tbody tr')].map(tr=>tr.cells[2].textContent);}
 test('continent select restores local data only and intersects tribe/search without changing ranks or percentages',async()=>{
  let requests=0;const {dom,panel}=await setup({load:async()=>{requests++;return index;}});
  try{
@@ -23,7 +23,7 @@ test('continent select restores local data only and intersects tribe/search with
  assert.deepEqual([...select.options].map(option=>option.style.fontWeight),['','bold','bold','']);
  change(dom,select,'54');assert.deepEqual(names(panel),['Alpha','Beta']);change(dom,panel.querySelector('[data-field="tribe"]'),'5');change(dom,panel.querySelector('[data-field="tribe-only"]'),true);
  const search=panel.querySelector('[data-field="search"]');search.value='Beta';panel.querySelector('[data-role="search-form"]').dispatchEvent(new dom.window.Event('submit',{cancelable:true}));
- assert.deepEqual(names(panel),['Beta']);const tr=panel.querySelector('[data-role="ranking-table"] tbody tr');assert.equal(tr.cells[0].textContent,'2');assert.match(tr.cells[3].textContent,/90\.91%/);assert.match(panel.querySelector('[data-action="self"]').title,/hidden by the current filters/);
+ assert.deepEqual(names(panel),['Beta']);const tr=panel.querySelector('[data-role="ranking-table"] tbody tr');assert.equal(tr.cells[0].textContent,'2');assert.match(tr.cells[4].textContent,/90\.91%/);assert.match(panel.querySelector('[data-action="self"]').title,/hidden by the current filters/);
  change(dom,panel.querySelector('[data-field="view"]'),'tribes');assert.equal(panel.querySelector('[data-role="continent-filter"]').hidden,true);assert.equal(names(panel).length,2);
  change(dom,panel.querySelector('[data-field="view"]'),'players');assert.equal(select.value,'54');assert.deepEqual(names(panel),['Beta']);
  panel.querySelector('[data-action="clear-search"]').click();change(dom,select,'99');assert.deepEqual(names(panel),[]);
@@ -63,10 +63,10 @@ test('metadata job excludes ranking, Today and update jobs and cancellation abor
  }finally{dom.window.close();}
 });
 test('complete ranking is installed before optional metadata refresh, and remains complete after its failure',async()=>{
- let panelAtMap,resolve;const pending=new Promise(done=>resolve=done);
- const {dom,panel}=await setup({rankingLoader:async()=>[{...rows[0],name:'Fresh player'}],load:async()=>{panelAtMap=names(panel);return pending;}});
+ let panelAtMap,resolve,markStarted;const started=new Promise(done=>markStarted=done);const pending=new Promise(done=>resolve=done);
+ const {dom,panel}=await setup({rankingLoader:async()=>[{...rows[0],name:'Fresh player'}],load:async()=>{panelAtMap=names(panel);markStarted();return pending;}});
  try{
-  panel.querySelector('[data-action="refresh"]').click();await tick();assert.deepEqual(panelAtMap,['Fresh player']);assert.match(panel.querySelector('[role="status"]').textContent,/Complete:/);assert.equal(panel.querySelector('[data-action="refresh-today"]').disabled,true);
+  panel.querySelector('[data-action="refresh"]').click();await started;assert.deepEqual(panelAtMap,['Fresh player']);assert.match(panel.querySelector('[role="status"]').textContent,/Complete:/);assert.equal(panel.querySelector('[data-action="refresh-today"]').disabled,true);
   resolve(Promise.reject(Error('map failed')));await tick();assert.deepEqual(names(panel),['Fresh player']);assert.match(panel.querySelector('[role="status"]').textContent,/Complete:/);assert.match(panel.querySelector('[data-role="continent-status"]').textContent,/Stale.*map failed/);
  }finally{dom.window.close();}
 });
