@@ -290,3 +290,7 @@ Point tests cover the public six-field player export, ID joins, zero and missing
 The offline tests cover player points and four independent opponents defeated scores, signed changes, reported zeroes, missing or malformed values, earlier snapshots and paced export reads. Public W159 export format checks on 14 December 2026 confirmed three integer fields per row in all four plain-text OD files. Their modification times differed. No live account or game session was used.
 
 Synthetic panel tests cover hover, keyboard focus, tap, dismissal, the page points observer and independent record dates. Distance tests cover multiple villages, ties, precise boundaries, search and tribe filters, unavailable coordinates and legacy caches. The current review packet records separate verification of the frozen Library bytes.
+
+## v0.10.11 independent distance filter
+
+Offline tests verify a separate unchecked **Within distance** checkbox and a radius input that enables on selection. They cover continent and radius changes in both orders, ties, precise boundaries, tribe and search filters, unavailable coordinates and restoration of resource ranks without further requests.

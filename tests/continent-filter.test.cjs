@@ -14,14 +14,13 @@ async function setup({read=async()=>snapshot,load=async()=>index,write=async()=>
  mount(dom.window,{read:async()=>({rows,loadedAt:1700000000000}),write:async()=>{}},rankingLoader,todayLoader,null,{cache:{read,write},loader:load});await tick();
  return {dom,panel:dom.window.document.querySelector('section')};
 }
-const continentOptions=select=>[...select.options].filter(option=>option.value!=='distance');
 function names(panel){return [...panel.querySelectorAll('[data-role="ranking-table"] tbody tr')].map(tr=>tr.cells[2].textContent);}
 test('continent select restores local data only and intersects tribe/search without changing ranks or percentages',async()=>{
  let requests=0;const {dom,panel}=await setup({load:async()=>{requests++;return index;}});
  try{
  const select=panel.querySelector('[data-field="continent"]');assert.ok(select,'native continent dropdown exists');assert.equal(select.value,'');assert.equal(requests,0);
- assert.deepEqual(continentOptions(select).map(option=>[option.value,option.textContent]),[['','All continents'],['00','K00 (you)'],['54','K54 (you)'],['99','K99']]);
- assert.deepEqual(continentOptions(select).map(option=>option.style.fontWeight),['','bold','bold','']);
+ assert.deepEqual([...select.options].map(option=>[option.value,option.textContent]),[['','All continents'],['00','K00 (you)'],['54','K54 (you)'],['99','K99']]);
+ assert.deepEqual([...select.options].map(option=>option.style.fontWeight),['','bold','bold','']);
  change(dom,select,'54');assert.deepEqual(names(panel),['Alpha','Beta']);change(dom,panel.querySelector('[data-field="tribe"]'),'5');change(dom,panel.querySelector('[data-field="tribe-only"]'),true);
  const search=panel.querySelector('[data-field="search"]');search.value='Beta';panel.querySelector('[data-role="search-form"]').dispatchEvent(new dom.window.Event('submit',{cancelable:true}));
  assert.deepEqual(names(panel),['Beta']);const tr=panel.querySelector('[data-role="ranking-table"] tbody tr');assert.equal(tr.cells[0].textContent,'2');assert.match(tr.cells[4].textContent,/90\.91%/);assert.match(panel.querySelector('[data-action="self"]').title,/hidden by the current filters/);
@@ -33,7 +32,7 @@ test('continent select restores local data only and intersects tribe/search with
 });
 test('missing viewer identity never marks continent ownership',async()=>{
  const {dom,panel}=await setup({viewer:null});
- try{assert.deepEqual(continentOptions(panel.querySelector('[data-field="continent"]')).map(option=>[option.textContent,option.style.fontWeight]),[['All continents',''],['K00',''],['K54',''],['K99','']]);}finally{dom.window.close();}
+ try{assert.deepEqual([...panel.querySelector('[data-field="continent"]').options].map(option=>[option.textContent,option.style.fontWeight]),[['All continents',''],['K00',''],['K54',''],['K99','']]);}finally{dom.window.close();}
 });
 test('metadata failure retains cached membership and complete ranking; successful unsaved refresh remains usable',async()=>{
  let fail=true;const {dom,panel}=await setup({load:async()=>{if(fail)throw Error('Export unavailable');return {continents:['12'],players:{'2':['12']}};},write:async()=>{throw Error('Storage full');}});
@@ -42,14 +41,14 @@ test('metadata failure retains cached membership and complete ranking; successfu
   assert.match(panel.querySelector('[data-role="continent-status"]').textContent,/Stale.*Export unavailable/);assert.deepEqual(names(panel),['Alpha','Beta']);
   fail=false;panel.querySelector('[data-action="refresh-continents"]').click();await tick();
   assert.match(panel.querySelector('[data-role="continent-status"]').textContent,/Not saved.*Storage full/);assert.deepEqual(names(panel),['Alpha','Beta','Gamma']);
-  assert.deepEqual(continentOptions(panel.querySelector('[data-field="continent"]')).map(option=>option.value),['','12'],'removed continents never remain as stale options');assert.equal(panel.querySelector('[data-field="continent"]').value,'');
-  assert.deepEqual(continentOptions(panel.querySelector('[data-field="continent"]')).map(option=>[option.textContent,option.style.fontWeight]),[['All continents',''],['K12','']],'refresh removes old ownership markers when the viewer has no membership');
+  assert.deepEqual([...panel.querySelector('[data-field="continent"]').options].map(option=>option.value),['','12'],'removed continents never remain as stale options');assert.equal(panel.querySelector('[data-field="continent"]').value,'');
+  assert.deepEqual([...panel.querySelector('[data-field="continent"]').options].map(option=>[option.textContent,option.style.fontWeight]),[['All continents',''],['K12','']],'refresh removes old ownership markers when the viewer has no membership');
   change(dom,panel.querySelector('[data-field="continent"]'),'12');assert.deepEqual(names(panel),['Beta']);assert.equal(panel.querySelector('[data-role="snapshot-comparison"]').textContent,'Changes: — · No matching previous snapshot');
  }finally{dom.window.close();}
 });
 test('absent metadata keeps All unavailable and failure never invents an empty player filter',async()=>{
  const {dom,panel}=await setup({read:async()=>null,load:async()=>{throw Error('Bad export');}});
- try{const select=panel.querySelector('[data-field="continent"]');assert.equal(select.disabled,true);assert.equal(continentOptions(select).length,1);assert.equal(panel.querySelector('[data-action="refresh-continents"]').textContent,'Load continents');panel.querySelector('[data-action="refresh-continents"]').click();await tick();assert.deepEqual(names(panel),['Alpha','Beta','Gamma']);assert.match(panel.querySelector('[data-role="continent-status"]').textContent,/Bad export/);assert.equal(select.disabled,true);}finally{dom.window.close();}
+ try{const select=panel.querySelector('[data-field="continent"]');assert.equal(select.disabled,true);assert.equal(select.options.length,1);assert.equal(panel.querySelector('[data-action="refresh-continents"]').textContent,'Load continents');panel.querySelector('[data-action="refresh-continents"]').click();await tick();assert.deepEqual(names(panel),['Alpha','Beta','Gamma']);assert.match(panel.querySelector('[data-role="continent-status"]').textContent,/Bad export/);assert.equal(select.disabled,true);}finally{dom.window.close();}
 });
 test('metadata job excludes ranking, Today and update jobs and cancellation aborts it',async()=>{
  let signal,resolve,rankings=0,today=0;const pending=new Promise(done=>resolve=done);
@@ -73,7 +72,7 @@ test('complete ranking is installed before optional metadata refresh, and remain
 });
 test('late local restore cannot overwrite freshly downloaded metadata',async()=>{
  let resolve;const pending=new Promise(done=>resolve=done);const {dom,panel}=await setup({read:()=>pending,load:async()=>({continents:['12'],players:{'2':['12']}})});
- try{panel.querySelector('[data-action="refresh-continents"]').click();await tick();resolve(snapshot);await tick();assert.deepEqual(continentOptions(panel.querySelector('[data-field="continent"]')).map(option=>option.value),['','12']);panel.querySelector('[data-action="close"]').click();assert.equal(panel.isConnected,false);}finally{dom.window.close();}
+ try{panel.querySelector('[data-action="refresh-continents"]').click();await tick();resolve(snapshot);await tick();assert.deepEqual([...panel.querySelector('[data-field="continent"]').options].map(option=>option.value),['','12']);panel.querySelector('[data-action="close"]').click();assert.equal(panel.isConnected,false);}finally{dom.window.close();}
 });
 test('closing ignores late local hydration and late downloaded metadata',async()=>{
  let finishRead,finishLoad,signal;const {dom,panel}=await setup({read:()=>new Promise(done=>finishRead=done),load:options=>{signal=options.signal;return new Promise(done=>finishLoad=done);}});

@@ -42,13 +42,23 @@ async function openPanel(t,{index=map,origin=village}={}) {
 
 test('distance ranks use the nearest village, preserve resource comparisons and restore global ranks',async t=>{
     const {panel,field,set,rows,names,requests}=await openPanel(t);
-    const select=field('continent'),option=select.options[1];
+    const select=field('continent'),toggle=field('distance-enabled'),input=field('distance');
+    assert.deepEqual([...select.options].map(option=>option.value),['','44','45','55']);
     assert.equal(select.value,'');
-    assert.equal(option.value,'distance');
-    assert.equal(option.disabled,false);
-    set('continent','distance');
-    const input=field('distance');
+    assert.equal(toggle.type,'checkbox');
+    assert.match(toggle.labels[0].textContent,/Within distance/i);
+    assert.equal(toggle.checked,false);
+    assert.equal(toggle.disabled,false);
     assert.deepEqual([input.type,input.min,input.max,input.value],['number','0','1413','10']);
+    assert.equal(input.disabled,true);
+    const continentFilter=panel.querySelector('[data-role="continent-filter"]');
+    const distanceFilter=panel.querySelector('[data-role="distance-filter"]');
+    assert.equal(distanceFilter.parentElement,continentFilter.parentElement);
+    assert.ok(distanceFilter.contains(toggle)&&distanceFilter.contains(input));
+    assert.deepEqual(names(),records.map(row=>row.name));
+    toggle.click();
+    assert.equal(input.disabled,false);
+    assert.equal(select.value,'');
     assert.deepEqual(names().slice(0,2).sort(),['Beta','Gamma']);
     assert.equal(names()[2],'Delta');
     assert.deepEqual(rows().map(tr=>tr.cells[0].textContent),['1','1','3']);
@@ -63,20 +73,31 @@ test('distance ranks use the nearest village, preserve resource comparisons and 
     assert.match(beta.cells[5].textContent,/150 \(75%\)/);
     assert.equal(beta.querySelector('[data-role="total-change"]').textContent.trim(),'+5');
     set('continent','44');
+    assert.equal(toggle.checked,true);
+    assert.deepEqual(names(),['Gamma']);
+    assert.equal(rows()[0].cells[0].textContent,'1');
+    toggle.click();
+    assert.equal(select.value,'44');
+    assert.equal(input.disabled,true);
     assert.deepEqual(names(),['Gamma']);
     assert.equal(rows()[0].cells[0].firstChild.textContent,'3');
     assert.ok(rows()[0].querySelector('[data-role="rank-change"]'));
     assert.equal(panel.querySelector('td[data-role="distance"]'),null);
-    set('continent','distance');
+    set('continent','55');
+    toggle.click();
+    assert.deepEqual(names(),[]);
+    toggle.click();
+    assert.equal(select.value,'55');
+    assert.deepEqual(names(),['Alpha']);
     set('continent','');
     assert.deepEqual(names(),records.map(row=>row.name));
     assert.equal(panel.querySelector('td[data-role="distance"]'),null);
     assert.equal(requests(),0);
 });
 
-test('distance uses the unrounded inclusive cutoff and intersects tribe and search locally',async t=>{
-    const {panel,set,names,requests}=await openPanel(t);
-    set('continent','distance');
+test('distance uses the unrounded inclusive cutoff and intersects continent, tribe and search locally',async t=>{
+    const {panel,field,set,names,requests}=await openPanel(t);
+    field('distance-enabled').click();
     set('distance',0);
     assert.deepEqual(names(),[]);
     set('distance',5);
@@ -87,6 +108,8 @@ test('distance uses the unrounded inclusive cutoff and intersects tribe and sear
     set('distance',102);
     assert.deepEqual(names().sort(),['Alpha','Beta','Delta','Gamma']);
     set('distance',10);
+    set('continent','45');
+    assert.deepEqual(names(),['Beta','Delta']);
     set('tribe','5');
     set('tribe-only',true);
     assert.deepEqual(names(),['Beta','Delta']);
@@ -97,6 +120,14 @@ test('distance uses the unrounded inclusive cutoff and intersects tribe and sear
     assert.deepEqual(names(),[]);
     panel.querySelector('[data-action="clear-search"]').click();
     assert.deepEqual(names(),['Beta']);
+    field('distance-enabled').click();
+    assert.equal(field('continent').value,'45');
+    assert.deepEqual(names(),['Beta','Delta']);
+    field('distance-enabled').click();
+    set('continent','44');
+    assert.deepEqual(names(),[]);
+    set('tribe-only',false);
+    assert.deepEqual(names(),['Gamma']);
     assert.equal(requests(),0);
 });
 
@@ -104,12 +135,15 @@ test('legacy map data or a missing current village disables distance without dis
     const {positions,...legacy}=map;
     for(const options of [{index:legacy},{origin:null}]) {
         const {panel,field,set,names,requests}=await openPanel(t,options);
-        const select=field('continent'),option=select.querySelector('option[value="distance"]');
+        const select=field('continent'),toggle=field('distance-enabled'),input=field('distance');
         assert.equal(select.disabled,false);
-        assert.equal(option.disabled,true);
-        const filter=panel.querySelector('[data-role="continent-filter"]');
-        const feedback=[...filter.querySelectorAll('span, p')].filter(el=>!el.hidden&&el.style.display!=='none').map(el=>el.textContent);
-        assert.match([...feedback,option.title,select.title].join(' '),/distance/i);
+        assert.equal(toggle.disabled,true);
+        assert.equal(input.disabled,true);
+        toggle.click();
+        assert.equal(toggle.checked,false);
+        const hints=[...panel.querySelectorAll('[data-role="distance-filter"] span')].filter(el=>!el.hidden).map(el=>el.textContent);
+        const feedback=[...hints,toggle.title,input.title].join(' ');
+        assert.match(feedback,options.origin===null?/active village coordinates/i:/fresh map|refresh.*map/i);
         assert.deepEqual(names(),records.map(row=>row.name));
         set('continent','45');
         assert.deepEqual(names(),['Beta','Delta']);

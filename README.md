@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.10.10 submission packet](docs/submissions/combined-daily-records-v0.10.10/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
+The [v0.10.11 submission packet](docs/submissions/combined-daily-records-v0.10.11/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
 
 ## Combined daily records
 
@@ -46,7 +46,7 @@ javascript:(async function(){if(document.getElementById('sg-combined-records')){
 
 Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
 
-This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.10.10, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.10.11, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
 
 ### Quickbar installation and use
 
@@ -70,7 +70,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel title includes its running version, for example **Combined daily records v0.10.10**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
+The panel title includes its running version, for example **Combined daily records v0.10.11**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
 
 Use **Update** beside the version to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -162,15 +162,15 @@ Use **Search + Go** beside the self/tribe jump, or press Enter. In the individua
 
 In Individual players, select a tribe from the dropdown beside **Show just tribe members**. Your own tribe is selected by default and appears first among the tribes. Other tribes follow their combined-total ranking, with labels such as **1. Tribe name** using the same global ranks as Per tribe view. Incomplete previews omit rank numbers until loading finishes. The checkbox starts off and turns the selected-tribe filter on or off. You can choose another listed tribe even if you have no tribe yourself. The filter combines with Search. These controls sit to the right of View and hide in Per tribe view, preserving their selection when you switch back. Cached affiliation data is still the affiliation from the saved snapshot; Refresh updates it.
 
-### Find players by distance or continent
+### Filter players by distance and continent
 
-Choose **Continent → Within distance…** in Players and enter a radius in fields. The default is 10. The active village coordinates appear beside the radius. The script measures straight-line distance to each listed player's nearest owned village, including your own at distance zero when listed. It includes the boundary and rounds only the displayed distance. Search and tribe filters still apply.
+In **Players**, check **Within distance** and enter a radius in fields. The checkbox starts off, and the radius defaults to 10. The active village coordinates appear beside the radius. The script measures straight-line distance to each listed player's nearest owned village, including your own at distance zero when listed. It includes the boundary and rounds only the displayed distance. Search, tribe and continent filters still apply. You can leave **All continents** selected or choose a continent independently. A player must match both filters when both are active. Their nearest village can be across the continent boundary.
 
-The **Distance** column follows the player's name. Rank reflects the filtered players in nearest-first order. Equal distances share a rank, so two players tied for first are followed by rank 3. Resource percentages and score changes still refer to the world snapshots. Rank changes are hidden in this mode. Choose **All continents** to return to the global ranking.
+The **Distance** column follows the player's name. Rank reflects the filtered players in nearest-first order. Equal distances share a rank, so two players tied for first are followed by rank 3. Resource percentages and score changes still refer to the world snapshots. Rank changes are hidden in this mode. Uncheck **Within distance** to restore the global resource ranks and keep the selected continent. The panel retains the radius until you close it.
 
 Filtering and changing the radius work locally. The map cache stores public village coordinates by owner. An older cache needs one full refresh or **Map data → Refresh continents** when available. The option also needs the active village coordinates from the game page. A listed player without a known village location is omitted from distance results.
 
-**Continent** starts at **All continents** each launch. The K00–K99 options cover populated continents including barbarian villages. A player matches if the world village export lists at least one village they own there. This combines with the tribe filter and Search; full player records, world ranks, percentages and snapshot changes remain unchanged. The control hides in Tribes and does not change tribe totals.
+**Continent** starts at **All continents** each launch. The K00–K99 options cover populated continents including barbarian villages. A player matches if the world village export lists at least one village they own there. Full player records, percentages and score changes remain unchanged. Global ranks appear when **Within distance** is off. The control hides in Tribes and does not change tribe totals.
 
 Continents where you own villages are labelled **K54 (you)** and receive bold styling. All your listed continents are marked, using the same cached village membership. [Native option styling varies by browser/operating system](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/option#legacy_option_styling), so the text label remains useful even where bold is not displayed. No additional requests are needed.
 

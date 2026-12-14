@@ -118,14 +118,27 @@ async function checkPlayerScores(source,worldExports){
     button.blur();
    }
    const area=panel.querySelector('[data-field="continent"]');
-   await until(()=>area.querySelector('[value="distance"]')?.disabled===false);
-   change(dom,area,'distance');
+   const toggle=panel.querySelector('[data-field="distance-enabled"]');
+   const radius=panel.querySelector('[data-field="distance"]');
+   await until(()=>!toggle.disabled);
+   assert.equal(area.querySelector('[value="distance"]'),null);
+   assert.equal(toggle.type,'checkbox');
+   assert.equal(toggle.checked,false);
+   assert.equal(radius.disabled,true);
+   change(dom,area,'55');
+   toggle.click();
+   assert.equal(radius.disabled,false);
+   assert.equal(area.value,'55');
    const distance=panel.querySelector('td[data-role="distance"]');
    assert.equal(distance.textContent,'5.00');
    assert.equal(distance.parentNode.cells[2].textContent,'Player 1');
-   const radius=panel.querySelector('[data-field="distance"]');
    radius.value='4.99';radius.dispatchEvent(new win.Event('input'));
    assert.equal(panel.querySelectorAll('td[data-role="distance"]').length,0);
+   toggle.click();
+   assert.equal(radius.disabled,true);
+   assert.equal(area.value,'55');
+   assert.equal(panel.querySelector('td[data-role="distance"]'),null);
+   assert.equal(panel.querySelectorAll('[data-role="ranking-table"] tbody tr').length,1);
    change(dom,area,'');
    assert.equal(panel.querySelectorAll('[data-role="ranking-table"] tbody tr').length,3);
    assert.equal(requests.length,types.length+worldExports.length,'page points, dates and distance filters stay local');
@@ -135,7 +148,7 @@ async function checkPlayerScores(source,worldExports){
  assert.deepEqual(requests.slice(types.length).map(req=>req.url),worldExports.map(path=>new URL(path,base).href));
  return {rankingPages:3,worldExports,requestsOnRestore:0,scoresByPlayerId:scoreKeys,changesComparedWithPriorSnapshot:true,
   independentODTotal:true,zeroDistinctFromMissing:true,olderSnapshotWithoutOD:true,recordDatesPreserved:true,recordDatesOnFocus:3,
-  pagePointsUpdateWithoutRequests:true,cachedDistanceFilterVerified:true,resourceTotalsUnchanged:true,hourlyGuardActive:true};
+  pagePointsUpdateWithoutRequests:true,cachedDistanceFilterVerified:true,independentDistanceCheckbox:true,resourceTotalsUnchanged:true,hourlyGuardActive:true};
 }
 async function main(){
  const candidate=JSON.parse(fs.readFileSync(manifestPath,'utf8'));expected=candidate.artifact.sha256;assert.match(expected,/^[a-f0-9]{64}$/);assert.match(candidate.sourceCommit,/^[a-f0-9]{40}$/);report.version=candidate.version;report.sourceCommit=candidate.sourceCommit;

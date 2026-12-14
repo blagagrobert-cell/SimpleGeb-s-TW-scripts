@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.10.10
+/* Simple Geb — Combined daily records v0.10.11
  * UNAPPROVED Script Library acceptance candidate.
  * Configurable review profile: default 50 ms/32 requests; minimum 25 ms/maximum 64; not approved limits.
  * Same-origin ranking reads only. Today reads require an explicit button press.
@@ -6,7 +6,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.10.10';
+    const VERSION='0.10.11';
     const EDITION=Object.freeze({"maximumConcurrency":64,"minimumDelay":25,"defaultDelay":50,"defaultConcurrency":32,"delayOptions":[300,100,50,25],"concurrencyOptions":[64,32,18,6,3],"settingsNamespace":"sg-combined-records:library-settings:v1","automaticToday":false,"worldRefreshInterval":3600000});
     // Source: src/library/panel-controls.js
     function prepareExistingPanel(window,existing){existing.scrollIntoView?.();return false;}
@@ -1183,15 +1183,21 @@
         const tribeSelect=add('select',undefined,tribeFilter);tribeSelect.dataset.field='tribe';tribeSelect.name='sg-filter-tribe';tribeSelect.setAttribute('aria-label','Filter tribe');tribeSelect.style.cssText='max-width:100%;min-width:0;';
         const continentFilter=add('div',undefined,filterRow);continentFilter.dataset.role='continent-filter';continentFilter.style.cssText='display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;max-width:100%;min-width:0;';
         const continentLabel=add('label','Continent ',continentFilter),continentSelect=add('select',undefined,continentLabel);continentSelect.dataset.field='continent';continentSelect.name='sg-filter-continent';continentSelect.setAttribute('aria-label','Continent');
-        const radiusLabel=add('label','Within ',continentFilter),radius=add('input',undefined,radiusLabel);
-        radiusLabel.hidden=true;
+        const distanceFilter=add('div',undefined,filterRow);
+        distanceFilter.dataset.role='distance-filter';distanceFilter.style.cssText='display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;max-width:100%;';
+        const distanceLabel=add('label',undefined,distanceFilter),distanceEnabled=add('input',undefined,distanceLabel);
+        distanceEnabled.type='checkbox';distanceEnabled.name='sg-distance-enabled';distanceEnabled.dataset.field='distance-enabled';
+        distanceLabel.append(document.createTextNode('Within distance'));
+        const radiusLabel=add('label',undefined,distanceFilter),radius=add('input',undefined,radiusLabel);
         radius.type='number';radius.name='sg-distance';radius.dataset.field='distance';radius.min='0';radius.max='1413';radius.step='any';radius.value='10';
         radius.setAttribute('aria-label','Maximum distance in fields');radius.style.width='5.5em';
         const originText=add('span',undefined,radiusLabel);
         const continentRefresh=add('button','Load continents',continentFilter);continentRefresh.type='button';continentRefresh.dataset.action='refresh-continents';
         const continentStatus=add('span','Not loaded.',continentFilter);continentStatus.dataset.role='continent-status';continentStatus.setAttribute('aria-live','polite');continentStatus.style.fontSize='90%';
         const continentInfo=add('details',undefined,continentFilter);continentInfo.dataset.role='continent-info';continentInfo.style.cssText='max-width:100%;overflow-wrap:anywhere;';add('summary','Map data',continentInfo).style.cursor='pointer';add('p','Current public village export presence: a player matches when they own at least one village on the selected continent at download time. Records remain player-wide; this does not measure resources earned there or historical ownership.',continentInfo);
-        const distanceHelp=add('p',undefined,continentInfo);
+        const distanceHelp=add('p',undefined,continentInfo);distanceHelp.id='sg-distance-help';
+        distanceEnabled.setAttribute('aria-describedby',distanceHelp.id);
+        const distanceHint=add('span',undefined,distanceFilter);distanceHint.style.fontSize='90%';
         const continentTimestamp=add('span',undefined,continentInfo);continentTimestamp.dataset.role='continent-timestamp';continentTimestamp.style.cssText='display:block;font-size:90%;margin:4px 0;';
         const villageLabel=add('label',undefined,settingsFields),includeVillages=add('input',undefined,villageLabel);includeVillages.type='checkbox';includeVillages.name='sg-include-villages';includeVillages.dataset.field='include-villages';includeVillages.checked=true;villageLabel.append(document.createTextNode('Villages'));
         const intervalLabel=add('label','Interval ',settingsFields),requestInterval=add('select',undefined,intervalLabel);requestInterval.name='sg-request-interval';requestInterval.dataset.field='request-interval';
@@ -1218,22 +1224,26 @@
             if(renderedContinentIndex!==continentIndex||origin!==renderedOrigin){
                 renderedOrigin=origin;distances=null;
                 continentSelect.replaceChildren();const all=add('option','All continents',continentSelect);all.value='';
-                const distanceOption=add('option','Within distance…',continentSelect);
-                distanceOption.value='distance';distanceOption.disabled=!distanceAvailable;
+                distanceEnabled.disabled=!distanceAvailable;
+                if(!distanceAvailable)distanceEnabled.checked=false;
+                distanceHint.hidden=distanceAvailable;
+                distanceHint.textContent=distanceAvailable?'':!origin?'Distance needs active village coordinates.':'Load fresh map data to enable distance.';
                 distanceHelp.textContent=!origin?'Distance needs active village coordinates.':!continentIndex?.positions?
                     'Distance needs a fresh village map. Load or refresh continents when available.':
                     'Distance is measured in fields from '+origin+' to each listed player’s nearest village. Equal distances share a rank. Resource percentages still use world leaders.';
-                if(!distanceAvailable)distanceOption.title=distanceHelp.textContent;
-                originText.textContent=' fields of '+origin;
                 const ownContinents=new Set(viewer?.id!=null?continentIndex?.players?.[String(viewer.id)]||[]:[]);
                 for(const value of continentIndex?.continents||[]){const own=ownContinents.has(value),option=add('option','K'+value+(own?' (you)':''),continentSelect);option.value=value;if(own)option.style.fontWeight='bold';}
-                if(selectedContinent==='distance'){
-                    if(!distanceAvailable){selectedContinent='';continentError=distanceHelp.textContent;}
-                }else if(selectedContinent&&!continentIndex?.continents.includes(selectedContinent)){selectedContinent='';continentError='Selected continent is no longer populated; showing all continents.';}
+                if(selectedContinent&&!continentIndex?.continents.includes(selectedContinent)){
+                    selectedContinent='';continentError='Selected continent is no longer populated. Showing all continents.';
+                }
                 renderedContinentIndex=continentIndex;
             }
-            const distanceActive=selectedContinent==='distance'&&viewName==='players';
-            radiusLabel.hidden=!distanceActive;radiusLabel.style.display=distanceActive?'inline':'none';
+            distanceFilter.hidden=viewName==='tribes';
+            distanceFilter.style.display=distanceFilter.hidden?'none':'inline-flex';
+            const distanceActive=distanceEnabled.checked&&!distanceFilter.hidden;
+            radius.disabled=!distanceActive;
+            radius.setAttribute('aria-invalid',String(distanceActive&&!validRadius()));
+            originText.textContent=distanceActive?' fields from '+origin:' fields';
             if(distanceActive&&!distances)distances=nearestVillageDistances(continentIndex,x,y);
             continentSelect.value=selectedContinent;continentSelect.disabled=!continentIndex;
             continentRefresh.textContent=continentIndex?'Refresh continents':'Load continents';
@@ -1388,10 +1398,13 @@
             if(!model){view.disabled=true;refreshPanelTooltips();return null;}
             const isTribe=viewName==='tribes',allEntries=model.datasets[viewName],max=model.maxima[viewName],preview=!model.complete;
             const query=queries[viewName].toLowerCase();
-            const byDistance=!isTribe&&selectedContinent==='distance';
+            const byDistance=!isTribe&&distanceEnabled.checked;
             const maxDistance=validRadius()?radius.valueAsNumber:-1;
-            const inArea=row=>byDistance?distances.get(row.id)<=maxDistance:
-                isTribe||!selectedContinent||!continentIndex||continentIndex.players[row.id]?.includes(selectedContinent);
+            // Apply both filters to the player. The nearest village may be across a continent boundary.
+            const inArea=row=>isTribe||(
+                (!selectedContinent||continentIndex?.players[row.id]?.includes(selectedContinent))&&
+                (!byDistance||distances.get(row.id)<=maxDistance)
+            );
             let entries=allEntries.filter(row=>inArea(row)&&(isTribe||!tribeOnly||!selectedTribe||row.tribe?.id===selectedTribe)&&(!query||row.name.toLowerCase().includes(query)||(!isTribe&&row.tribe?.name.toLowerCase().includes(query))));
             if(byDistance){
                 // Local order and ranks never mutate the world snapshot or its comparison.
@@ -1408,7 +1421,7 @@
             if(isTribe){
                 add('p',`Totals sum listed contributors' records, not the full tribe roster; dates may differ. ${model.unaffiliated} unaffiliated player${model.unaffiliated===1?'':'s'} excluded.${preview?' Tribe sums and player counts are provisional.':''}`,output);
             }
-            if(query||(!isTribe&&(selectedContinent||tribeOnly&&selectedTribe))) {
+            if(query||byDistance||(!isTribe&&(selectedContinent||tribeOnly&&selectedTribe))) {
                 const summary=add('p',`${entries.length}/${allEntries.length} ${isTribe?'tribes':'players'} shown · ${preview?'Provisional results':byDistance?'Ranked by nearest village in fields · World percentages unchanged':'World ranks/% unchanged'}.`,output);summary.dataset.role='search-results';
             }
             if(byDistance&&maxDistance<0)add('p','Enter a distance from 0 to 1413 fields.',output);
@@ -1500,11 +1513,12 @@
             refreshPanelTooltips();return selfRow;
         };
         only.onchange=()=>{tribeOnly=only.checked;page=0;saveSettings();render();};
-        continentSelect.onchange=()=>{
-            selectedContinent=continentSelect.value;page=0;render();
-            if(selectedContinent==='distance'){radius.focus();radius.select();}
+        continentSelect.onchange=()=>{selectedContinent=continentSelect.value;page=0;render();};
+        distanceEnabled.onchange=()=>{
+            page=0;render();
+            if(!radius.disabled){radius.focus();radius.select();}
         };
-        radius.oninput=()=>{page=0;radius.setAttribute('aria-invalid',String(!validRadius()));render();};
+        radius.oninput=()=>{page=0;render();};
         tribeSelect.onchange=()=>{selectedTribe=tribeSelect.value;page=0;saveSettings();render();};
         view.onchange=()=>{if(model&&model.datasets[view.value]){viewName=view.value;page=0;saveSettings();render();}};
         const install=prepared=>{model=prepared;if(model.complete)lastComplete=model;updateSnapshotInfo();updateToday();render();updateActions();};

@@ -2,7 +2,7 @@
 
 ## Identity and status
 
-Simple Geb prepared [Combined daily records v0.10.10](submissions/combined-daily-records-v0.10.10/README.md) on `codex/combined-records` for review. The packet identifies the exact `scripts/library/combined-records.js` commit and SHA-256. Preparing it leaves `acceptance` and `live` unchanged. The author has yet to submit the candidate for approval.
+Simple Geb prepared [Combined daily records v0.10.11](submissions/combined-daily-records-v0.10.11/README.md) on `codex/combined-records` for review. The packet identifies the exact `scripts/library/combined-records.js` commit and SHA-256. Preparing it leaves `acceptance` and `live` unchanged. The author has yet to submit the candidate for approval.
 
 Shared modules and explicit edition entries under `src/` generate both standalone scripts. Use the Library file for submission. The development file `scripts/combined-records.js` includes a hosted launcher and Update feature for testing.
 
@@ -24,7 +24,7 @@ The grouped layout keeps primary loading actions in the header, Today above filt
 
 An Individual players continent dropdown intersects current village-export presence with tribe/search filters, preserving full player-wide records and global ranks/percentages. It defaults to All each launch, lists only populated continents and hides in Tribes. It is not a measurement of resources earned on a particular continent or historical ownership.
 
-**Within distance** in the Continent dropdown uses the active village as the center. The user can set the radius in fields. A player qualifies if their nearest village in the cached public export falls inside that radius or on its boundary. Distance ranking is local to this view. The resource metrics keep their player-wide values. Changing the radius makes no requests. Older map caches need a normal map refresh or full collection when the hourly allowance permits.
+The **Within distance** checkbox starts off and uses the active village as the center. It works independently of the continent dropdown. A player must satisfy every active filter. Clearing the checkbox retains the selected continent and restores resource ranks. The user can set the radius in fields. A player qualifies if their nearest village in the cached public export falls inside that radius or on its boundary. Distance ranking is local to this view. The resource metrics keep their player-wide values. Changing the radius makes no requests. Older map caches need a normal map refresh or full collection when the hourly allowance permits.
 
 ## Requests and proposed review profile
 
