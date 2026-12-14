@@ -26,6 +26,27 @@ test('hourly starts persist across instances, modes, failures and exact deadline
  now+=hour-1;await assert.rejects(gate().claim(),{code:'WORLD_REFRESH_COOLDOWN'});
  now++;assert.deepEqual(await gate().claim(),{nextAllowedAt:now+hour});
 });
+test('an expired pre-upgrade marker checks for recent world data once, including across tabs',async()=>{
+ const indexedDB=new IDBFactory(),now=Date.now();
+ const db=await new Promise((resolve,reject)=>{
+  const req=indexedDB.open('sg-combined-records:world-refresh:v1',1);
+  req.onupgradeneeded=()=>req.result.createObjectStore('starts');
+  req.onerror=()=>reject(req.error);req.onsuccess=()=>resolve(req.result);
+ });
+ await new Promise((resolve,reject)=>{
+  const tx=db.transaction('starts','readwrite');
+  tx.objectStore('starts').put(now-24*hour,new URL(base).origin);
+  tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);
+ });
+ db.close();
+ const gate=()=>development.createWorldRefreshGate(surface(indexedDB),hour,()=>now);
+ let calls=0;
+ const last=async()=>{calls++;return now-hour/6;};
+ for(let i=0;i<3;i++)assert.equal((await gate().read(last)).nextAllowedAt,now+5*hour/6);
+ assert.equal(calls,1);
+ await assert.rejects(gate().claim(),{code:'WORLD_REFRESH_COOLDOWN'});
+});
+
 test('two tabs atomically admit one world job, origin scope remains separate',async()=>{
  const indexedDB=new IDBFactory(),a=library.createWorldRefreshGate(surface(indexedDB),hour,()=>1000),b=library.createWorldRefreshGate(surface(indexedDB),hour,()=>1000);
  const results=await Promise.allSettled([a.claim(),b.claim()]);
@@ -47,7 +68,7 @@ test('corrupt persisted timestamps fail closed and stalled storage times out',as
  await assert.rejects(library.createWorldRefreshGate(surface({open:()=>({})})).claim(),{code:'WORLD_REFRESH_STORAGE'});
 });
 function panelFixture(indexedDB,loader,continentLoader,read=async()=>null){
- const dom=new JSDOM('<div id="content_value"></div><table id="in_a_day_ranking_table"></table>',{url:base});dom.window.indexedDB=indexedDB;
+ const dom=new JSDOM('<div id="content_value"></div><table id="in_a_day_ranking_table"></table>',{url:base});dom.window.indexedDB=indexedDB;dom.window.confirm=()=>true;
  let fetches=0,today=0;dom.window.fetch=()=>{fetches++;throw Error('unexpected fetch');};
  library.mount(dom.window,{read,write:async()=>{}},loader,async()=>{today++;return {total:2,loot:1,scavenge:1,villages:1,date:'2026-12-03',time:'12:00:00'};},null,{cache:{read:async()=>null,write:async()=>{}},loader:continentLoader});
  return {dom,panel:dom.window.document.getElementById('sg-combined-records'),get fetches(){return fetches;},get today(){return today;}};

@@ -25,12 +25,18 @@
     // context, computed percentages or the values observed on a single page.
     function createTodayCache(window,world) {
         const id=String(window.game_data?.player?.id??'');
+        const initialWorld=window.game_data?.world;
+        const sitter=()=>new URL(window.location.href).searchParams.get('t');
+        const initialSitter=sitter();
         const key='sg-combined-records:today:v1:'+world+':'+id;
-        const eligible=()=>/^[1-9]\d{0,29}$/.test(id)&&String(window.game_data?.player?.id)===id&&
-            !new URL(window.location.href).searchParams.has('t');
-        function normalize(value,day){
-            if(!day||value?.date!==day||typeof value.time!=='string')return null;
+        const sameContext=()=>String(window.game_data?.player?.id??'')===id&&
+            window.game_data?.world===initialWorld&&sitter()===initialSitter;
+        const eligible=()=>/^[1-9]\d{0,29}$/.test(id)&&initialSitter===null&&sameContext();
+        function normalize(value){
+            if(typeof value?.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value.date)||typeof value.time!=='string')return null;
             const {date,time,scavenge,loot,villages,readAt}=value;
+            const timestamp=Date.parse(date+'T00:00:00Z');
+            if(!Number.isFinite(timestamp)||timestamp<0||new Date(timestamp).toISOString().slice(0,10)!==date)return null;
             const times=time.split('–');
             if(times.length>2||times.some(t=>!/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(t))||times[0]>times.at(-1))return null;
             const total=scavenge+loot;
@@ -38,31 +44,38 @@
                 !Number.isSafeInteger(readAt)||readAt<=0||readAt>Date.now())return null;
             return {date,time,scavenge,loot,villages,total,readAt};
         }
+        // Check the whole saved timestamp before applying this tab's day filter.
+        // A tab with yesterday's clock must not overwrite a newer tab's scores.
+        function stored(){
+            try{
+                const raw=window.localStorage.getItem(key);
+                return raw&&raw.length<=512?normalize(JSON.parse(raw)):null;
+            }catch{return null;}
+        }
         function read(){
             try{
                 if(!eligible())return null;
                 const day=serverDay(window.document);
                 if(!day)return null;
-                const raw=window.localStorage.getItem(key);
-                if(!raw||raw.length>512)return null;
-                const saved=JSON.parse(raw);
-                if(typeof saved?.date==='string'&&saved.date<day)window.localStorage.removeItem(key);
-                return normalize(saved,day);
+                const saved=stored();
+                if(saved&&saved.date<day)window.localStorage.removeItem(key);
+                return saved?.date===day?saved:null;
             }catch{return null;}
         }
         function save(data,readAt){
             try{
-                if(!eligible())return false;
-                const reading=normalize({...data,readAt},serverDay(window.document));
-                if(!reading||data.total!==reading.total)return false;
-                const previous=read();
-                if(previous&&previous.time.slice(-8)>reading.time.slice(-8))return false;
+                if(!eligible()||data.pageOnly||data.mixed||data.cached)return 'unavailable';
+                const reading=normalize({...data,readAt});
+                if(!reading||reading.date!==serverDay(window.document)||data.total!==reading.total)return 'unavailable';
+                const previous=stored();
+                if(previous&&(previous.date>reading.date||
+                    previous.date===reading.date&&previous.time.slice(-8)>reading.time.slice(-8)))return 'superseded';
                 const {date,time,scavenge,loot,villages}=reading;
                 window.localStorage.setItem(key,JSON.stringify({date,time,scavenge,loot,villages,readAt}));
-                return true;
-            }catch{return false;}
+                return 'saved';
+            }catch{return 'unavailable';}
         }
-        return {read,save};
+        return {read,save,sameContext};
     }
     function readPersonalToday(document,type) {
         if(!TYPES.includes(type))throw new Error('Unsupported personal category.');
@@ -91,6 +104,13 @@
         }
         if(candidates.length!==1)throw new Error('Today values unavailable: own current-day score is missing or ambiguous.');
         const score=candidates[0];
+        // Native number formatting uses plain text and spans. Hidden digits and
+        // interactive markup must never be merged into a personal score.
+        const hidden=element=>element.hidden||element.getAttribute('aria-hidden')?.toLowerCase()==='true'||
+            element.style.display==='none'||element.style.visibility==='hidden';
+        if(hidden(score.parentElement)||hidden(score)||[...score.querySelectorAll('*')].some(el=>el.tagName!=='SPAN'||hidden(el))){
+            throw new Error('Today values unavailable: unsupported personal score markup.');
+        }
         const dateText=document.querySelector('#serverDate')?.textContent.trim(),timeText=document.querySelector('#serverTime')?.textContent.trim();
         const match=/^(\d{1,2})([./])(\d{1,2})\2(\d{4})$/.exec(dateText||'');
         // Raw responses may use H:mm:ss before the game's clock script pads the hour.
@@ -110,13 +130,18 @@
         if(!select||panel.contains(select)||!TYPES.includes(select.value))return ()=>{};
         // A category selection alone is not evidence that the game replaced the score.
         const type=select.value;
+        // Keep only the original server day on this document. The game clock can
+        // advance overnight while the markup stays unchanged, even across relaunches.
+        const pageDay=Symbol.for('sg-combined-records:native-day:v1');
         let last;
         return observeNativeLabel(window,panel,()=>{
             let reading;
             try {reading=readPersonalToday(document,type);}
             catch {return null;}
             const {part,score}=reading;
-            if(panel.contains(score)||score.querySelector('*:not(span), [hidden], [aria-hidden="true"]'))return null;
+            if(panel.contains(score))return null;
+            document[pageDay]??=part.date;
+            if(document[pageDay]!==part.date)return null;
             // Reformatting a number or advancing the clock cannot make an old score newer.
             if(!last||(part.date===last.date&&part.time>=last.time&&part.value!==last.value)){
                 last=part;

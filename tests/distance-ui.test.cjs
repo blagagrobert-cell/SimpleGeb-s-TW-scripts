@@ -33,7 +33,7 @@ async function openPanel(t,{index=map,origin=village}={}) {
         const element=field(name);
         if(element.type==='checkbox')element.checked=value;
         else element.value=String(value);
-        element.dispatchEvent(new window.Event(name==='distance'?'input':'change',{bubbles:true}));
+        element.dispatchEvent(new window.Event('change',{bubbles:true}));
     };
     const rows=()=>[...panel.querySelectorAll('[data-role="ranking-table"] tbody tr')];
     const names=()=>rows().map(tr=>tr.cells[2].textContent);
@@ -92,6 +92,31 @@ test('distance ranks use the nearest village, preserve resource comparisons and 
     set('continent','');
     assert.deepEqual(names(),records.map(row=>row.name));
     assert.equal(panel.querySelector('td[data-role="distance"]'),null);
+    assert.equal(requests(),0);
+});
+
+test('radius input coalesces a typing burst, flushes on Enter and cancels a stale edit on mode change',async t=>{
+    const {panel,field,names,requests}=await openPanel(t);
+    field('distance-enabled').click();
+    const w=panel.ownerDocument.defaultView,input=field('distance');
+    const scheduled=new Map();
+    let handle=0;
+    const table=()=>panel.querySelector('[data-role=ranking-table]');
+    const initial=table(),first=initial.tBodies[0].rows[0];
+    t.mock.method(w,'setTimeout',(fn,delay)=>{assert.equal(delay,175);scheduled.set(++handle,fn);return handle;});
+    t.mock.method(w,'clearTimeout',id=>scheduled.delete(id));
+    const send=value=>{input.value=value;input.dispatchEvent(new w.Event('input'));};
+    for(const text of ['1','10','100','1000'])send(text);
+    assert.equal(table(),initial);
+    assert.equal(scheduled.size,1);
+    scheduled.values().next().value();
+    assert.equal(scheduled.size,0);
+    assert.equal(names().length,4);
+    assert.equal(table().tBodies[0].rows[0],first);
+    send('5');input.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));
+    assert.equal(scheduled.size,0);assert.equal(names().length,2);
+    send('10');field('distance-enabled').click();
+    assert.equal(scheduled.size,0);assert.equal(names().length,5);
     assert.equal(requests(),0);
 });
 

@@ -19,8 +19,15 @@
         }
         return Math.max(1000*2**attempt,retryAfter,0);
     }
+    function requestsPaused(response) {
+        return response.status===429 || response.headers?.get?.('Retry-After')!=null;
+    }
     function responseFailure(response,label) {
         const error=new Error(`${label} request failed (${response.status}).`);
+        if(requestsPaused(response)){
+            error.code='RATE_LIMITED';
+            error.message=`${label} request paused by server (HTTP ${response.status}).`;
+        }
         if([429,502,503,504].includes(response.status))error.transientResponse=response;
         return error;
     }

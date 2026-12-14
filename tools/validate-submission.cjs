@@ -70,7 +70,7 @@ async function checkPlayerScores(source,worldExports){
  for(const restoring of [false,true]){
   const dom=new JSDOM('<span id="rank_points">4321</span><div id="content_value"></div>',{url:base});
   const win=dom.window;
-  win.indexedDB=database;
+  win.indexedDB=database;win.confirm=()=>true;
   win.game_data={player:{id:1,ally:0},village:{x:552,y:551},world:'synthetic'};
   win.fetch=async(url,options)=>{
    const u=new URL(url),type=u.searchParams.get('type');
@@ -148,7 +148,7 @@ async function checkPlayerScores(source,worldExports){
    const distance=panel.querySelector('td[data-role="distance"]');
    assert.equal(distance.textContent,'5.00');
    assert.equal(distance.parentNode.cells[2].textContent,'Player 1');
-   radius.value='4.99';radius.dispatchEvent(new win.Event('input'));
+   radius.value='4.99';radius.dispatchEvent(new win.Event('change'));
    assert.equal(panel.querySelectorAll('td[data-role="distance"]').length,0);
    toggle.click();
    assert.equal(radius.disabled,true);
@@ -167,7 +167,7 @@ async function checkPlayerScores(source,worldExports){
  const quickDom=new JSDOM('<div id="content_value"></div>',{url:base});
  const w=quickDom.window,quickPaths=[],hour=3600000,day=24*hour,stamp=Date.now()-2*hour;
  try{
-  w.indexedDB=new IDBFactory();
+  w.indexedDB=new IDBFactory();w.confirm=()=>true;
   w.fetch=async(url,options)=>{
    const route=new URL(url);
    assert.equal(route.origin,new URL(base).origin);assert.equal(options.credentials,'same-origin');
@@ -182,6 +182,12 @@ async function checkPlayerScores(source,worldExports){
   source.mount(w);
   const panel=w.document.querySelector('#sg-combined-records'),quick=panel.querySelector('[data-action="quick-refresh"]');
   await until(()=>!quick.disabled);
+  let promptText='';
+  w.confirm=message=>{promptText=message;return false;};
+  await quick.onclick();
+  assert.match(promptText,/six public files/);assert.match(promptText,/next hour/);
+  assert.equal((await source.createWorldRefreshGate(w).read()).nextAllowedAt,0);
+  w.confirm=()=>true;
   assert.equal(quickPaths.length,0);
   await quick.onclick();
   assert.deepEqual(quickPaths,worldExports);
@@ -194,10 +200,25 @@ async function checkPlayerScores(source,worldExports){
    change(quickDom,panel.querySelector('[data-field="comparison"]'),days?String(days):'full');
    await until(()=>panel.querySelector('[data-role="points-change"]')?.textContent.trim()===String(-days-5));
   }
-  assert.deepEqual(quickPaths,worldExports,'comparisons are local');
+  panel.querySelector('[data-role="record-info"]').open=true;
+  panel.querySelector('[data-role="settings"]').open=true;
+  const clear=panel.querySelector('[data-action="clear-history"]');
+  await until(()=>!clear.disabled);
+  assert.match(panel.querySelector('[data-role="coverage"]').textContent,/ODA 2 \/ 3/);
+  assert.match(panel.querySelector('[data-role="periods"]').textContent,/30 days/);
+  assert.match(panel.querySelector('[data-role="local-storage"]').textContent,/5 readings/);
+  const gate=source.createWorldRefreshGate(w),before=await gate.read();
+  w.confirm=message=>{assert.match(message,/cannot be undone/);return true;};
+  await clear.onclick();
+  const saved=await cache.read(base);
+  assert.equal(saved.previous,undefined);assert.equal(saved.loadedAt,stamp);
+  assert.equal(saved.quick.rows[0].points,0);
+  assert.deepEqual(await gate.read(),before);
+  assert.deepEqual(quickPaths,worldExports,'comparisons and cleanup are local');
  }finally{w.close();}
  return {rankingPages:3,worldExports,requestsOnRestore:0,scoresByPlayerId:scoreKeys,changesComparedWithPriorSnapshot:true,
   quickRefreshExports:quickPaths.length,quickPreservesFullSnapshot:true,quickBlocksAllWorldActions:true,localHistoryPeriods:['24h','7d','30d','full'],
+  declinedRefreshUsesNoAdmission:true,coverageAndHistorySummary:true,cleanupPreservesQuickFullAndCooldown:true,
   pointsSortBothDirections:true,missingPointsLast:true,rankOrderRestored:true,sortRequests:0,
   independentODTotal:true,zeroDistinctFromMissing:true,olderSnapshotWithoutOD:true,recordDatesPreserved:true,recordDatesOnFocus:3,
   headerSignatureVerified:true,cachedDistanceFilterVerified:true,independentDistanceCheckbox:true,resourceTotalsUnchanged:true,hourlyGuardActive:true};
@@ -258,7 +279,7 @@ async function main(){
   assert.equal(result.time,'00:08:43');assert.equal(result.date,'2026-12-03');assert.equal(result.scavenge,123);assert.equal(result.loot,456);assert.equal(result.villages,7);assert.equal(result.total,579);assert.deepEqual(starts,[0,25,50]);
   await assert.rejects(source.loadPersonalToday({url:base,parseHTML,clock:()=>now,wait:async ms=>{now+=ms;},fetch:async url=>({ok:true,url,text:async()=>ownHTML(new URL(url).searchParams.get('type'),'0:08:43',new URL(url).searchParams.get('type')==='loot_vil'?'04/12/2026':'03/12/2026')})}),/server day changed/);
   const personal=new JSDOM('<div id="content_value">'+ownHTML('scavenge')+'</div>',{url:base});
-  const w=personal.window;w.indexedDB=new IDBFactory();w.game_data={world:'synthetic',player:{id:42}};
+  const w=personal.window;w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={world:'synthetic',player:{id:42}};
   let personalRequests=0;
   try{
    w.fetch=async url=>{
@@ -288,7 +309,7 @@ async function main(){
   return {date:result.date,time:result.time,total:579,ownValues:{scavenge:123,loot:456,villages:7},sameDayRequired:true,startTimesMs:starts,
    restoredTodayWithoutRequests:true,playerIsolated:true,serverDayRollover:true,publicCacheUnchanged:true};
  });
- const dom=new JSDOM('<div id="content_value"></div>',{url:base});dom.window.indexedDB=new IDBFactory();dom.window.game_data={world:'synthetic',player:{id:1,ally:5}};dom.window.fetch=()=>{blockedNetwork++;throw Error('Panel opening must be local-only');};
+ const dom=new JSDOM('<div id="content_value"></div>',{url:base});dom.window.indexedDB=new IDBFactory();dom.window.confirm=()=>true;dom.window.game_data={world:'synthetic',player:{id:1,ally:5}};dom.window.fetch=()=>{blockedNetwork++;throw Error('Panel opening must be local-only');};
  try {
   const cache=source.createRankingCache(dom.window),stamp=Date.UTC(2026,11,3,12);
   await check('actual IndexedDB complete snapshot roundtrip and cancellation protection',async()=>{

@@ -67,7 +67,7 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve));
 async function panelFixture(fetch,cache){
  const dom=new JSDOM('<div id="content_value"></div>',{url:base});
  const w=dom.window;
- w.indexedDB=new IDBFactory();
+ w.indexedDB=new IDBFactory();w.confirm=()=>true;
  w.fetch=fetch;
  cache??=development.createRankingCache(w);
  development.mount(w,cache,async()=>records(),undefined,null,{

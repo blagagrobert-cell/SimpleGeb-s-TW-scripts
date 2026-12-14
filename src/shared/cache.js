@@ -33,9 +33,9 @@
                 let tribe=null;
                 if(row.tribe != null) {
                     if(!validId(row.tribe.id) || !validText(row.tribe.name,256)) throw new Error('Invalid ranking cache tribe.');
-                    tribe={id:row.tribe.id,name:row.tribe.name,href:gameURL(base,{screen:'info_ally',id:row.tribe.id})};
+                    tribe={id:row.tribe.id,name:row.tribe.name,href:base?gameURL(base,{screen:'info_ally',id:row.tribe.id}):undefined};
                 }
-                return {id:row.id,name:row.name,...playerScores(row),classes,tribe,href:gameURL(base,{screen:'info_player',id:row.id}),scavenge:row.scavenge,loot:row.loot,villages:row.villages,total,scavengeDate:row.scavengeDate,lootDate:row.lootDate,villagesDate:row.villagesDate};
+                return {id:row.id,name:row.name,...playerScores(row),classes,tribe,href:base?gameURL(base,{screen:'info_player',id:row.id}):undefined,scavenge:row.scavenge,loot:row.loot,villages:row.villages,total,scavengeDate:row.scavengeDate,lootDate:row.lootDate,villagesDate:row.villagesDate};
             }).sort((a,b)=>b.total-a.total || numericIDs.compare(a.id,b.id));
             result.forEach((row,index)=>{row.rank=index && row.total===result[index-1].total ? result[index-1].rank : index+1;});
             return result;
@@ -104,7 +104,7 @@
         // rewritten on every refresh. Each retained observation has its own IndexedDB key.
         const hour=3600000,day=24*hour;
         function checkedIndex(index,key) {
-            if(index?.schema!==schema || index.key!==key || !Array.isArray(index.entries) || index.entries.length>200)return null;
+            if(index?.schema!==schema || index.key!==key || !Array.isArray(index.entries) || index.entries.length>256)return null;
             const entries=[];
             for(const item of index.entries){
                 if(!item || !validTime(item.loadedAt) || !validTime(item.fullLoadedAt) || item.fullLoadedAt>item.loadedAt ||
@@ -115,7 +115,7 @@
             }
             return entries;
         }
-        function access(base,includeVillages,mode,signal,operation) {
+        function access(base,includeVillages,mode,signal,operation,timelineOnly=false) {
             if(typeof includeVillages!=='boolean')throw new Error('Invalid ranking cache mode.');
             const world=worldFor(base),key=includeVillages?world:world+'|resources';
             return transaction(mode,(store,done,fail)=>{
@@ -123,10 +123,14 @@
                     const request=store.get(id);
                     request.onsuccess=()=>{try{receive(request.result);}catch(error){fail(error);}};
                 };
-                get(key,snapshot=>get(key+'|history',index=>{
+                get(key+'|history',index=>{
                     const entries=checkedIndex(index,key);
-                    operation({store,done,get,key,world,snapshot,entries:entries||[],corrupt:index!==undefined&&!entries});
-                }));
+                    const context={store,done,get,key,world,entries:entries||[],corrupt:index!==undefined&&!entries};
+                    // New indexes pin both compact full snapshots. Only legacy modes
+                    // need to read the entire saved ranking to find missing dates.
+                    if(timelineOnly && entries?.length && index.indexedFull===true)operation(context);
+                    else get(key,snapshot=>operation({...context,snapshot}));
+                });
             },signal);
         }
         function observation(rows,loadedAt,fullLoadedAt) {
@@ -188,20 +192,25 @@
             for(const full of [true,false]){
                 const buckets=new Set(),latest=full?fullLoadedAt:statsLoadedAt;
                 const source=entries.filter(entry=>full?entry.fullLoadedAt===entry.loadedAt:entry.stats);
+                let newer=Infinity;
                 for(const [i,entry] of source.entries()){
                     const age=latest-entry.loadedAt;
                     if(age<0 || age>31*day)continue;
                     const size=age<=day?hour:age<=7*day?12*hour:day;
                     const bucket=size+'|'+Math.floor(entry.loadedAt/size);
-                    // Preserve the first sample after a long gap, too. A later sample in
-                    // the same bucket could otherwise leave a target with no prior value.
-                    if(!buckets.has(bucket) || !source[i+1] || entry.loadedAt-source[i+1].loadedAt>day)keep.add(entry.loadedAt);
-                    buckets.add(bucket);
+                    // A sample covers targets from its timestamp through the next 24h.
+                    // Drop it only if the retained newer and next older samples cover
+                    // that entire interval. This also pins both sides of sparse gaps.
+                    if(!buckets.has(bucket) || !source[i+1] || newer-source[i+1].loadedAt>day){
+                        keep.add(entry.loadedAt);
+                        newer=entry.loadedAt;
+                        buckets.add(bucket);
+                    }
                 }
             }
             return keep;
         }
-        function saveObservation({store,key,entries},next,legacy) {
+        function saveObservation({store,key,entries},next,legacy,previousAt) {
             const additions=new Map([[next.meta.loadedAt,next]]);
             for(const old of legacy){
                 if(old && !additions.has(old.loadedAt) && !entries.some(entry=>entry.loadedAt===old.loadedAt)){
@@ -212,11 +221,60 @@
             for(const {meta} of additions.values())combined.push(meta);
             combined.sort((a,b)=>b.loadedAt-a.loadedAt);
             const keep=retain(combined,next.meta.fullLoadedAt,next.meta.loadedAt);
+            if(previousAt)keep.add(previousAt);
             for(const item of entries)if(!keep.has(item.loadedAt))store.delete([key,item.loadedAt]);
             for(const [time,{meta,data}] of additions){
                 if(keep.has(time))store.put({schema,key,loadedAt:time,fullLoadedAt:meta.fullLoadedAt,data},[key,time]);
             }
-            store.put({schema,key,entries:combined.filter(item=>keep.has(item.loadedAt))},key+'|history');
+            store.put({schema,key,indexedFull:true,entries:combined.filter(item=>keep.has(item.loadedAt))},key+'|history');
+        }
+        const staleRanking=()=>Object.assign(new Error('Stale or invalid ranking cache. Reload the latest saved ranking.'),{code:'STALE_RANKING_SNAPSHOT'});
+        function requireFull({snapshot,world,entries,corrupt},includeVillages,fullLoadedAt) {
+            if(corrupt || !validTime(fullLoadedAt) || snapshot?.loadedAt!==fullLoadedAt ||
+                entries[0]?.fullLoadedAt>fullLoadedAt)throw staleRanking();
+            const current=normalizedSnapshot(snapshot,null,world,includeVillages);
+            if(!current)throw staleRanking();
+            return current;
+        }
+        const isFull=item=>item.loadedAt===item.fullLoadedAt;
+        const eligible=(time,source,days)=>validTime(source) && time<=source-days*day && time>=source-(days+1)*day;
+        function embeddedPrevious({snapshot,world,entries},includeVillages) {
+            // An older compact index could omit the embedded previous full.
+            const raw=snapshot?.previous;
+            return entries.find(item=>isFull(item)&&item.loadedAt===raw?.loadedAt)
+                || normalizedSnapshot(raw,null,world,includeVillages);
+        }
+        function timeline({snapshot,world,entries},includeVillages) {
+            if(!snapshot)return {choices:entries,legacy:new Map()};
+            const legacy=new Map();
+            for(const raw of [snapshot,snapshot.previous]){
+                const old=normalizedSnapshot(raw,null,world,includeVillages);
+                if(old)legacy.set(old.loadedAt,observation(old.rows,old.loadedAt,old.loadedAt));
+            }
+            const choices=entries.filter(entry=>!legacy.has(entry.loadedAt));
+            for(const {meta} of legacy.values())choices.push(meta);
+            choices.sort((a,b)=>b.loadedAt-a.loadedAt);
+            return {choices,legacy};
+        }
+        function describeTimeline(context,includeVillages,fullLoadedAt,statsLoadedAt){
+            const {choices}=timeline(context,includeVillages);
+            if(fullLoadedAt===undefined)fullLoadedAt=choices.find(isFull)?.loadedAt;
+            if(statsLoadedAt===undefined)statsLoadedAt=choices.find(item=>item.stats)?.loadedAt;
+            const periods={};
+            for(const days of [1,7,30]){
+                periods[days]={
+                    records:choices.find(item=>isFull(item)&&eligible(item.loadedAt,fullLoadedAt,days))?.loadedAt??null,
+                    stats:choices.find(item=>item.stats&&eligible(item.loadedAt,statsLoadedAt,days))?.loadedAt??null
+                };
+            }
+            // Estimate only this mode from row counts. Packed numeric tuples and
+            // the two retained public rosters have very different storage costs.
+            let bytes=0,rosters=0;
+            for(const item of choices){
+                bytes+=128+item.count*(isFull(item)?80:48);
+                if(isFull(item)&&rosters++<2)bytes+=128+item.count*256;
+            }
+            return {count:choices.length,oldestAt:choices.at(-1)?.loadedAt??null,bytes,periods};
         }
         return {
             // Older development builds could save rankings without a shared start
@@ -253,17 +311,58 @@
                 if(options?.complete!==true) throw new Error('Only a complete ranking snapshot can be cached.');
                 if(!validTime(loadedAt)) throw new Error('Invalid ranking cache load time.');
                 const includeVillages=options.includeVillages===undefined ? true : options.includeVillages;
-                const records=publicRecords(normalizeRows(rows,base));
+                const records=publicRecords(normalizeRows(rows,null));
                 const next=observation(records,loadedAt,loadedAt);
                 return access(base,includeVillages,'readwrite',options.signal,context=>{
                     const {world,key,store,snapshot,entries,done}=context;
                     const previous=normalizedSnapshot(snapshot,base,world,includeVillages);
+                    if(previous?.loadedAt>=loadedAt || entries[0]?.loadedAt>=loadedAt)throw staleRanking();
                     const saved={schema,world,complete:true,loadedAt,includeVillages,rows:records};
                     if(previous)saved.previous={schema,world,complete:true,loadedAt:previous.loadedAt,includeVillages,rows:publicRecords(previous.rows)};
-                    const legacy=entries.length?[]:[previous,normalizedSnapshot(snapshot?.previous,base,world,includeVillages)];
-                    saveObservation(context,next,legacy);
+                    saveObservation(context,next,[previous,embeddedPrevious(context,includeVillages)],previous?.loadedAt);
                     store.put(saved,key);
                     done({previous});
+                });
+            },
+            async checkQuick(base,{includeVillages=true,fullLoadedAt,signal}={}) {
+                return access(base,includeVillages,'readonly',signal,context=>{
+                    if(!requireFull(context,includeVillages,fullLoadedAt).rows.length)throw staleRanking();
+                });
+            },
+            async describe(base,{includeVillages=true,fullLoadedAt,statsLoadedAt}={}) {
+                return access(base,includeVillages,'readonly',undefined,context=>{
+                    context.done(describeTimeline(context,includeVillages,fullLoadedAt,statsLoadedAt));
+                },true);
+            },
+            async clearHistory(base,{includeVillages=true,fullLoadedAt,signal}={}) {
+                return access(base,includeVillages,'readwrite',signal,context=>{
+                    const {key,store,entries,world,get}=context;
+                    const current=requireFull(context,includeVillages,fullLoadedAt);
+                    const latest=entries[0];
+                    const clear=overlay=>{
+                        const full=observation(current.rows,fullLoadedAt,fullLoadedAt);
+                        const retained=overlay?[latest,full.meta]:[full.meta];
+                        // Only the keys of compact samples in the selected mode may
+                        // be removed. Include orphaned samples left by an old index.
+                        const range=window.IDBKeyRange?.bound([key,0],[key,Number.MAX_SAFE_INTEGER]);
+                        const keys=store.getAllKeys(range);
+                        keys.onsuccess=()=>{
+                            for(const id of keys.result){
+                                if(Array.isArray(id)&&id.length===2&&id[0]===key&&validTime(id[1])&&
+                                    !retained.some(item=>item.loadedAt===id[1]))store.delete(id);
+                            }
+                        };
+                        store.put({schema,key,loadedAt:fullLoadedAt,fullLoadedAt,data:full.data},[key,fullLoadedAt]);
+                        store.put({schema,key,indexedFull:true,entries:retained},key+'|history');
+                        store.put({schema,world,complete:true,includeVillages,loadedAt:fullLoadedAt,rows:publicRecords(current.rows)},key);
+                    };
+                    if(latest?.fullLoadedAt===fullLoadedAt&&latest.loadedAt>fullLoadedAt){
+                        get([key,latest.loadedAt],blob=>{
+                            const quick=unpack(blob,key,latest);
+                            if(!quick || quick.ids.size!==current.rows.length || !current.rows.every(row=>quick.ids.has(row.id)))throw staleRanking();
+                            clear(true);
+                        });
+                    }else clear(false);
                 });
             },
             async writeQuick(base,rows,loadedAt,{includeVillages=true,fullLoadedAt,signal}={}) {
@@ -271,38 +370,26 @@
                 if(!validTime(fullLoadedAt) || !validTime(loadedAt) || loadedAt<=fullLoadedAt)throw new Error('Invalid or stale quick update time.');
                 const next=observation(rows,loadedAt,fullLoadedAt);
                 return access(base,includeVillages,'readwrite',signal,context=>{
-                    const {snapshot,world,entries,corrupt}=context;
-                    const current=normalizedSnapshot(snapshot,base,world,includeVillages);
-                    if(corrupt || !current || current.loadedAt!==fullLoadedAt || entries[0]?.loadedAt>=loadedAt)throw new Error('Stale or invalid ranking cache. Reload before updating scores.');
+                    const current=requireFull(context,includeVillages,fullLoadedAt);
+                    if(context.entries[0]?.loadedAt>=loadedAt)throw staleRanking();
                     const ids=new Set(next.data.map(values=>values[0]));
                     if(!ids.size || ids.size!==current.rows.length || current.rows.some(row=>!ids.has(row.id)))throw new Error('Quick update must match the complete ranking roster.');
-                    const legacy=entries.length?[]:[current,normalizedSnapshot(snapshot.previous,base,world,includeVillages)];
-                    saveObservation(context,next,legacy);
+                    const previous=embeddedPrevious(context,includeVillages);
+                    saveObservation(context,next,[current,previous],previous?.loadedAt);
                 });
             },
             async readHistory(base,{includeVillages=true,days,fullLoadedAt,statsLoadedAt=fullLoadedAt}={}) {
-                if(![1,7,30].includes(days) || !validTime(fullLoadedAt) || !validTime(statsLoadedAt))throw new Error('Invalid history comparison period.');
-                return access(base,includeVillages,'readonly',undefined,({snapshot,world,key,entries,get,done})=>{
+                if(![1,7,30].includes(days) || !validTime(fullLoadedAt) || (statsLoadedAt!==null && !validTime(statsLoadedAt)))throw new Error('Invalid history comparison period.');
+                return access(base,includeVillages,'readonly',undefined,context=>{
+                    const {key,get,done}=context,{choices,legacy}=timeline(context,includeVillages);
                     const result={records:null,stats:null};
-                    const eligible=(time,source)=>time<=source-days*day && time>=source-(days+1)*day;
-                    // Legacy current/previous snapshots remain eligible even before the first new write.
-                    const legacy=new Map();
-                    for(const raw of [snapshot,snapshot?.previous]){
-                        if(!validTime(raw?.loadedAt) || !eligible(raw.loadedAt,fullLoadedAt)&&!eligible(raw.loadedAt,statsLoadedAt))continue;
-                        const old=normalizedSnapshot(raw,base,world,includeVillages);
-                        if(!old)continue;
-                        const item=observation(old.rows,old.loadedAt,old.loadedAt);
-                        legacy.set(old.loadedAt,item);
-                    }
-                    const choices=[...entries.filter(entry=>!legacy.has(entry.loadedAt)),...[...legacy.values()].map(item=>item.meta)];
-                    choices.sort((a,b)=>b.loadedAt-a.loadedAt);
                     // Read just the nearest applicable blobs. A damaged sample is never treated as zero.
                     let cursor=0;
                     function advance(){
                         while(cursor<choices.length){
                             const item=choices[cursor++],{loadedAt}=item;
-                            const records=!result.records && item.fullLoadedAt===loadedAt && eligible(loadedAt,fullLoadedAt);
-                            const stats=!result.stats && item.stats && eligible(loadedAt,statsLoadedAt);
+                            const records=!result.records && isFull(item) && eligible(loadedAt,fullLoadedAt,days);
+                            const stats=!result.stats && item.stats && eligible(loadedAt,statsLoadedAt,days);
                             if(!records && !stats)continue;
                             const consume=blob=>{
                                 const decoded=unpack(blob,key,item);
@@ -318,7 +405,7 @@
                         done(result);
                     }
                     advance();
-                });
+                },true);
             }
         };
     }

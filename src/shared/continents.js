@@ -73,30 +73,34 @@
             !Number.isSafeInteger(timeoutMs) || timeoutMs<=0) throw new Error('Invalid map request.');
         continentAborted(signal);
         const controller=new AbortController();
-        let timer,reader,stopped=false,rejectStopped;
+        let timer,reader,stopped=false,rejectStopped,rejected;
         const stopPromise=new Promise((_,reject)=>{rejectStopped=reject;});
+        const cancelBody=async body=>{
+            try{await body?.cancel?.();}catch{/* Aborting the fetch may already have closed it. */}
+        };
         const stop=error=>{
             if(stopped)return;
             stopped=true;controller.abort();
-            if(reader) Promise.resolve(reader.cancel()).catch(()=>{});
-            rejectStopped(error);
+            if(reader&&!rejected)cancelBody(reader);
+            rejectStopped(rejected||error);
         };
         const cancel=()=>stop(new Error('Map operation cancelled.'));
         signal?.addEventListener('abort',cancel,{once:true});
         timer=setTimeout(()=>stop(new Error('Map request timed out.')),timeoutMs);
         const read=async()=>{
             const response=await fetch(target.href,{credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal});
-            continentAborted(controller.signal);
-            if(!response.ok || response.status!==200 || response.headers?.get('content-range') || response.redirected || !response.url || new URL(response.url).href!==target.href ||
-                /html/i.test(response.headers?.get('content-type')||'')) throw new Error('Invalid map export response.');
-            const length=response.headers?.get('content-length');
-            if(length && (!/^\d+$/.test(length) || Number(length)>continentMaximumBytes)) throw new Error('Map export is too large.');
             let text='';
-            if(response.body?.getReader) {
-                reader=response.body.getReader();
-                const decoder=new TextDecoder('utf-8',{fatal:true});
-                let size=0;
-                try {
+            try{
+                continentAborted(controller.signal);
+                if(requestsPaused(response))throw responseFailure(response,'Map export');
+                if(!response.ok || response.status!==200 || response.headers?.get('content-range') || response.redirected || !response.url || new URL(response.url).href!==target.href ||
+                    /html/i.test(response.headers?.get('content-type')||'')) throw new Error('Invalid map export response.');
+                const length=response.headers?.get('content-length');
+                if(length && (!/^\d+$/.test(length) || Number(length)>continentMaximumBytes)) throw new Error('Map export is too large.');
+                if(response.body?.getReader) {
+                    reader=response.body.getReader();
+                    const decoder=new TextDecoder('utf-8',{fatal:true});
+                    let size=0;
                     while(true) {
                         continentAborted(controller.signal);
                         const chunk=await reader.read();
@@ -107,11 +111,15 @@
                         text+=decoder.decode(chunk.value,{stream:true});
                     }
                     text+=decoder.decode();
-                } catch(error) {
-                    Promise.resolve(reader.cancel()).catch(()=>{});
-                    throw error;
-                } finally {reader.releaseLock?.();}
-            } else text=await response.text();
+                }else text=await response.text();
+            }catch(error){
+                // Release rejected bodies before granting the next slot. A stalled cancellation
+                // remains subject to the deadline but must not hide a server's rate limit.
+                rejected=error;
+                controller.abort();
+                if(!stopped||!reader)await cancelBody(reader||response?.body);
+                throw error;
+            }finally{reader?.releaseLock?.();}
             continentAborted(controller.signal);
             return parse(text);
         };

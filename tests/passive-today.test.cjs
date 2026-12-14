@@ -2,7 +2,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {JSDOM}=require('jsdom');
-const {observePageToday}=require('../scripts/library/combined-records.js');
+const {observePageToday,parsePersonalToday}=require('../scripts/library/combined-records.js');
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 
 function page(t,type='scavenge',score='<p>My score today: <b>1.200</b></p>') {
@@ -57,6 +57,19 @@ test('native label and paragraph replacements remain observable without reading 
     find('p b').textContent='0';
     await tick();
     assert.equal(parts.length,4);
+});
+
+test('fetched and passive readings share the same visible score validation',t=>{
+    for(const markup of ['<b hidden>1</b>','<b>1<span hidden>99</span></b>','<b>1<span aria-hidden="true">99</span></b>',
+        '<b>1<span style="display:none">99</span></b>','<b><a href="#">2</a></b>','<b>3<button>2</button></b>']){
+        const {window,parts,watch}=page(t,'scavenge','<p>My score today: '+markup+'</p>');
+        assert.throws(()=>parsePersonalToday(window.document,'scavenge'),/score/i);
+        const stop=watch();
+        assert.deepEqual(parts,[]);
+        stop();
+    }
+    const formatted=page(t,'loot_res','<p>Score: <b>1<span class="grey">.</span>234</b></p>');
+    assert.equal(parsePersonalToday(formatted.window.document,'loot_res').value,1234);
 });
 
 test('unverified markup, category changes and detached panels cannot publish a personal score',async t=>{

@@ -17,11 +17,12 @@ function fixture(t,source,options={}){
  const dom=new JSDOM('<div id="content_value">'+native()+'</div>',{url:base});
  const w=dom.window,calls=[];
  w.indexedDB=new IDBFactory();
+ w.confirm=()=>true;
  w.game_data={world:'en1',player:{id:42,name:'Personal name'}};
  w.fetch=async()=>{calls.push('network');throw Error('Network forbidden');};
  const cache={read:async()=>null,write:async()=>{throw Error('Unexpected public save');}};
- function mount(){
-  source.mount(w,cache,options.loader||(()=>{throw Error('Unexpected load');}),async()=>{
+ function mount(edition=source){
+  edition.mount(w,cache,options.loader||(()=>{throw Error('Unexpected load');}),async()=>{
    calls.push('today');
    if(options.fail)throw Error('Offline');
    return options.result||scores;
@@ -118,4 +119,77 @@ test('full-load personal callbacks can supply a complete row without touching th
  f.w.dispatchEvent(new f.w.Event('focus'));
  for(let i=0;i<100&&values(p)[0]!=='—';i++)await tick();
  assert.equal(values(p)[0],'—');
+});
+
+test('reopening a stale document after midnight cannot give its old native score a new day',async t=>{
+ const f=fixture(t,development);
+ let p=f.mount();
+ await act(p,'refresh-today').onclick();
+ f.w.document.getElementById('serverDate').textContent='16/12/2026';
+ f.w.document.getElementById('serverTime').textContent='00:00:02';
+ f.w.dispatchEvent(new f.w.Event('focus'));
+ for(let i=0;i<100&&values(p)[0]!=='—';i++)await tick();
+ assert.equal(values(p)[0],'—');f.close();
+ // Independently evaluated editions share only the day marker on this document.
+ p=f.mount(library);
+ assert.deepEqual(values(p),['—','—','—','—']);
+ assert.deepEqual(f.calls,['today']);
+});
+
+test('a late response does not replace a newer same-day or next-day reading saved by another tab',async t=>{
+ for(const [date,time] of [['2026-12-15','09:10:00'],['2026-12-16','00:00:01']]){
+  let resolve;
+  const options={result:new Promise(done=>{resolve=done;})};
+  const f=fixture(t,library,options),p=f.mount();
+  const loading=act(p,'refresh-today').onclick();
+  const key='sg-combined-records:today:v1:en1:42';
+  const other=JSON.stringify({date,time,scavenge:50,loot:110,villages:0,readAt:Date.now()});
+  f.w.localStorage.setItem(key,other);
+  resolve(scores);await loading;
+  assert.equal(f.w.localStorage.getItem(key),other);
+  if(date===scores.date){
+   assert.deepEqual(values(p),['160','110','0','50']);
+   assert.match(status(p),/Cached.*09:10:00/);
+  }else assert.deepEqual(values(p),['—','—','—','—']);
+ }
+});
+
+test('a late response cannot publish under a changed player or sitter context',async t=>{
+ for(const change of [f=>{f.w.game_data.player.id=43;},f=>{f.w.history.replaceState({},'',base+'&t=89');}]){
+  let resolve;
+  const options={result:new Promise(done=>{resolve=done;})};
+  const f=fixture(t,development,options),p=f.mount();
+  const loading=act(p,'refresh-today').onclick();
+  change(f);resolve(scores);await loading;
+  assert.deepEqual(values(p),['—','—','—','—']);
+  assert.equal(f.w.localStorage.length,0);
+ }
+});
+
+test('only newer same-day native changes during Refresh today overlay the complete result',async t=>{
+ for(const outcome of ['success','failure','no cache','older','midnight']){
+  const options={},f=fixture(t,library,options),p=f.mount();
+  if(outcome==='failure')await act(p,'refresh-today').onclick();
+  let resolve,reject;
+  options.result=new Promise((yes,no)=>{resolve=yes;reject=no;});
+  const loading=act(p,'refresh-today').onclick();
+  f.w.document.getElementById('serverTime').textContent='09:17:02';
+  f.w.document.querySelector('#content_value > p b').textContent='48';
+  await tick();
+  f.w.document.querySelector('#content_value > p b').textContent='51';
+  await tick();
+  if(outcome==='midnight')f.w.document.getElementById('serverDate').textContent='16/12/2026';
+  if(outcome==='failure'||outcome==='no cache')reject(Error('Offline'));
+  else resolve(outcome==='older'?{...scores,time:'09:17:03'}:scores);
+  await loading;
+  if(outcome==='midnight'||outcome==='no cache'){
+   assert.deepEqual(values(p),['—','—','—',outcome==='midnight'?'—':'51']);
+   assert.equal(f.w.localStorage.length,0);
+   continue;
+  }
+  assert.deepEqual(values(p),outcome==='older'?['150','110','0','40']:['161','110','0','51']);
+  if(outcome==='failure')assert.match(status(p),/Cached.*page.*Offline/);
+  const store=f.w.localStorage;
+  assert.equal(JSON.parse(store.getItem(store.key(0))).scavenge,40,'the overlay never enters persistent storage');
+ }
 });

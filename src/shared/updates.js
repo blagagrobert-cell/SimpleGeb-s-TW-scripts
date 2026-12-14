@@ -61,7 +61,7 @@
         try{
             channel=new window.BroadcastChannel('sg-combined-records:updates:v1');
             channel.onmessage=event=>{
-                if(['gate','map','full','quick'].includes(event.data))onChange(event.data);
+                if(['gate','map','full','quick','cleanup'].includes(event.data))onChange(event.data);
             };
         }catch{/* IndexedDB admission also serializes browsers without notifications. */}
         return {
@@ -84,6 +84,8 @@
                 scores=await (field==='points'?loadPlayerPoints(request):loadDefeated(request));
             }catch(error){
                 if(signal.aborted)throw error;
+                // Stop the whole collection before another optional export or the village map.
+                if(error.code==='RATE_LIMITED')throw error;
                 if(strict)throw new Error(labels[field]+' unavailable. '+error.message);
                 unavailable.push(labels[field]+' unavailable.');
             }

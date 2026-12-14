@@ -1,6 +1,25 @@
+    function updateMounted(document,state){
+        const replacement=document.getElementById('sg-combined-records');
+        return !state.cancelled&&replacement!==state.panel&&state.mounted===replacement&&
+            replacement?.querySelector('[data-role="version"]')?.textContent===`v${state.version}`;
+    }
     function prepareExistingPanel(window,existing,launchContext){
-        if(launchContext&&window[UPDATE_LAUNCH_KEY]===launchContext&&!launchContext.cancelled&&launchContext.panel===existing){existing.remove();return true;}
-        existing.scrollIntoView?.();return false;
+        if(!launchContext||window[UPDATE_LAUNCH_KEY]!==launchContext||launchContext.cancelled||launchContext.panel!==existing){
+            existing.scrollIntoView?.();return false;
+        }
+        // Keep the previous panel connected until the replacement acknowledges its mount.
+        // Detaching early would dispose its timer, tab channel and native score observer.
+        const id=existing.id,hidden=existing.hidden;
+        existing.removeAttribute('id');existing.hidden=true;
+        const finish=accepted=>{
+            if(accepted||launchContext.closedByUser){existing.remove();return;}
+            window.document.getElementById(id)?.remove();
+            existing.id=id;existing.hidden=hidden;
+        };
+        if(launchContext.deferRemoval)launchContext.finishHandoff=finish;
+        // Older updaters check the same receipt but cannot call finishHandoff.
+        else window.queueMicrotask(()=>finish(updateMounted(window.document,launchContext)));
+        return true;
     }
     function addEditionHeading(add,heading,launchContext){
         const update=add('button','Update',heading);update.type='button';update.dataset.action='update';update.style.cssText='margin-left:0;vertical-align:middle;';
@@ -14,7 +33,7 @@
         let updateController=null;
         update.onclick=async()=>{
             if(isBusy()||updateController||!panel.isConnected||window[UPDATE_LAUNCH_KEY])return;
-            const control=new AbortController(),state={panel,cancelled:false,version:null};updateController=control;window[UPDATE_LAUNCH_KEY]=state;
+            const control=new AbortController(),state={panel,cancelled:false,version:null,deferRemoval:true};updateController=control;window[UPDATE_LAUNCH_KEY]=state;
             let script,timer,rejectUpdate;
             const active=()=>!state.cancelled&&!control.signal.aborted&&window[UPDATE_LAUNCH_KEY]===state;
             const abortedUpdate=()=>{state.cancelled=true;rejectUpdate?.(Error('Update cancelled or timed out.'));};control.signal.addEventListener('abort',abortedUpdate,{once:true});
@@ -31,11 +50,35 @@
                 for(let i=0;i<3;i++){if(!Number.isSafeInteger(compare[i]))throw Error('Invalid release version.');if(!order&&compare[i]!==current[i])order=compare[i]>current[i]?1:-1;}
                 if(order<=0){updateStatus.textContent=order===0?`Already latest (v${VERSION}).`:`Running v${VERSION}; published version is older.`;return;}
                 state.version=metadata.version;updateStatus.textContent=`Updating to v${state.version}…`;
-                await new Promise((resolve,reject)=>{script=document.createElement('script');script[UPDATE_LAUNCH_KEY]=state;script.src=prefix+'scripts/combined-records.js';script.crossOrigin='anonymous';script.referrerPolicy='no-referrer';script.onload=()=>{const replacement=document.getElementById('sg-combined-records');if(replacement===panel||state.mounted!==replacement||replacement?.querySelector('[data-role="version"]')?.textContent!==`v${state.version}`)reject(Error('The new script could not replace the panel.'));else resolve();};script.onerror=()=>reject(Error('The updated script could not load.'));document.head.appendChild(script);});
+                await new Promise((resolve,reject)=>{
+                    script=document.createElement('script');script[UPDATE_LAUNCH_KEY]=state;
+                    script.src=prefix+'scripts/combined-records.js';script.crossOrigin='anonymous';script.referrerPolicy='no-referrer';
+                    script.onload=()=>updateMounted(document,state)?resolve():reject(Error('The new script could not replace the panel.'));
+                    script.onerror=()=>reject(Error('The updated script could not load.'));
+                    document.head.appendChild(script);
+                });
             };
-            try{await Promise.race([perform(),timeout]);}
-            catch(error){if(!panelClosed&&!state.closedByUser){if(!panel.isConnected){document.getElementById('sg-combined-records')?.remove();(document.getElementById('content_value')||document.body).prepend(panel);}updateStatus.textContent=control.signal.aborted?'Update cancelled or timed out.':`Update failed: ${error.message}`;}state.cancelled=true;control.abort();}
-            finally{window.clearTimeout(timer);control.signal.removeEventListener('abort',abortedUpdate);if(script){script.onload=script.onerror=null;script.remove();}if(window[UPDATE_LAUNCH_KEY]===state)delete window[UPDATE_LAUNCH_KEY];if(updateController===control)updateController=null;onActions();}
+            try{
+                await Promise.race([perform(),timeout]);
+                state.finishHandoff?.(true);
+            }catch(error){
+                state.finishHandoff?.(false);
+                if(!panelClosed&&!state.closedByUser){
+                    if(!panel.isConnected){
+                        document.getElementById('sg-combined-records')?.remove();
+                        (document.getElementById('content_value')||document.body).prepend(panel);
+                    }
+                    updateStatus.textContent=control.signal.aborted?'Update cancelled or timed out.':`Update failed: ${error.message}`;
+                }
+                state.cancelled=true;control.abort();
+            }finally{
+                state.finishHandoff=null;state.panel=null;
+                window.clearTimeout(timer);control.signal.removeEventListener('abort',abortedUpdate);
+                if(script){script.onload=script.onerror=null;script.remove();}
+                if(window[UPDATE_LAUNCH_KEY]===state)delete window[UPDATE_LAUNCH_KEY];
+                if(updateController===control)updateController=null;
+                onActions();
+            }
         };
         return {
             get busy(){return updateController!==null;},

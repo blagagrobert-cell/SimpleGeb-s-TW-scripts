@@ -38,6 +38,7 @@ module.exports={
     "src/shared/sort.js",
     "src/shared/columns.js",
     "src/shared/world-refresh.js",
+    "src/shared/diagnostics.js",
     "src/shared/updates.js",
     "src/shared/panel.js",
     "src/shared/exports.js",

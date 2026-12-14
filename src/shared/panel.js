@@ -173,6 +173,7 @@
         add('summary','Comparison info',comparisonInfo).style.cursor='pointer';const comparisonText=add('p',undefined,comparisonInfo);comparisonText.style.margin='4px 0';
         todayHeading.append(todayRefresh);
         const todayCache=createTodayCache(window,settingsWorld);
+        let pendingPageScore=null;
         let todayReadAt=null,todayEnabled=nativeTodayContext,todayData=null,todayPhase='idle',todayReason='',todayCells=null;
         const updateToday=()=>{
             if(todayEnabled&&!todayCells){
@@ -207,16 +208,46 @@
                 todayPhase==='loading'?'Updating…':todayPhase==='idle'?'Not loaded.':'Unavailable'+(todayReason?': '+todayReason.replace(/^Today values unavailable:\s*/i,''):'');
             refreshPanelTooltips();
         };
+        const mergePageScore=(data,part)=>{
+            const key={loot_res:'loot',loot_vil:'villages',scavenge:'scavenge'}[part.type];
+            if(!key)return data;
+            if(!data||data.date<part.date)return {[key]:part.value,date:part.date,time:part.time,pageOnly:true};
+            if(data.date!==part.date||part.time<data.time.slice(-8))return data;
+            const next={...data,[key]:part.value};
+            if(validSnapshotScore(next.loot)&&validSnapshotScore(next.scavenge)){
+                if(!validSnapshotScore(next.loot+next.scavenge))return data;
+                next.total=next.loot+next.scavenge;
+            }
+            next.mixed=!next.pageOnly;
+            next.time=next.pageOnly?part.time:data.time.slice(0,8)+'–'+part.time;
+            return next;
+        };
         const setToday=(phase,data=null,reason='')=>{
-            const now=Date.now();
+            const now=Date.now(),day=serverDay(document);
+            if(phase==='loading')pendingPageScore=null;
+            else if(!todayCache.sameContext()){
+                phase='unavailable';data=null;reason='Player context changed. Reload the page.';
+                pendingPageScore=null;
+            }else if(phase==='ready'&&day&&day!==data.date){
+                phase='unavailable';data=null;reason='Server day changed. Use Refresh today.';
+            }else if(phase==='ready'&&!data.cached&&!data.pageOnly){
+                const result=todayCache.save(data,now);
+                if(result==='superseded'){
+                    phase='unavailable';data=null;reason='A newer reading is already saved.';
+                }else if(result!=='saved')reason='not saved';
+            }
             if(phase==='unavailable'){
                 const saved=todayCache.read();
                 if(saved){phase='ready';data={...saved,cached:true};}
             }
-            if(phase==='ready'){
-                todayEnabled=true;
-                if(!data.cached&&!data.pageOnly&&!todayCache.save(data,now))reason='not saved';
+            // A live change may have arrived while another category was pending.
+            // Apply it to the display only, after handling the complete reading.
+            if(pendingPageScore&&pendingPageScore.date===day){
+                data=mergePageScore(data,pendingPageScore);
+                if(data)phase='ready';
             }
+            pendingPageScore=null;
+            if(phase==='ready')todayEnabled=true;
             todayPhase=phase;todayData=data;todayReason=reason;
             todayReadAt=phase==='ready'&&!data.pageOnly?(data.cached?data.readAt:now):null;
             todayAge.hidden=!todayReadAt;
@@ -224,22 +255,12 @@
             updateToday();
         };
         const acceptPageScore=part=>{
-            if(todayPhase==='loading'||!nativeTodayContext)return;
-            const key={loot_res:'loot',loot_vil:'villages',scavenge:'scavenge'}[part.type];
-            if(!key)return;
-            if(todayPhase!=='ready'||todayData.date<part.date){
-                setToday('ready',{[key]:part.value,date:part.date,time:part.time,pageOnly:true});
-                return;
-            }
-            if(todayData.date!==part.date||part.time<todayData.time.slice(-8))return;
-            const next={...todayData,[key]:part.value};
-            if(validSnapshotScore(next.loot)&&validSnapshotScore(next.scavenge)){
-                if(!validSnapshotScore(next.loot+next.scavenge))return;
-                next.total=next.loot+next.scavenge;
-            }
-            next.mixed=!next.pageOnly;
-            next.time=next.pageOnly?part.time:todayData.time.slice(0,8)+'–'+part.time;
-            todayData=next;updateToday();
+            if(!nativeTodayContext||!todayCache.sameContext())return;
+            if(todayPhase==='loading'){pendingPageScore=part;return;}
+            const next=mergePageScore(todayData,part);
+            if(next===todayData)return;
+            if(next.pageOnly)setToday('ready',next);
+            else{todayData=next;updateToday();}
         };
         const sharedFetch=(url,options)=>{lastFetchStartedAt=window.performance.now();return window.fetch(url,{cache:'no-store',...options});};
         const waitForPanelPace=async (signal,delay)=>{
@@ -285,8 +306,17 @@
         catch(error){cache={read:async()=>{throw error;},write:async()=>{throw error;}};}
         const notice=message=>{if(panel.isConnected){cacheNotice.textContent=message;cacheNotice.hidden=!message;cacheNotice.style.display=message?'':'none';}};
         const clearTicker=()=>{if(ticker !== null){window.clearInterval(ticker);ticker=null;}};
-        const editionControls=createEditionControls({window,document,panel,headingControls,isBusy:()=>controller!==null||todayController!==null||continentController!==null,onActions:()=>updateActions(),launchContext});
-        const isBusy=()=>Boolean(controller||todayController||continentController||editionControls.busy);
+        let cleaning=false,restoring=false,restoreVersion=0;
+        const working=()=>Boolean(controller||todayController||continentController||cleaning);
+        const editionControls=createEditionControls({window,document,panel,headingControls,isBusy:working,onActions:()=>updateActions(),launchContext});
+        const isBusy=()=>working()||editionControls.busy;
+        const diagnostics=createDiagnostics(add,recordInfo,settings,source=>cache.describe(currentURL,{
+            includeVillages:source.includeVillages,fullLoadedAt:source.loadedAt,statsLoadedAt:source.statsLoadedAt
+        }));
+        const modeMatches=()=>lastComplete?.includeVillages===includeVillages.checked;
+        const quickReady=()=>!restoring&&modeMatches()&&lastComplete.saved&&lastComplete.rows.length>0;
+        const worldBlocked=()=>worldGatePending||worldGateError!==''||Date.now()<worldNextAllowedAt;
+        const approved=action=>!EDITION.worldRefreshInterval||confirmCollection(window,action,includeVillages.checked);
         function updateClock(){
             const now=Date.now();
             if(EDITION.worldRefreshInterval){
@@ -310,15 +340,17 @@
             }
         }
         const updateActions=()=>{
-            const busy=isBusy(),blocked=worldGatePending||worldGateError!==''||Date.now()<worldNextAllowedAt;
+            const busy=isBusy(),blocked=worldBlocked();
             load.hidden=Boolean(lastComplete);refresh.hidden=!lastComplete;quick.hidden=!lastComplete;
             load.style.display=load.hidden?'none':'';refresh.style.display=refresh.hidden?'none':'';
             load.disabled=refresh.disabled=busy||blocked;
-            quick.disabled=busy||blocked||!lastComplete?.saved||!lastComplete?.rows.length;
+            quick.disabled=busy||blocked||!quickReady();
+            diagnostics.setLocked(busy||restoring||!modeMatches());
             todayRefresh.disabled=busy;
             continentRefresh.disabled=busy||blocked||Boolean(EDITION.worldRefreshInterval&&!lastComplete);
             continentRefresh.title=lastComplete?'Collecting map data uses the same hourly world refresh allowance.':'Load rankings first; their collection includes map data.';
-            editionControls.setDisabled(busy);cancel.disabled=!busy;cancel.hidden=!busy;cancel.style.display=busy?'':'none';
+            const cancellable=busy&&!cleaning;
+            editionControls.setDisabled(busy);cancel.disabled=!cancellable;cancel.hidden=!cancellable;cancel.style.display=cancellable?'':'none';
             includeVillages.disabled=requestInterval.disabled=maximumRequests.disabled=busy;
             updateClock();
             if(!busy)window.queueMicrotask(syncTabs);
@@ -340,13 +372,10 @@
             if(!EDITION.worldRefreshInterval)return;
             const version=++gateRead;
             try{
-                const state=await worldGate.read();
-                if(!state.nextAllowedAt&&cache.lastFullCollection){
-                    // Before the development edition had a gate only completion
-                    // times were recorded. Use them conservatively on upgrade.
+                const state=await worldGate.read(cache.lastFullCollection&&asyncLegacyTime);
+                async function asyncLegacyTime(){
                     const [latest]=await Promise.all([cache.lastFullCollection(currentURL),initialMap]);
-                    const saved=Math.max(latest,continentIndex?.loadedAt||0);
-                    if(saved>0&&saved<=Date.now())state.nextAllowedAt=saved+EDITION.worldRefreshInterval;
+                    return Math.max(latest,continentIndex?.loadedAt||0);
                 }
                 if(!panel.isConnected||version!==gateRead)return;
                 worldNextAllowedAt=Math.max(worldNextAllowedAt,state.nextAllowedAt);worldGateError='';
@@ -365,7 +394,7 @@
             aborted(signal);
         };
         const updateSnapshotInfo=()=>{
-            recordInfo.hidden=!model;recordInfo.style.display=model?'inline-block':'none';recordInfoText.textContent=model?(model.complete?`${model.saved?'Saved in this browser.':'Not saved in this browser.'} Best-ever scavenged + plundered records; dates may differ. Only players with listed resource records count. Relative dates use the snapshot load time shown above. Records may change during loading. Village records may be from different dates than resource records. Hover over, focus or tap an underlined record for its date. Select a header to sort or use its funnel to filter. Clear resets search and column filters. Resource percentages always use the full ranking. Points and opponents defeated (ODA attacking, ODD defending, ODS supporting and OD total) come from public exports, which may lag the game. A dash means unavailable. Changes need two recorded values. These scores do not affect resource rank.`:'Incomplete preview: missing records are pending, world ranks are not final, and no complete snapshot has been saved.'):'';
+            recordInfo.hidden=!model;recordInfo.style.display=model?'inline-block':'none';recordInfoText.textContent=model?(model.complete?`${model.saved?'Saved in this browser.':'Not saved in this browser.'} Only players with listed resource records count. Combined total adds personal bests for scavenging and plundering. Record dates may differ. Relative dates refer to the snapshot. Hover over, focus or tap a record for its date. Percentages use the full ranking. Public points and OD scores may lag. A dash means unavailable.`:'Incomplete preview: missing records are pending, world ranks are not final, and no complete snapshot has been saved.'):'';
             snapshotInfo.hidden=!model;snapshotInfo.style.display=model?'':'none';
             if(!model)return;
             const whenRead=stamp=>stamp?new Date(stamp).toLocaleString():'unavailable';
@@ -374,18 +403,21 @@
             odNote.hidden=!model.odHint;
             odNote.textContent=model.odHint||'';
             const mode=model.includeVillages?'Villages on':'Villages off';
-            const nextMode=model.includeVillages!==includeVillages.checked?` Next refresh: village counts ${includeVillages.checked?'included':'not loaded'}.`:'';
+            const nextMode=model.includeVillages!==includeVillages.checked?` Next refresh: village counts ${includeVillages.checked?'included':'not loaded'}. Use Full Refresh for this setting.`:'';
             if(!model.complete){snapshotInfo.textContent=' '+mode+nextMode+' '+(model.stopped?'Incomplete preview — loading stopped. No complete snapshot was saved. World ranks and leader percentages are unavailable.':'Incomplete preview — loading continues in this page. Missing values are pending; world ranks and leader percentages appear only after completion.');return;}
             const when=model.loadedTimeText;
             snapshotInfo.textContent=` · ${refreshing?'Refreshing · ':''}Loaded ${when} · ${mode}${model.saved?'':' · Not saved'}${nextMode}`;
             refreshPanelTooltips();
         };
+        const matchingPrevious=meta=>meta.complete&&Array.isArray(meta.previous?.rows)&&Number.isSafeInteger(meta.previous.loadedAt)&&meta.previous.loadedAt>0&&!Number.isNaN(new Date(meta.previous.loadedAt).getTime())&&(meta.previous.includeVillages!==false)===(meta.includeVillages!==false)?meta.previous:null;
         const prepare=(rows,meta)=>{
             const datasets={players:rows,tribes:aggregateTribes(rows)},maxima={};
             for(const name of ['players','tribes'])maxima[name]=datasets[name].reduce((max,row)=>({scavenge:Math.max(max.scavenge,row.scavenge),loot:Math.max(max.loot,row.loot),total:Math.max(max.total,row.total)}),{scavenge:0,loot:0,total:0});
-            const previous=meta.complete&&Array.isArray(meta.previous?.rows)&&Number.isSafeInteger(meta.previous.loadedAt)&&meta.previous.loadedAt>0&&!Number.isNaN(new Date(meta.previous.loadedAt).getTime())&&(meta.previous.includeVillages!==false)===(meta.includeVillages!==false)?meta.previous:null;
-            const prepared={includeVillages:true,...meta,previous,rows,datasets,maxima,fullRows:meta.fullRows||rows,
-                statsLoadedAt:meta.statsLoadedAt??(rows.some(row=>PLAYER_SNAPSHOT_SCORES.some(key=>validSnapshotScore(row[key])))?meta.loadedAt:null),
+            const previous=matchingPrevious(meta);
+            const coverage={points:0,oda:0,odd:0,ods:0,odTotal:0};
+            if(meta.complete)for(const row of rows)for(const key of PLAYER_SNAPSHOT_SCORES)if(validSnapshotScore(row[key]))coverage[key]++;
+            const prepared={includeVillages:true,...meta,previous,rows,datasets,maxima,coverage,fullRows:meta.fullRows||rows,
+                statsLoadedAt:Object.values(coverage).some(Boolean)?meta.statsLoadedAt??meta.loadedAt:null,
                 loadedTimeText:meta.complete?new Date(meta.loadedAt).toLocaleString():'',
                 unaffiliated:rows.length-datasets.tribes.reduce((sum,row)=>sum+row.members,0)};
             return prepared;
@@ -411,7 +443,14 @@
         search.oninput=()=>{drafts[viewName]=search.value;clearSearch.disabled=!search.value&&!queries[viewName]&&!columns.hasFilters(viewName);};
         searchForm.onsubmit=event=>{event.preventDefault();drafts[viewName]=search.value;queries[viewName]=search.value.trim();page=0;render();};
         clearSearch.onclick=()=>{columns.clear(viewName);queries[viewName]=drafts[viewName]='';page=0;render();};
+        let distanceOrder=null,radiusTimer=null,renderedRadius,rowCache=null;
+        const cancelRadius=()=>{
+            if(radiusTimer!==null)window.clearTimeout(radiusTimer);
+            radiusTimer=null;
+        };
         const render=()=>{
+            cancelRadius();
+            renderedRadius=radius.value;
             const previousSearch=search;
             const restoreSearchFocus=previousSearch===document.activeElement;
             const caret=restoreSearchFocus?[previousSearch.selectionStart,previousSearch.selectionEnd]:null;
@@ -426,24 +465,32 @@
             const byDistance=!isTribe&&distanceEnabled.checked;
             const columnState=columns.prepare(viewName,byDistance,model.includeVillages);
             const maxDistance=validRadius()?radius.valueAsNumber:-1;
-            // Apply both filters to the player. The nearest village may be across a continent boundary.
-            const inArea=row=>isTribe||(
-                (!selectedContinent||continentIndex?.players[row.id]?.includes(selectedContinent))&&
-                (!byDistance||distances.get(row.id)<=maxDistance)
-            );
-            let entries=allEntries.filter(row=>inArea(row)&&(isTribe||!tribeOnly||!selectedTribe||row.tribe?.id===selectedTribe)&&(!query||row.name.toLowerCase().includes(query)||(!isTribe&&row.tribe?.name.toLowerCase().includes(query))));
+            const members=!isTribe&&tribeOnly?selectedTribe:'';
+            const continent=isTribe?'':selectedContinent;
+            const matches=row=>(!continent||continentIndex?.players[row.id]?.includes(continent))&&
+                (!members||row.tribe?.id===members)&&(!query||row.name.toLowerCase().includes(query)||
+                (!isTribe&&row.tribe?.name.toLowerCase().includes(query)));
+            let entries;
             if(byDistance){
-                // Local order and ranks never mutate the world snapshot or its comparison.
-                entries=entries.map(row=>({...row,distance:distances.get(row.id)}))
-                    .sort((a,b)=>a.distance-b.distance||numericIDs.compare(a.id,b.id));
-                entries.forEach((row,i)=>{row.rank=i&&row.distance===entries[i-1].distance?entries[i-1].rank:i+1;});
-            }
+                // Changing the radius clips the same nearest-first order. Neither
+                // the membership of a tie nor its rank depends on a larger radius.
+                const order=distanceOrder;
+                if(!order||order.source!==allEntries||order.distances!==distances||
+                    order.members!==members||order.query!==query||order.continent!==continent){
+                    const rows=allEntries.filter(row=>distances.has(row.id)&&matches(row))
+                        .map(row=>({...row,distance:distances.get(row.id)}))
+                        .sort((a,b)=>a.distance-b.distance||numericIDs.compare(a.id,b.id));
+                    rows.forEach((row,i)=>{row.rank=i&&row.distance===rows[i-1].distance?rows[i-1].rank:i+1;});
+                    distanceOrder={source:allEntries,distances,members,query,continent,rows};
+                }
+                entries=distanceOrder.rows.filter(row=>row.distance<=maxDistance);
+            }else entries=query||members||continent?allEntries.filter(matches):allEntries;
             if(!preview)entries=columns.apply(entries,columnState);
             const viewerId=isTribe?viewer?.ally:viewer?.id;
             const identified=viewerId!=null&&String(viewerId)!=='0';
             const viewerIndex=identified?entries.findIndex(row=>row.id===String(viewerId)):-1;
             const viewerHidden=identified&&viewerIndex<0&&allEntries.some(row=>row.id===String(viewerId));
-            const pages=Math.max(1,Math.ceil(entries.length/pageSize));page=Math.min(page,pages-1);
+            let pages=Math.max(1,Math.ceil(entries.length/pageSize));page=Math.min(page,pages-1);
             view.disabled=false;view.value=viewName;
             if(isTribe){
                 tribeCounts[0].textContent=allEntries.length.toLocaleString();
@@ -474,7 +521,7 @@
                 const help=Object.hasOwn(DEFEATED_PATHS,key)?model.odHint:'';
                 columns.header(hr,columnState,key,title,preview||key==='villages'&&!model.includeVillages,help);
             }
-            const body=add('tbody',undefined,table);let selfRow=null;
+            let selfRow=null;
             const link=(cell,record)=>{cell.classList.add('nowrap','sg-name');if(record?.href){const a=add('a',record.name,cell);a.href=record.href;a.classList.add(...(record.classes||[]));}else cell.textContent='—';};
             const number=(row,key)=>{
                 if(!preview)return withPercentage(row[key],max[key]);
@@ -503,46 +550,68 @@
                 if(!preview&&!available)cell.setAttribute('aria-label',metric[key]+' unavailable');
                 if(available)change(cell,row,key);
             };
-            for(const row of entries.slice(page*pageSize,(page+1)*pageSize)){
-                const tr=add('tr',undefined,body);
-                if(isTribe&&viewer?.ally&&String(viewer.ally)!=='0'&&row.id===String(viewer.ally)){tr.className='lit2';tr.setAttribute('aria-label','Your tribe');tr.tabIndex=-1;selfRow=tr;}
-                else if(!isTribe&&viewer&&row.id===String(viewer.id)){tr.className='lit';tr.setAttribute('aria-label','Your player');tr.tabIndex=-1;selfRow=tr;}
-                else if(!isTribe&&viewer?.ally&&String(viewer.ally)!=='0'&&row.tribe?.id===String(viewer.ally)){tr.className='lit2';tr.setAttribute('aria-label','Your tribe');}
-                const rankCell=add('td',preview?'—':String(row.rank),tr);if(!byDistance)change(rankCell,row,'rank');
-                if(!isTribe)scoreCell(row,'points',tr);
-                link(add('td',undefined,tr),row);
-                if(byDistance){
-                    const distance=add('td',row.distance.toFixed(2),tr);
-                    distance.dataset.role='distance';distance.style.textAlign='right';
-                }
-                if(!isTribe)link(add('td',undefined,tr),row.tribe);
-                const total=add('td',undefined,tr);total.classList.add('nowrap','sg-resource');add('strong',number(row,'total'),total);
-                change(total,row,'total');
-                const loot=add('td',number(row,'loot'),tr);loot.classList.add('nowrap','sg-resource');
-                if(!isTribe&&!row.pending?.loot)dates.attach(loot,'Plundered',row.lootDate);
-                change(loot,row,'loot');
-                const villagePending=preview&&!isTribe&&row.pending?.villages;
-                const villageText=!model.includeVillages?'Not loaded':villagePending?'…':(preview&&isTribe?'≥ ':'')+row.villages.toLocaleString();
-                const villageDetail=!model.includeVillages?'Village counts not loaded.':villagePending?'Village record pending.':isTribe?`Members' village records: ${row.villages.toLocaleString()} · Mixed dates.`:`Village record: ${row.villages.toLocaleString()} · ${row.villagesDate}`;
-                const villages=add('td',villageText,tr);villages.classList.add('nowrap');villages.setAttribute('aria-label',villageDetail);
-                if(!isTribe&&model.includeVillages&&!villagePending)dates.attach(villages,'Villages plundered',row.villagesDate);
-                if(model.includeVillages)change(villages,row,'villages');
-                const scavenge=add('td',number(row,'scavenge'),tr);scavenge.classList.add('nowrap','sg-resource');
-                if(!isTribe&&!row.pending?.scavenge)dates.attach(scavenge,'Scavenged',row.scavengeDate);
-                change(scavenge,row,'scavenge');
-                if(isTribe)add('td',String(row.members),tr);
-                else for(const key of Object.keys(DEFEATED_PATHS))scoreCell(row,key,tr);
+            // Sorting, narrowing the radius and paging back often show the same
+            // players. Retain at most two pages of rows for the current comparison.
+            if(!rowCache||rowCache.model!==model||rowCache.view!==viewName||rowCache.byDistance!==byDistance||
+                rowCache.changes!==model.changes||rowCache.scores!==model.scoreChanges||rowCache.stopped!==model.stopped){
+                rowCache={model,view:viewName,byDistance,changes:model.changes,scores:model.scoreChanges,stopped:model.stopped,rows:new Map()};
             }
+            function drawRows(){
+                selfRow=null;
+                const body=document.createElement('tbody');
+                const retained=rowCache.rows;
+                for(const row of entries.slice(page*pageSize,(page+1)*pageSize)){
+                    const cached=retained.get(row);
+                    if(cached){
+                        retained.delete(row);retained.set(row,cached);body.append(cached);
+                        if(identified&&String(row.id)===String(viewerId))selfRow=cached;
+                        continue;
+                    }
+                    const tr=add('tr',undefined,body);
+                    retained.set(row,tr);
+                    if(isTribe&&viewer?.ally&&String(viewer.ally)!=='0'&&row.id===String(viewer.ally)){tr.className='lit2';tr.setAttribute('aria-label','Your tribe');tr.tabIndex=-1;selfRow=tr;}
+                    else if(!isTribe&&viewer&&row.id===String(viewer.id)){tr.className='lit';tr.setAttribute('aria-label','Your player');tr.tabIndex=-1;selfRow=tr;}
+                    else if(!isTribe&&viewer?.ally&&String(viewer.ally)!=='0'&&row.tribe?.id===String(viewer.ally)){tr.className='lit2';tr.setAttribute('aria-label','Your tribe');}
+                    const rankCell=add('td',preview?'—':String(row.rank),tr);if(!byDistance)change(rankCell,row,'rank');
+                    if(!isTribe)scoreCell(row,'points',tr);
+                    link(add('td',undefined,tr),row);
+                    if(byDistance){
+                        const distance=add('td',row.distance.toFixed(2),tr);
+                        distance.dataset.role='distance';distance.style.textAlign='right';
+                    }
+                    if(!isTribe)link(add('td',undefined,tr),row.tribe);
+                    const total=add('td',undefined,tr);total.classList.add('nowrap','sg-resource');add('strong',number(row,'total'),total);
+                    change(total,row,'total');
+                    const loot=add('td',number(row,'loot'),tr);loot.classList.add('nowrap','sg-resource');
+                    if(!isTribe&&!row.pending?.loot)dates.attach(loot,'Plundered',row.lootDate);
+                    change(loot,row,'loot');
+                    const villagePending=preview&&!isTribe&&row.pending?.villages;
+                    const villageText=!model.includeVillages?'Not loaded':villagePending?'…':(preview&&isTribe?'≥ ':'')+row.villages.toLocaleString();
+                    const villageDetail=!model.includeVillages?'Village counts not loaded.':villagePending?'Village record pending.':isTribe?`Members' village records: ${row.villages.toLocaleString()} · Mixed dates.`:`Village record: ${row.villages.toLocaleString()} · ${row.villagesDate}`;
+                    const villages=add('td',villageText,tr);villages.classList.add('nowrap');villages.setAttribute('aria-label',villageDetail);
+                    if(!isTribe&&model.includeVillages&&!villagePending)dates.attach(villages,'Villages plundered',row.villagesDate);
+                    if(model.includeVillages)change(villages,row,'villages');
+                    const scavenge=add('td',number(row,'scavenge'),tr);scavenge.classList.add('nowrap','sg-resource');
+                    if(!isTribe&&!row.pending?.scavenge)dates.attach(scavenge,'Scavenged',row.scavengeDate);
+                    change(scavenge,row,'scavenge');
+                    if(isTribe)add('td',String(row.members),tr);
+                    else for(const key of Object.keys(DEFEATED_PATHS))scoreCell(row,key,tr);
+                }
+                while(retained.size>pageSize*2)retained.delete(retained.keys().next().value);
+                if(table.tBodies.length)table.tBodies[0].replaceWith(body);
+                else table.append(body);
+            }
+            drawRows();
             const browse=add('div',undefined,controls);browse.style.cssText='display:flex;align-items:center;gap:5px;white-space:nowrap;flex-wrap:wrap;';
-            const prev=add('button','Previous',browse);prev.type='button';prev.dataset.action='previous';prev.disabled=page===0;prev.onclick=()=>{page--;render();};
-            const next=add('button','Next',browse);next.type='button';next.dataset.action='next';next.disabled=page+1>=pages;next.onclick=()=>{page++;render();};
+            const prev=add('button','Previous',browse);prev.type='button';prev.dataset.action='previous';prev.disabled=page===0;prev.onclick=()=>navigate(page-1);
+            const next=add('button','Next',browse);next.type='button';next.dataset.action='next';next.disabled=page+1>=pages;next.onclick=()=>navigate(page+1);
             const sizeLabel=add('label',' Per page ',controls),size=add('select',undefined,sizeLabel);size.dataset.field='page-size';size.name='sg-page-size';
             size.setAttribute('aria-label',isTribe?'Tribes per page':'Players per page');
-            for(const count of [25,50,100,250]){const option=add('option',String(count),size);option.value=String(count);}size.value=String(pageSize);size.onchange=()=>{const value=Number(size.value);if([25,50,100,250].includes(value)){pageSize=value;page=0;saveSettings();render();}};
+            for(const count of [25,50,100,250]){const option=add('option',String(count),size);option.value=String(count);}size.value=String(pageSize);size.onchange=()=>{const value=Number(size.value);if([25,50,100,250].includes(value)){pageSize=value;saveSettings();navigate(0,true);}};
             const jump=add('form',undefined,browse);jump.dataset.role='page-jump';jump.style.cssText='display:flex;gap:4px;align-items:center;';jump.autocomplete='off';
             const jumpLabel=add('label',preview?'Preview page':'Page',jump),input=add('input',undefined,jumpLabel);input.type='number';input.min='1';input.max=String(pages);input.step='1';input.value=String(page+1);input.dataset.field='page-number';input.name='sg-page-number';input.autocomplete='off';input.style.width='4.4em';
             input.setAttribute('aria-label','Go to page');
-            add('span','of '+pages,jump);
+            const pageCount=add('span','of '+pages,jump);
             const go=add('button','Go',jump);go.type='submit';go.dataset.action='go';
             browse.append(next);
             for(const button of [prev,next]){
@@ -552,11 +621,26 @@
             }
             self.textContent=isTribe?'Go to your tribe':'Go to yourself';self.disabled=viewerIndex<0;if(!self.disabled)clearPanelTooltip(self);else self.removeAttribute('title');
             if(self.disabled)self.title=viewerHidden?`${isTribe?'Your tribe':'Your player'} is hidden by the current filters.`:isTribe?(!viewer?.ally||String(viewer.ally)==='0'?'Current tribe identity is unavailable.':preview?'Your tribe has not loaded yet.':'Your tribe is not listed in these records.'):(viewer?.id==null?'Current player identity is unavailable.':preview?'Your player has not loaded yet.':'Your player is not listed in these records.');
-            self.onclick=()=>{if(viewerIndex<0)return;page=Math.floor(viewerIndex/pageSize);const row=render();row?.scrollIntoView?.({block:'center',behavior:'smooth'});row?.focus({preventScroll:true});};
+            self.onclick=()=>{if(viewerIndex<0)return;const row=navigate(Math.floor(viewerIndex/pageSize));row?.scrollIntoView?.({block:'center',behavior:'smooth'});row?.focus({preventScroll:true});};
             if(search.value!==drafts[viewName])search.value=drafts[viewName];search.placeholder=isTribe?'Tribe tag':'Player or tribe';clearSearch.disabled=!drafts[viewName]&&!queries[viewName]&&!columns.hasFilters(viewName);
             const error=add('span','',controls);error.dataset.role='page-error';error.setAttribute('role','alert');
-            jump.noValidate=true;jump.onsubmit=event=>{event.preventDefault();const value=Number(input.value);if(!input.value.trim()||!Number.isInteger(value)||value<1||value>pages){error.textContent=` Enter a whole page number between 1 and ${pages}.`;return;}page=value-1;render();};
+            jump.noValidate=true;jump.onsubmit=event=>{event.preventDefault();const value=Number(input.value);if(!input.value.trim()||!Number.isInteger(value)||value<1||value>pages){error.textContent=` Enter a whole page number between 1 and ${pages}.`;return;}navigate(value-1);};
             if(restoreSearchFocus){search.focus({preventScroll:true});if(caret[0]!==null)search.setSelectionRange(Math.min(caret[0],search.value.length),Math.min(caret[1],search.value.length));}
+            // Keep the sorted/filtered list, heading controls and table attached
+            // when only the page or page size changes.
+            function navigate(target,resized=false){
+                if(!table.isConnected)return;
+                columns.close();dates.hide();error.textContent='';
+                if(resized)pages=Math.max(1,Math.ceil(entries.length/pageSize));
+                target=Math.max(0,Math.min(pages-1,target));
+                if(target!==page||resized){
+                    page=target;drawRows();tableFit.rowsChanged();
+                    prev.disabled=page===0;next.disabled=page+1>=pages;
+                    input.max=String(pages);pageCount.textContent='of '+pages;
+                }
+                input.value=String(page+1);
+                return selfRow;
+            }
             const sorted=headers.find(([key])=>key===columnState.key);
             const toggle=add('button',preview?'Columns':'Sort & filter · '+(sorted?.[1]||'Rank')+(columnState.direction==='asc'?' ↑':' ↓')+
                 (columnState.filters.size?' · '+columnState.filters.size+' active':''),tableScroll);
@@ -570,7 +654,17 @@
             page=0;render();
             if(!radius.disabled){radius.focus();radius.select();}
         };
-        radius.oninput=()=>{page=0;render();};
+        const flushRadius=()=>{
+            cancelRadius();
+            if(panel.isConnected&&!radius.disabled&&radius.value!==renderedRadius){page=0;render();}
+        };
+        radius.oninput=()=>{
+            cancelRadius();
+            radius.setAttribute('aria-invalid',String(!validRadius()));
+            if(radius.value!==renderedRadius)radiusTimer=window.setTimeout(flushRadius,175);
+        };
+        radius.onchange=flushRadius;
+        radius.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();flushRadius();}};
         tribeSelect.onchange=()=>{selectedTribe=tribeSelect.value;page=0;saveSettings();render();};
         view.onchange=()=>{if(model&&model.datasets[view.value]){viewName=view.value;page=0;saveSettings();render();}};
         let comparisonEpoch=0;
@@ -578,35 +672,57 @@
             const target=model,version=++comparisonEpoch;
             if(!target?.complete)return;
             const selected=compare.value;
-            if(selected==='full'){
-                const scores=target.statsLoadedAt>target.loadedAt?{rows:target.fullRows,loadedAt:target.loadedAt}:target.previous;
-                compareRankingSources(target,target.previous,scores);
-                return;
+            // Each complete model has immutable observations. Reuse its deltas
+            // until a new full/quick save or a cleanup installs a new model.
+            const memo=target.comparisons??=new Map();
+            function calculate(records,stats){
+                const result={rows:target.rows};
+                compareRankingSources(result,records,stats);
+                if(selected!=='full'&&!records&&!stats)result.comparisonText='No matching history for this period';
+                memo.set(selected,result);
+                return result;
             }
-            // Never leave stale changes visible while reading a different time window.
+            if(selected==='full'&&!memo.has(selected)){
+                const scores=target.statsLoadedAt>target.loadedAt?{rows:target.fullRows,loadedAt:target.loadedAt}:target.previous;
+                calculate(target.previous,scores);
+            }
+            if(memo.has(selected)){Object.assign(target,memo.get(selected));return;}
             target.changes=null;target.scoreChanges=null;target.comparisonText='Reading history…';target.odHint='';
             const valid=()=>panel.isConnected&&version===comparisonEpoch&&model===target;
-            Promise.resolve().then(()=>cache.readHistory(currentURL,{
-                includeVillages:target.includeVillages,days:Number(selected),
-                fullLoadedAt:target.loadedAt,statsLoadedAt:target.statsLoadedAt||target.loadedAt
-            })).then(({records,stats})=>{
+            const pending=target.pendingPeriods??=new Map();
+            if(!pending.has(selected)){
+                pending.set(selected,Promise.resolve().then(()=>cache.readHistory(currentURL,{
+                    includeVillages:target.includeVillages,days:Number(selected),
+                    fullLoadedAt:target.loadedAt,statsLoadedAt:target.statsLoadedAt
+                })).then(({records,stats})=>calculate(records,stats)).finally(()=>pending.delete(selected)));
+            }
+            pending.get(selected).then(result=>{
                 if(!valid())return;
-                compareRankingSources(target,records,stats);
-                if(!records&&!stats)target.comparisonText='No matching history for this period';
-                updateSnapshotInfo();render();
+                Object.assign(target,result);updateSnapshotInfo();render();
             }).catch(()=>{
                 if(!valid())return;
                 target.comparisonText='Could not read saved history';render();
             });
+            return true;
         }
         compare.onchange=()=>{
             if(!model?.complete)return;
-            saveSettings();applyComparison();updateSnapshotInfo();render();
+            saveSettings();
+            const waiting=applyComparison();
+            updateSnapshotInfo();
+            if(waiting){
+                if(rowCache){
+                    rowCache.rows.clear();
+                    rowCache.changes=rowCache.scores=null;
+                }
+                comparison.textContent=model.comparisonText;
+                for(const delta of output.querySelectorAll('small[data-role$="-change"]'))delta.remove();
+            }else render();
         };
         const install=prepared=>{
-            model=prepared;
+            model=prepared;distanceOrder=null;
             if(model.complete)lastComplete=model;
-            applyComparison();updateSnapshotInfo();updateToday();render();updateActions();
+            diagnostics.show(model);applyComparison();updateSnapshotInfo();updateToday();render();updateActions();
         };
         const stop=()=>{clearTicker();controller?.abort();todayController?.abort();continentController?.abort();editionControls.abort();if(todayPhase==='loading')setToday('unavailable',null,'Today loading was cancelled.');};cancel.onclick=stop;close.onclick=()=>{columns.close();dates.hide();editionControls.close();epoch++;todayEpoch++;stop();dispose();panel.remove();};
         const readMap=async signal=>{
@@ -614,9 +730,11 @@
             const index=await continentLoader({url:new URL('/map/village.txt',currentURL).href,fetch:sharedFetch,signal});
             aborted(signal);return index;
         };
-        async function publishMap(index,loadedAt,signal){
+        async function publishMap(index,loadedAt,signal,ranking){
             ++continentVersion;
-            continentIndex={...index,loadedAt};continentPhase='ready';continentError='';page=0;updateSnapshotInfo();render();
+            continentIndex={...index,loadedAt};continentPhase='ready';continentError='';page=0;
+            if(ranking)install(ranking);
+            else {updateSnapshotInfo();render();}
             try{await continentCache.write(currentURL,index,loadedAt,{signal});tabs.send('map');}
             catch(error){if(signal.aborted)throw error;continentError='Not saved: '+error.message;}
             if(panel.isConnected)updateContinents();
@@ -630,7 +748,7 @@
             finally{if(panel.isConnected){if(continentPhase==='loading')continentPhase=continentIndex?'ready':'idle';updateContinents();}}
         };
         quick.onclick=async()=>{
-            if(isBusy()||!panel.isConnected||!lastComplete?.saved||!lastComplete.rows.length)return;
+            if(isBusy()||worldBlocked()||!panel.isConnected||!quickReady()||!approved('quick'))return;
             const source=lastComplete,version=++epoch;
             controller=new AbortController();
             const run=controller,signal=run.signal;
@@ -639,10 +757,22 @@
             notice('');updateActions();
             let committed=false;
             try{
+                try{
+                    await cache.checkQuick(currentURL,{includeVillages:source.includeVillages,fullLoadedAt:source.loadedAt,signal});
+                }catch(error){
+                    if(signal.aborted)throw error;
+                    pendingSync.add('scores');
+                    notice('Saved ranking changed or is unavailable. No hourly refresh used. '+error.message);
+                    return;
+                }
+                if(!active()||!modeMatches())return;
                 await claimWorldRefresh(signal);
                 const {rows}=await collectPlayerScores(source.fullRows,{
                     signal,pace:()=>waitForPanelPace(signal,requestDelay),fetch:sharedFetch,url:currentURL,progress,strict:true
                 });
+                if(!rows.some(row=>PLAYER_SNAPSHOT_SCORES.some(key=>validSnapshotScore(row[key])))){
+                    throw new Error('The public files contain no scores for the saved players.');
+                }
                 progress('village map');
                 const index=await readMap(signal);
                 if(!active())return;
@@ -651,9 +781,9 @@
                 await cache.writeQuick(currentURL,rows,loadedAt,{includeVillages:source.includeVillages,fullLoadedAt:source.loadedAt,signal});
                 committed=true;tabs.send('quick');
                 if(!active())return;
-                install(prepare(rows,{complete:true,cached:source.cached,loadedAt:source.loadedAt,saved:true,includeVillages:source.includeVillages,
-                    previous:source.previous,fullRows:source.fullRows,statsLoadedAt:loadedAt}));
-                await publishMap(index,loadedAt,signal);
+                const ranking=prepare(rows,{complete:true,cached:source.cached,loadedAt:source.loadedAt,saved:true,includeVillages:source.includeVillages,
+                    previous:source.previous,fullRows:source.fullRows,statsLoadedAt:loadedAt});
+                await publishMap(index,loadedAt,signal,ranking);
                 if(active())status.textContent='Updated statistics and map · '+rows.length.toLocaleString()+' players';
             }catch(error){
                 if(panel.isConnected&&epoch===version)status.textContent=committed?'Statistics saved. Map save interrupted.':
@@ -664,14 +794,15 @@
             }
         };
         continentRefresh.onclick=async()=>{
-            if(controller||todayController||continentController||editionControls.busy||!panel.isConnected)return;
+            if(isBusy()||worldBlocked()||!panel.isConnected)return;
             if(EDITION.worldRefreshInterval&&!lastComplete){continentError='Load rankings first; their collection includes map data.';updateContinents();return;}
+            if(!approved('map'))return;
             const runController=new AbortController();continentController=runController;updateActions();
             const active=()=>panel.isConnected&&continentController===runController&&!runController.signal.aborted;
             try{if(EDITION.worldRefreshInterval)await claimWorldRefresh(runController.signal);await refreshContinents(runController,active);}catch(error){if(panel.isConnected){continentError=error.message;updateContinents();}}finally{if(continentController===runController)continentController=null;if(panel.isConnected)updateActions();}
         };
         const startToday=async()=>{
-            if(controller||todayController||continentController||editionControls.busy||!panel.isConnected)return;
+            if(isBusy()||!panel.isConnected)return;
             const runEpoch=epoch,token=++todayEpoch,runDelay=requestDelay,runController=new AbortController();todayController=runController;todayEnabled=true;setToday('loading');updateActions();
             const current=()=>panel.isConnected&&epoch===runEpoch&&todayEpoch===token&&todayController===runController&&!runController.signal.aborted;
             try{
@@ -684,7 +815,7 @@
         };
         todayRefresh.onclick=startToday;
         const startLoad=async()=>{
-            if(isBusy()||worldGateError||worldGatePending||Date.now()<worldNextAllowedAt||!panel.isConnected)return;
+            if(isBusy()||worldBlocked()||!panel.isConnected||!approved('full'))return;
             const runEpoch=++epoch,runIncludeVillages=includeVillages.checked,runDelay=requestDelay,runMaximum=requestMaximum;notice('');refreshing=Boolean(lastComplete);
             const todayToken=++todayEpoch,todayValues=new Map();let todayFailed=false;setToday('loading');
             if(!lastComplete){model=null;render();snapshotInfo.hidden=true;}
@@ -723,7 +854,7 @@
                         aborted(runController.signal);
                         const data=await todayLoader({url:current.href,delay:runDelay,initialValues:todayValues,fetch:sharedFetch,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,clock:()=>window.performance.now()});
                         if(active()&&todayEpoch===todayToken)setToday('ready',data);
-                    }catch(error){if(runController.signal.aborted)throw error;todayFailed=true;if(active()&&todayEpoch===todayToken)setToday('unavailable',null,error.message);}
+                    }catch(error){if(runController.signal.aborted||error.code==='RATE_LIMITED')throw error;todayFailed=true;if(active()&&todayEpoch===todayToken)setToday('unavailable',null,error.message);}
                 }
                 aborted(runController.signal);if(!active())return;
                 const scores=await collectPlayerScores(rows,{
@@ -733,10 +864,21 @@
                 const unavailable=scores.unavailable;rows=scores.rows;
                 aborted(runController.signal);if(!active())return;
                 const baseline=lastComplete?.complete&&lastComplete.includeVillages===runIncludeVillages?{rows:lastComplete.fullRows,loadedAt:lastComplete.loadedAt,includeVillages:runIncludeVillages,saved:lastComplete.saved}:null;
-                const loadedAt=Date.now();let prepared=prepare(rows,{complete:true,cached:false,loadedAt,saved:false,includeVillages:runIncludeVillages,previous:baseline});
+                const loadedAt=Date.now(),prepared=prepare(rows,{complete:true,cached:false,loadedAt,saved:false,includeVillages:runIncludeVillages,previous:baseline});
                 progressText='Saving complete ranking snapshot.';updateStatus();
-                try {const written=await cache.write(current.href,rows,loadedAt,{complete:true,includeVillages:runIncludeVillages,signal:runController.signal});tabs.send('full');prepared=prepare(rows,{complete:true,cached:false,loadedAt,saved:true,includeVillages:runIncludeVillages,previous:written&&Object.hasOwn(written,'previous')?written.previous:baseline});}
-                catch(error){if(runController.signal.aborted)throw error;notice(`Cache could not be saved: ${error.message}. Fresh results are available; any previous saved snapshot remains unchanged.`);}
+                try {
+                    const written=await cache.write(current.href,rows,loadedAt,{complete:true,includeVillages:runIncludeVillages,signal:runController.signal});
+                    if(written&&Object.hasOwn(written,'previous')){
+                        prepared.previous=matchingPrevious({complete:true,includeVillages:runIncludeVillages,previous:written.previous});
+                    }
+                    prepared.saved=true;
+                    tabs.send('full');
+                }
+                catch(error){
+                    if(error.code==='STALE_RANKING_SNAPSHOT'){pendingSync.add('scores');throw error;}
+                    if(runController.signal.aborted)throw error;
+                    notice(`Cache could not be saved: ${error.message}. Fresh results are available; any previous saved snapshot remains unchanged.`);
+                }
                 aborted(runController.signal);if(!active())return;
                 refreshing=false;install(prepared);clearTicker();
                 status.textContent=`Complete: ${rows.length.toLocaleString()} players. Loaded in ${elapsed()} (${runDelay} ms interval; max ${runMaximum} requests).${unavailable.length?' '+unavailable.join(' '):''}`;
@@ -758,21 +900,38 @@
         });
         opening=false;
         updateActions();
-        const restoreCached=async(startup=false,fromTab=false)=>{
-            const hydrationEpoch=epoch,requested=fromTab&&lastComplete?lastComplete.includeVillages:includeVillages.checked;
+        const restoreCached=async(startup=false,fromTab=false,force=false)=>{
+            const hydrationEpoch=epoch,requested=includeVillages.checked,version=++restoreVersion;
+            restoring=true;updateActions();
             try {
                 let saved=await cache.read(currentURL,{includeVillages:requested});
-                if(startup&&!saved&&requested&&panel.isConnected&&epoch===hydrationEpoch&&!controller)saved=await cache.read(currentURL,{includeVillages:false});
-                if(!saved||!panel.isConnected||epoch!==hydrationEpoch||controller)return;
-                if(fromTab&&lastComplete&&(saved.loadedAt<lastComplete.loadedAt||
+                if((startup||fromTab)&&!saved&&requested&&panel.isConnected&&epoch===hydrationEpoch&&!controller)saved=await cache.read(currentURL,{includeVillages:false});
+                if(!saved||!panel.isConnected||version!==restoreVersion||epoch!==hydrationEpoch||controller)return;
+                if(!force&&fromTab&&lastComplete&&lastComplete.includeVillages===(saved.includeVillages!==false)&&(saved.loadedAt<lastComplete.loadedAt||
                     saved.loadedAt===lastComplete.loadedAt&&(saved.quick?.loadedAt||saved.loadedAt)<=(lastComplete.statsLoadedAt||lastComplete.loadedAt)))return;
                 const rows=saved.quick?overlayScores(saved.rows,saved.quick.rows):saved.rows;
                 install(prepare(rows,{complete:true,cached:true,loadedAt:saved.loadedAt,saved:true,includeVillages:saved.includeVillages!==false,
                     previous:saved.previous,fullRows:saved.rows,statsLoadedAt:saved.quick?.loadedAt}));
                 status.textContent=`Cached · ${saved.rows.length.toLocaleString()} players`;
-            } catch(error){if(panel.isConnected&&epoch===hydrationEpoch&&!controller)notice(`Saved rankings unavailable: ${error.message}. Manual loading is still available.`);}
+            } catch(error){if(panel.isConnected&&version===restoreVersion&&epoch===hydrationEpoch&&!controller)notice(`Saved rankings unavailable: ${error.message}. Manual loading is still available.`);}
+            finally{if(version===restoreVersion){restoring=false;if(panel.isConnected)updateActions();}}
         };
-        includeVillages.onchange=()=>{if(controller||todayController||continentController||editionControls.busy)return;saveSettings();epoch++;updateSnapshotInfo();restoreCached();};
+        includeVillages.onchange=()=>{if(isBusy())return;saveSettings();epoch++;updateSnapshotInfo();restoreCached();};
+        diagnostics.clear.onclick=async()=>{
+            if(isBusy()||restoring||diagnostics.clear.disabled||!panel.isConnected||!modeMatches())return;
+            const {includeVillages:mode,loadedAt}=lastComplete;
+            if(!window.confirm('Delete older comparison history for this world with village counts '+(mode?'on':'off')+
+                '? This cannot be undone. Your current ranking, latest Quick scores, map, Today and cooldown will stay.'))return;
+            cleaning=true;updateActions();
+            try{
+                await cache.clearHistory(currentURL,{includeVillages:mode,fullLoadedAt:loadedAt});
+                tabs.send('cleanup');
+                if(panel.isConnected)await restoreCached();
+                diagnostics.feedback.textContent='Older history cleared.';
+            }catch(error){
+                diagnostics.feedback.textContent='History unchanged. '+error.message;
+            }finally{cleaning=false;if(panel.isConnected)updateActions();}
+        };
         const restoreMap=async()=>{
             const version=continentVersion;
             try{
@@ -786,13 +945,14 @@
         const pendingSync=new Set();
         function syncTabs(){
             if(!panel.isConnected||isBusy())return;
-            if(pendingSync.delete('scores'))restoreCached(false,true);
+            const cleanup=pendingSync.delete('cleanup');
+            if(pendingSync.delete('scores')||cleanup)restoreCached(false,true,cleanup);
             if(pendingSync.delete('map'))restoreMap();
         }
         const tabs=connectRecordsTabs(window,type=>{
             if(!panel.isConnected)return;
             if(type==='gate'){readWorldAvailability();return;}
-            pendingSync.add(type==='map'?'map':'scores');
+            pendingSync.add(type==='map'||type==='cleanup'?type:'scores');
             syncTabs();
         });
         function onFocus(){
@@ -807,7 +967,7 @@
             if(disposed)return;
             disposed=true;
             if(worldTimer!==null)window.clearTimeout(worldTimer);
-            worldTimer=null;tabs.close();tableFit.close();stopToday?.();
+            worldTimer=null;cancelRadius();tabs.close();tableFit.close();stopToday?.();
             window.removeEventListener('focus',onFocus);
             lifetime?.disconnect();
         };

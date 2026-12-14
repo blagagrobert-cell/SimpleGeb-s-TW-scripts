@@ -24,7 +24,7 @@ function page(rows,type) {
 }
 async function loaded(rows,player) {
  const dom=new JSDOM('<div id="content_value"></div>',{url:base,runScripts:'outside-only'});let requests=0;
- dom.window.indexedDB=new IDBFactory();
+ dom.window.indexedDB=new IDBFactory();dom.window.confirm=()=>true;
  if(player)dom.window.game_data={player};
  dom.window.fetch=async url=>{
   requests++;

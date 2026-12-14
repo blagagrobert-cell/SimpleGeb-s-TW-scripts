@@ -320,3 +320,11 @@ The review packet verifies the frozen Library file separately. These checks do n
 The 66 focused tests covered same-day restoration after closing and reopening the panel, original collection age, zero values, later page changes, failed refreshes, identity and server-day boundaries, invalid local storage, the author credit and unchanged table points. These tests included both generated editions. The personal cache stays separate from the public ranking cache.
 
 A synthetic offline Chromium preview refreshed the personal row, closed the panel and reopened it at viewport widths of 838 and 395 pixels. It checked the **Cached** timestamp and **Made by Simple Geb** credit with no opening requests or horizontal overflow in either view. No live game session was used.
+
+## v0.10.16 integrity, local diagnostics and rendering
+
+Scoped checks covered village-mode changes, stale-tab preflight, confirmation cancellation, shared cooldown migration and recovery, request cleanup, rate limiting, sparse history retention, rejection of older full writes, rollback after failed updates, and Today validation and timing across midnight. Tests also checked that the history summary matches the selected mode and that clearing older history preserves current records, Quick scores and the cooldown.
+
+An offline Chromium exercise used 3,996 synthetic players, the distance filter and a 250-row page. Typing 1, 10, 100 and 1000 in one burst produced one deferred ranking update, compared with four immediate rebuilds in v0.10.15. Paging kept the table and headings mounted. The first visit to another 250-row page still required rendering those rows. Timing varies by machine, game styles and browser.
+
+At 838 and 395 viewport pixels, opening both Record information and Settings showed coverage, baseline availability, estimated storage and history cleanup without horizontal overflow. The exercise declined and then confirmed cleanup on disposable synthetic data, verified one remaining full snapshot and confirmed that the shared cooldown stayed active. These checks did not contact a game world. The submission packet separately verifies the exact standalone Library file.

@@ -61,7 +61,7 @@ async function loadOnce(panel){
 }
 test('browser UI starts empty and renders definitive totals on completion',async()=>{
  const dom=new JSDOM('<div id="content_value"></div>',{url:base,runScripts:'outside-only'});
- dom.window.indexedDB=new IDBFactory();
+ dom.window.indexedDB=new IDBFactory();dom.window.confirm=()=>true;
  dom.window.fetch=async(url)=>({ok:true,url,text:async()=>page([['1','100']],'',new URL(url).searchParams.get('type'))});
  dom.window.eval(fs.readFileSync('scripts/combined-records.js','utf8'));
  const panel=dom.window.document.getElementById('sg-combined-records'); assert.ok(panel);
@@ -93,7 +93,7 @@ test('rejects pagination gaps instead of claiming complete results',()=>{
 
 async function loadedUI(rows, {lootRows=rows, villageRows=[], player, transformHTML=html=>html}={}) {
  const dom=new JSDOM('<div id="content_value"></div>',{url:base,runScripts:'outside-only'});
- dom.window.indexedDB=new IDBFactory();
+ dom.window.indexedDB=new IDBFactory();dom.window.confirm=()=>true;
  if(player) dom.window.game_data={player};
  let requests=0;const urls=[];
  dom.window.fetch=async(url)=>{

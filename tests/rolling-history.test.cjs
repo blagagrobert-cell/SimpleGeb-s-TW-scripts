@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {IDBFactory}=require('fake-indexeddb');
+const {IDBFactory,IDBKeyRange}=require('fake-indexeddb');
 const {createRankingCache,compareSnapshots}=require('../scripts/combined-records.js');
 const base='https://world.invalid/game.php?village=7&t=secret&screen=ranking&mode=in_a_day';
 const world=new URL(base).origin,start=Date.UTC(2026,9,1,12),hour=3600000,day=24*hour;
@@ -11,7 +11,7 @@ function roster(value){
         loot:10,scavenge:value+i,total:10+value+i,villages:3,scavengeDate:'today',lootDate:'yesterday',villagesDate:'yesterday'}));
 }
 function setup(){
-    const indexedDB=new IDBFactory(),cache=createRankingCache({indexedDB,setTimeout,clearTimeout});
+    const indexedDB=new IDBFactory(),cache=createRankingCache({indexedDB,IDBKeyRange,setTimeout,clearTimeout});
     const full=(time,value=10,includeVillages=true)=>cache.write(base,roster(value),time,{complete:true,includeVillages});
     const quick=(fullLoadedAt,time,value,includeVillages=true)=>cache.writeQuick(base,[score('1',value),score('2',value+1)],time,{fullLoadedAt,includeVillages});
     const history=(fullLoadedAt,statsLoadedAt=fullLoadedAt,days=1,includeVillages=true)=>cache.readHistory(base,{fullLoadedAt,statsLoadedAt,days,includeVillages});
@@ -188,4 +188,163 @@ test('aborting inside a quick transaction preserves prior scores and rolls back 
     }finally{indexedDB.open=open;}
     assert.deepEqual(await raw(store=>store.getAll()),before);
     assert.equal((await cache.read(base)).quick.loadedAt,start+hour);
+});
+
+test('thinning preserves the only observations bridging sparse 24-hour lookup windows',async()=>{
+    const now=Date.UTC(2026,11,14,6);
+    for(const days of [7,30]){
+        const {full,history}=setup();
+        for(const offset of [26,3,-2,-48])await full(now-days*day-offset*hour);
+        await full(now);
+        const {records,stats}=await history(now,now,days);
+        assert.equal(records?.loadedAt,now-days*day-3*hour);
+        assert.equal(stats?.loadedAt,records.loadedAt);
+    }
+});
+
+test('older or repeated full writes cannot rotate a newer full snapshot or delete a quick overlay',async()=>{
+    const {full,quick,raw}=setup();
+    await full(start);
+    await assert.rejects(full(start,50),{code:'STALE_RANKING_SNAPSHOT'});
+    await quick(start,start+2*hour,20);
+    const before=await raw(store=>store.getAll());
+    for(const stamp of [start-hour,start,start+hour,start+2*hour]){
+        await assert.rejects(full(stamp,99),{code:'STALE_RANKING_SNAPSHOT'});
+    }
+    assert.deepEqual(await raw(store=>store.getAll()),before);
+});
+
+test('quick preflight checks a nonempty saved roster for the exact world, mode and timestamp',async()=>{
+    const {cache,full,raw}=setup();
+    const check=(fullLoadedAt,includeVillages=true)=>cache.checkQuick(base,{includeVillages,fullLoadedAt});
+    await assert.rejects(check(start));
+    await full(start);
+    await check(start);
+    await assert.rejects(check(start,false));
+    await assert.rejects(check(start+1));
+    await assert.rejects(cache.checkQuick('https://another.invalid/',{fullLoadedAt:start}));
+    await full(start+day);
+    await assert.rejects(check(start));
+    const broken=await raw(store=>store.get(world));
+    broken.rows[0].total=-1;
+    await raw(store=>store.put(broken,world));
+    await assert.rejects(check(start+day));
+    await cache.write(base,[],start+2*day,{complete:true});
+    await assert.rejects(check(start+2*day));
+});
+
+test('description counts distinct observations and selects the same independent period dates as history',async()=>{
+    const {cache,full,quick,history}=setup();
+    const now=start+30*day;
+    for(const days of [30,7,1,0]){
+        await full(now-days*day);
+        await quick(now-days*day,now-days*day+hour,20);
+    }
+    const stamps={fullLoadedAt:now,statsLoadedAt:now+hour};
+    const summary=await cache.describe(base,stamps);
+    assert.equal(summary.count,8);
+    assert.equal(summary.oldestAt,start);
+    assert.ok(Number.isSafeInteger(summary.bytes)&&summary.bytes>0);
+    for(const days of [1,7,30]){
+        const {records,stats}=await history(now,now+hour,days);
+        assert.deepEqual(summary.periods[days],{records:records.loadedAt,stats:stats.loadedAt});
+        assert.deepEqual(summary.periods[days],{records:now-days*day,stats:now-days*day+hour});
+    }
+    const none=await cache.describe(base,{...stamps,includeVillages:false});
+    assert.equal(none.count,0);
+    assert.equal(none.oldestAt,null);
+    assert.equal(none.bytes,0);
+    assert.deepEqual(none.periods[1],{records:null,stats:null});
+    assert.equal((await cache.describe(base,{...stamps,statsLoadedAt:null})).periods[1].stats,null);
+    const missing=await history(now,null);
+    assert.equal(missing.stats,null);
+    assert.equal(missing.records.loadedAt,now-day);
+});
+
+test('description uses metadata, and a period read loads only the selected compact observations',async()=>{
+    const {cache,indexedDB,full,quick,history}=setup();
+    await full(start);
+    await quick(start,start+hour,12);
+    await full(start+day);
+    await quick(start+day,start+day+hour,14);
+    const open=indexedDB.open.bind(indexedDB),reads=[];
+    indexedDB.open=(...args)=>{
+        const request=open(...args);
+        request.addEventListener('success',()=>{
+            const db=request.result,transaction=db.transaction.bind(db);
+            db.transaction=(...args)=>{
+                const tx=transaction(...args),getStore=tx.objectStore.bind(tx);
+                tx.objectStore=name=>{
+                    const store=getStore(name),get=store.get.bind(store);
+                    store.get=key=>{reads.push(key);return get(key);};
+                    return store;
+                };
+                return tx;
+            };
+        });
+        return request;
+    };
+    try{
+        await cache.describe(base,{fullLoadedAt:start+day,statsLoadedAt:start+day+hour});
+        assert.deepEqual(reads,[world+'|history']);
+        reads.length=0;
+        await history(start+day,start+day+hour);
+        assert.deepEqual(reads,[world+'|history',[world,start+hour],[world,start]]);
+    }finally{indexedDB.open=open;}
+});
+
+test('history clearing preserves current full and quick, excludes other modes and rejects stale or aborted requests',async()=>{
+    const {cache,full,quick,raw,history}=setup();
+    const other='https://other.invalid';
+    await full(start);
+    await quick(start,start+hour,20);
+    await full(start+day);
+    await quick(start+day,start+day+hour,30);
+    await full(start,40,false);
+    await full(start+day,41,false);
+    await cache.write(other,roster(70),start,{complete:true});
+    const {previous,...current}=await cache.read(base);
+    const before=await raw(store=>store.getAll());
+    await assert.rejects(cache.clearHistory(base,{fullLoadedAt:start}));
+    await assert.rejects(cache.clearHistory(base,{fullLoadedAt:start+day,signal:AbortSignal.abort()}));
+    assert.deepEqual(await raw(store=>store.getAll()),before);
+    await cache.clearHistory(base,{fullLoadedAt:start+day});
+    assert.deepEqual(await cache.read(base),current);
+    assert.equal((await cache.read(base,{includeVillages:false})).previous.loadedAt,start);
+    assert.equal((await cache.read(other)).loadedAt,start);
+    assert.deepEqual(await history(start+day,start+day+hour),{records:null,stats:null});
+    const summary=await cache.describe(base,{fullLoadedAt:start+day,statsLoadedAt:start+day+hour});
+    assert.equal(summary.count,2);
+    assert.equal(summary.oldestAt,start+day);
+    assert.equal(await raw(store=>store.get([world,start])),undefined);
+    assert.equal(await raw(store=>store.get([world,start+hour])),undefined);
+    await full(start+2*day,50);
+    assert.equal((await cache.read(base)).previous.loadedAt,start+day);
+});
+
+test('legacy history is described and cleared without requiring a new collection',async()=>{
+    const {cache,raw}=setup();
+    const initial={schema:1,world,complete:true,loadedAt:start,rows:roster(10)};
+    await raw(store=>store.put({...initial,loadedAt:start+day,previous:initial},world));
+    const summary=await cache.describe(base,{fullLoadedAt:start+day});
+    assert.equal(summary.count,2);
+    assert.deepEqual(summary.periods[1],{records:start,stats:start});
+    await cache.clearHistory(base,{fullLoadedAt:start+day});
+    assert.equal((await cache.read(base)).previous,undefined);
+    assert.equal((await cache.describe(base,{fullLoadedAt:start+day})).count,1);
+    assert.doesNotMatch(JSON.stringify(await raw(store=>store.getAll())),/secret|href|village=/);
+});
+
+test('the first new full write carries forward a previous full omitted from an older compact index',async()=>{
+    const {full,history,raw}=setup();
+    await full(start);
+    await full(start+hour);
+    const key=world+'|history',index=await raw(store=>store.get(key));
+    delete index.indexedFull;
+    index.entries.pop();
+    await raw(store=>{store.delete([world,start]);return store.put(index,key);});
+    await full(start+day);
+    const {records,stats}=await history(start+day);
+    assert.equal(records?.loadedAt,start);
+    assert.equal(stats?.loadedAt,start);
 });

@@ -127,8 +127,16 @@ test('sorting covers every filtered page, returns to page one and keeps self nav
     assert.equal(field('search').value,'Marked');
     assert.equal(field('tribe-only').checked,true);
     assert.deepEqual(ranks(),Array.from({length:25},(_,i)=>27-i));
+    const currentTable=field('view').ownerDocument.querySelector('[data-role=ranking-table]');
+    const header=currentTable.tHead,first=currentTable.tBodies[0].rows[0];
     action('self').click();
     assert.equal(field('page-number').value,'2');
+    assert.deepEqual(ranks(),[2,1]);
+    assert.ok(currentTable.isConnected);
+    assert.equal(currentTable.tHead,header);
+    action('previous').click();
+    assert.equal(currentTable.tBodies[0].rows[0],first);
+    action('next').click();
     assert.deepEqual(ranks(),[2,1]);
     sort('rank','ascending');
     assert.equal(field('page-number').value,'1');

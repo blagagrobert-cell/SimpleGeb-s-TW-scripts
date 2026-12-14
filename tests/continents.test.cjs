@@ -4,8 +4,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const {indexedDB}=require('fake-indexeddb');
-const file=__dirname+'/../src/shared/continents.js';
-const source=fs.existsSync(file)?fs.readFileSync(file,'utf8'):'';
+const source=['requests','continents'].map(name=>fs.readFileSync(__dirname+'/../src/shared/'+name+'.js','utf8')).join('\n');
 const api=vm.runInNewContext('(function(){'+source+'\nreturn {parseContinentVillages,loadContinents,createContinentCache,nearestVillageDistances};})()', {URL,AbortController,TextDecoder,setTimeout,clearTimeout});
 const plain=x=>JSON.parse(JSON.stringify(x));
 const row=(id,x,y,owner)=>[id,'Town+gate',x,y,owner,113,21].join(',');
@@ -65,6 +64,24 @@ test('streamed body rejects oversized data and is cancelled',async()=>{
  const reader={read:async()=>({done:false,value:new Uint8Array(1024*1024)}),cancel:async()=>{cancelled=true;},releaseLock(){}};
  await assert.rejects(api.loadContinents({url,fetch:async()=>response('',{body:{getReader:()=>reader}})}),/large|size/i);
  assert.equal(cancelled,true);
+});
+test('invalid streamed data closes its reader before the failed request releases its slot',async()=>{
+ let signal;
+ const events=[],reader={
+  read:async()=>({done:false,value:new Uint8Array([0xff])}),
+  cancel:async()=>{await new Promise(setImmediate);events.push('cancelled');},
+  releaseLock:()=>events.push('released')
+ };
+ await assert.rejects(api.loadContinents({url,fetch:async(_,options)=>{
+  signal=options.signal;
+  return response('',{body:{getReader:()=>reader}});
+ }}),/encoded|encoding/i);
+ assert.equal(signal.aborted,true);
+ assert.deepEqual(events,['cancelled','released']);
+});
+test('a stalled error body cannot hide a rate limit when the deadline expires',async()=>{
+ const paused=response('',{ok:false,status:429,body:{cancel:()=>new Promise(()=>{})}});
+ await assert.rejects(api.loadContinents({url,fetch:async()=>paused,timeoutMs:10}),{code:'RATE_LIMITED'});
 });
 test('cache persists only sanitized memberships and packed public positions and isolates origins',async()=>{
  const cache=api.createContinentCache({indexedDB,setTimeout,clearTimeout});

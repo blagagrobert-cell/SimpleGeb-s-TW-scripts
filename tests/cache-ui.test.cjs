@@ -42,7 +42,7 @@ test('unavailable storage and failed cache writes do not hide fresh complete res
 
 test('real IndexedDB UI round trip restores a complete snapshot without invoking the loader',async()=>{
  const {IDBFactory}=require('fake-indexeddb'),factory=new IDBFactory();
- const first=new JSDOM('<div id="content_value"></div>',{url:base});first.window.indexedDB=factory;first.window.fetch=()=>{throw new Error('unexpected network');};
+ const first=new JSDOM('<div id="content_value"></div>',{url:base});first.window.indexedDB=factory;first.window.confirm=()=>true;first.window.fetch=()=>{throw new Error('unexpected network');};
  source.mount(first.window,undefined,async()=>[record(1)]);const panel=first.window.document.getElementById('sg-combined-records');
  let second;
  try {

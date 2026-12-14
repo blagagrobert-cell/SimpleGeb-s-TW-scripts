@@ -13,7 +13,7 @@ test('Library opening is local-only, ignores development preferences and retains
  const dom=new JSDOM('<div id="content_value"></div><table id="in_a_day_ranking_table"></table>',{url:base});let todayCalls=0,worldCalls=0,captured;
  try{
   dom.window.game_data={world:'zz1',player:{id:1,ally:0}};
-  dom.window.indexedDB=new IDBFactory();
+  dom.window.indexedDB=new IDBFactory();dom.window.confirm=()=>true;
   dom.window.localStorage.setItem('sg-combined-records:settings:v1:https://zz1.tribalwars.works:zz1',JSON.stringify({version:1,pageSize:25,view:'players',tribeOnly:false,selectedTribe:'',includeVillages:true,requestDelay:25,requestMaximum:64}));
   dom.window.fetch=()=>{throw Error('Opening candidate must not read any page');};
   source.mount(dom.window,{read:async()=>null,write:async()=>{}},async options=>{worldCalls++;captured=options;return [];},async()=>{todayCalls++;return {total:20,loot:10,scavenge:10,villages:10,date:'2026-12-03',time:'12:00:00'};});
