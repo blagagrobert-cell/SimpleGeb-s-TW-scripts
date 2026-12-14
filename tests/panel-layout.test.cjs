@@ -65,8 +65,8 @@ test('empty map metadata and unavailable search rows reserve no space, while mes
 test('open metadata and result paragraphs use controlled margins without changing compact info paragraphs',async()=>{
  const {dom,panel}=await setup();try{
  assert.equal(role(panel,'continent-info').querySelector('p').style.margin,'6px 0px');assert.equal(role(panel,'record-info').querySelector('p').style.margin,'4px 0px');assert.equal(role(panel,'today-comparison-info').querySelector('p').style.margin,'4px 0px');
- const search=field(panel,'search');search.value='No matching player';role(panel,'search-form').dispatchEvent(new dom.window.Event('submit',{cancelable:true}));assert.equal(role(panel,'search-results').style.margin,'6px 0px');const empty=[...panel.querySelectorAll('p')].find(p=>p.textContent.startsWith('No matching players.'));assert.ok(empty);assert.equal(empty.style.margin,'6px 0px');
- const view=field(panel,'view');view.value='tribes';view.dispatchEvent(new dom.window.Event('change'));const tribeNote=[...panel.querySelectorAll('p')].find(p=>p.textContent.startsWith('Totals sum'));assert.ok(tribeNote);assert.equal(tribeNote.style.margin,'6px 0px');
+ const search=field(panel,'search');search.value='No matching player';role(panel,'search-form').dispatchEvent(new dom.window.Event('submit',{cancelable:true}));assert.ok(role(panel,'search-form').contains(role(panel,'search-results')));const empty=[...panel.querySelectorAll('p')].find(p=>p.textContent.startsWith('No matching players.'));assert.ok(empty);assert.equal(empty.style.margin,'6px 0px');
+ const view=field(panel,'view');view.value='tribes';view.dispatchEvent(new dom.window.Event('change'));const tribeNote=[...panel.querySelectorAll('p')].find(p=>p.textContent.startsWith('Totals sum'));assert.ok(tribeNote);assert.ok(role(panel,'record-info').contains(tribeNote));
  }finally{dom.window.close();}
 });
 
@@ -87,5 +87,25 @@ test('compact toolbar keeps the same actions, one editable page number and a ful
   assert.deepEqual([...today.querySelectorAll('th')].map(th=>th.textContent),['Player','Total','Plundered','Villages plundered','Scavenged']);
   assert.ok(role(panel,'today-heading').contains(action(panel,'refresh-today')));
   assert.equal(role(panel,'ranking-scroll').style.overflowX,'auto');
+ }finally{dom.window.close();}
+});
+
+test('switching views keeps the same status actions and puts tribe counts in the filter slots',async()=>{
+ const {dom,panel}=await setup({index:{continents:['54'],players:{1:['54']},loadedAt:1700000000000}});
+ try{
+  const line=role(panel,'status-line'),view=field(panel,'view');
+  const controls=[...line.querySelectorAll('details')];
+  const comparison=role(panel,'snapshot-comparison').textContent;
+  assert.equal(controls.length,3);
+  assert.match(role(panel,'od-note').textContent,/main Refresh/);
+  assert.match(panel.querySelector('button[data-sort="oda"]').title,/two recorded values/);
+  for(const name of ['tribes','players']){
+   view.value=name;view.dispatchEvent(new dom.window.Event('change'));
+   assert.equal(role(panel,'snapshot-comparison').textContent,comparison);
+   for(const action of controls){assert.ok(line.contains(action));assert.equal(action.hidden,false);}
+   assert.ok(role(panel,'filter-row').contains(role(panel,'tribe-stats')));
+   assert.equal(role(panel,'tribe-stats').hidden,name==='players');
+   assert.ok(role(panel,'record-info').contains(role(panel,'tribe-note')));
+  }
  }finally{dom.window.close();}
 });

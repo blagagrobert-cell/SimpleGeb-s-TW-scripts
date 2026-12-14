@@ -300,3 +300,9 @@ Offline tests verify a separate unchecked **Within distance** checkbox and a rad
 A local Chromium preview used the development bundle, synthetic data and approximate game styles with network access blocked. At viewport widths of 945, 675 and 395 pixels the Today section filled its container and no document overflow was measured. At 945 pixels the sample player ranking fit with distance both off and on. Narrower screens retained horizontal scrolling within the ranking table. The preview also covered expanded settings. Live styles and actual data can change wrapping.
 
 Focused tests cover the grouped actions and disclosures, full-width Today table, editable page indicator, navigation, focus preservation, filters, date controls and cached comparisons. Exact Library validation is recorded in the review packet.
+
+## v0.10.13 ranking controls and view alignment
+
+The 79 focused tests covered sorting, filters, snapshot comparisons, the two views, navigation and related build and layout checks. A local Chromium preview used synthetic data and approximate game styles with network access blocked. The view selector, search, pagination, status controls and first ranking row stayed aligned when switching between Players and Tribes across five layouts, including a legacy snapshot, distance mode and narrow screens.
+
+At 945 and 395 pixels, the preview exercised ODA range filtering, sort reversal, dismissal, clearing and tribe text matching without a network request. These checks cover the offline preview only. The review packet records the separate validation of the standalone Library file.

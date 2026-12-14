@@ -62,7 +62,7 @@ test('restored comparisons retain global deltas through filtering and tribe view
  assert.match(x.panel.querySelector('[data-role="snapshot-comparison"]').textContent,new RegExp(new Date(stamp).toLocaleString().replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
  const search=x.panel.querySelector('[data-field="search"]');search.value='P2';search.dispatchEvent(new x.dom.window.Event('input'));x.panel.querySelector('[data-role="search-form"]').dispatchEvent(new x.dom.window.Event('submit',{cancelable:true}));
  assert.deepEqual(changes(x.panel),[{name:'P2',rank:'↓1',total:'0'}]);
- const view=x.panel.querySelector('[data-field="view"]');view.value='tribes';view.dispatchEvent(new x.dom.window.Event('change'));assert.equal(changes(x.panel)[1].total,'-150');assert.match(x.panel.querySelector('[data-role="snapshot-comparison"]').textContent,/membership/);assert.ok([...x.panel.querySelectorAll('[data-role="rank-change"]')].every(element=>element.style.color===''));
+ const view=x.panel.querySelector('[data-field="view"]');view.value='tribes';view.dispatchEvent(new x.dom.window.Event('change'));assert.equal(changes(x.panel)[1].total,'-150');assert.match(x.panel.querySelector('[data-role="tribe-note"]').textContent,/membership/);assert.ok([...x.panel.querySelectorAll('[data-role="rank-change"]')].every(element=>element.style.color===''));
  }finally{x.dom.window.close();}
 });
 test('tribe changes include rank movement and new tribes based on independent complete rosters',()=>{

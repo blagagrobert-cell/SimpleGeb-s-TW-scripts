@@ -37,6 +37,8 @@ module.exports={
     "src/shared/defeated.js",
     "src/shared/details.js",
     "src/shared/layout.js",
+    "src/shared/sort.js",
+    "src/shared/columns.js",
     "src/shared/world-refresh.js",
     "src/shared/panel.js",
     "src/shared/exports.js",

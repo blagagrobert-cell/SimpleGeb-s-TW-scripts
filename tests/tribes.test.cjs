@@ -42,7 +42,7 @@ test('tribe view has global tribe percentages, listed player count and no aggreg
  const {dom,panel,requests}=await loaded([row(1,1,100,50,2),row(2,1,100,50,3),row(3,2,50,50,7),row(4,null,900,900)],{id:1,ally:1});
  try {
   assert.equal(panel.querySelector('[data-field="view"]').value,'players');
-  assert.ok([...panel.querySelectorAll('button:not([data-record-date])')].every(button=>button.classList.contains('btn')),'actions use the native brown style while record dates stay inline');
+  assert.ok([...panel.querySelectorAll('button:not([data-record-date],[data-sort],[data-filter])')].every(button=>button.classList.contains('btn')),'actions use the native brown style while record dates stay inline');
   view(dom,panel,'tribes');
   assert.deepEqual([...panel.querySelectorAll('thead th')].map(e=>e.textContent),['Rank','Tribe','Combined total','Plundered record','Villages plundered','Scavenged record','Players listed']);
   const rows=panel.querySelectorAll('tbody tr');assert.equal(rows.length,2);

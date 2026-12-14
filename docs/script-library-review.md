@@ -2,7 +2,7 @@
 
 ## Identity and status
 
-Simple Geb prepared [Combined daily records v0.10.12](submissions/combined-daily-records-v0.10.12/README.md) on `codex/combined-records` for review. The packet identifies the exact `scripts/library/combined-records.js` commit and SHA-256. Preparing it leaves `acceptance` and `live` unchanged. The author has yet to submit the candidate for approval.
+Simple Geb prepared [Combined daily records v0.10.13](submissions/combined-daily-records-v0.10.13/README.md) on `codex/combined-records` for review. The packet identifies the exact `scripts/library/combined-records.js` commit and SHA-256. Preparing it leaves `acceptance` and `live` unchanged. The author has yet to submit the candidate for approval.
 
 Shared modules and explicit edition entries under `src/` generate both standalone scripts. Use the Library file for submission. The development file `scripts/combined-records.js` includes a hosted launcher and Update feature for testing.
 
@@ -16,11 +16,15 @@ In the player view, **Points** appears between **Rank** and **Player**. The four
 
 These are public scores by player ID. The exports can lag the game or update at different times. The panel reads the total directly from its own export. These scores have no effect on resource totals, rank or tribe calculations.
 
-The viewer can also see their own points as displayed on the current game page. A local observer follows changes to `#rank_points` when available. It makes no requests and leaves the saved player points and snapshot comparisons untouched.
+The short **Points** label in the header displays the viewer’s score from the current game page. A local observer follows changes to `#rank_points` when available. It makes no requests and leaves the saved player points and snapshot comparisons untouched.
 
 Hover, focus or tap a player's plundered resources, villages plundered or scavenged resources to see that value's own record date. The three dates remain in the snapshot. The table no longer needs separate date columns.
 
-The grouped layout keeps primary loading actions in the header, Today above filters, and pagination directly above the ranking table. Settings holds village-count inclusion, interval and concurrency; Map data holds membership maintenance. Both disclosures start closed, preserve their state while browsing and keep failures visible. Layout changes do not change requests, algorithms or stored settings.
+The panel keeps loading actions in the header, Today above the filters and pagination directly above the ranking table. The status and filter rows stay aligned when switching between Players and Tribes. Settings holds village-count inclusion, interval and concurrency. Map data controls membership refresh.
+
+Ranking headers sort every matching record before pagination. Rank starts in ascending order. Selecting a score header puts the highest values first. Selecting it again reverses the order. Missing scores stay last and each row keeps its original rank number. The selected header exposes its sort direction to assistive technology.
+
+The funnel beside each available header opens a text match for names and tribes or inclusive numeric bounds for scores and other numbers. Multiple active filters combine with the existing search and view controls. Players and Tribes keep separate column filters. **Clear** resets the search and column filters for the current view. Filtering, sorting and paging use the loaded data without new requests.
 
 An Individual players continent dropdown intersects current village-export presence with tribe/search filters, preserving full player-wide records and global ranks/percentages. It defaults to All each launch, lists only populated continents and hides in Tribes. It is not a measurement of resources earned on a particular continent or historical ownership.
 

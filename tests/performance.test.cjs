@@ -74,7 +74,7 @@ test('header actions and wrapping filter controls sit above pagination and the t
  const h=ui();try {
   const loading=h.panel.querySelector('[data-action="load"]').onclick();h.finish();await settled(h,loading);
   const header=h.panel.querySelector('[data-role="header"]'),actions=h.panel.querySelector('[data-role="filter-row"]'),nav=h.panel.querySelector('[data-role="pagination"]'),table=h.panel.querySelector('table');
-  assert.ok(actions);assert.ok(nav);assert.equal(actions.style.display,'flex');assert.equal(actions.style.flexWrap,'wrap');assert.ok(actions.style.gap);
+  assert.ok(actions);assert.ok(nav);assert.equal(actions.style.display,'grid');assert.ok(actions.style.gap);
   for(const key of ['load','cancel','close'])assert.ok(header.contains(h.panel.querySelector(`[data-action="${key}"]`)));
   assert.ok(actions.contains(h.panel.querySelector('[data-field="view"]')));
   assert.ok(nav.compareDocumentPosition(table)&h.dom.window.Node.DOCUMENT_POSITION_FOLLOWING);

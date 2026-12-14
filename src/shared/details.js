@@ -10,9 +10,9 @@
             element.hidden=!validSnapshotScore(value);
             element.replaceChildren();
             if(element.hidden)return;
-            const label=document.createElement('span'),context=document.createElement('span');
-            context.textContent=' on this page';
-            label.append('Your points',context,' · ');
+            const label=document.createElement('span');
+            label.textContent='Points · ';
+            element.setAttribute('aria-label','Your points on the current page: '+value.toLocaleString());
             element.append(label,value.toLocaleString());
         };
         update();

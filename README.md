@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.10.12 submission packet](docs/submissions/combined-daily-records-v0.10.12/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
+The [v0.10.13 submission packet](docs/submissions/combined-daily-records-v0.10.13/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
 
 ## Combined daily records
 
@@ -46,7 +46,7 @@ javascript:(async function(){if(document.getElementById('sg-combined-records')){
 
 Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
 
-This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.10.12, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.10.13, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
 
 ### Quickbar installation and use
 
@@ -70,7 +70,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel title includes its running version, for example **Combined daily records v0.10.12**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
+The panel title includes its running version, for example **Combined daily records v0.10.13**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
 
 Use **Update** beside the version to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -144,9 +144,9 @@ The row always refers to your current player, including in Per tribe view or whe
 
 **Points** shows world points from the public `/map/player.txt` export. The four final columns show **ODA** (opponents defeated attacking), **ODD** (defending), **ODS** (supporting) and **OD total**. The script reads `kill_att.txt`, `kill_def.txt`, `kill_sup.txt` and `kill_all.txt` once each per nonempty ranking load. It joins them by player ID. The total comes directly from the published total ranking because the files can update at different times.
 
-Each score shows the signed change below its value when both complete snapshots contain that score for the same player, world and village-count setting. A reported zero displays as **0**. A dash means no value was available. Missing entries, failed exports and older snapshots without OD scores do not produce invented changes. The first OD comparison appears after two eligible loads. A v0.10.9 snapshot can already supply a points baseline.
+Each score shows the signed change below its value when both complete snapshots contain that score for the same player, world and village-count setting. A reported zero displays as **0**. A dash means no value was available. Missing entries, failed exports and older snapshots without OD scores do not produce invented changes. For a cache that predates OD, use the main **Refresh** to collect the first values. The next complete **Refresh** with the same village-count setting can show the first changes. **Refresh today** only updates your personal daily records. A v0.10.9 snapshot can already supply a points baseline.
 
-**Your points on this page** follows changes to the game's visible points counter when available. It makes no requests. The game controls when that counter updates. The leaderboard stays tied to the saved exports and can lag the page. A normal **Refresh** updates the world records. The script does not poll the server.
+The short **Points** label beside the title follows changes to the game's visible points counter when available. It makes no requests. The game controls when that counter updates. The leaderboard stays tied to the saved exports and can lag the page. A normal **Refresh** updates the world records. The script does not poll the server.
 
 Use **Players** for the existing personal-record leaderboard or **Tribes** to sum the loaded records of players listed under each tribe. Tribe totals combine members' personal daily records, which may come from different dates; they are not a tribe record achieved on one shared day. **Players listed** counts the players included in these sums, not the entire roster. Players without a tribe are excluded from the tribe view and their excluded count is shown.
 
@@ -156,11 +156,19 @@ Action buttons use the native game styling. Underlined record values reveal thei
 
 Use **Go to yourself** to jump to your highlighted player row, or **Go to your tribe** in the tribe view. The button respects your selected page size and is disabled with an explanation if your player or tribe is not listed.
 
+### Sort and filter the rankings
+
+Click a ranking heading to sort all matching rows across pages. Click it again to reverse the order. Scores start highest first, names start alphabetically and distance starts nearest first. Missing values stay last. Sorting preserves each player's or tribe's rank. Select **Rank** after another heading to restore rank order.
+
+Select the funnel beside a heading to filter it. Enter part of a name or tribe tag, or set a minimum, maximum or both for a number. The range includes both endpoints. For example, set the **Points** minimum to 10000 and select **ODA** to see the highest attacking scores among those players.
+
+Column filters combine with search, membership, continent and distance. Each view remembers its own sort and filters while the panel stays open. Use **Clear filter** in a funnel menu to remove that filter. **Clear** beside Search removes the search and column filters for the current view.
+
 ### Search and show your tribe
 
-Use **Search + Go** beside the self/tribe jump, or press Enter. In the individual view it matches player names or tribe tags; in Per tribe it matches tribe tags. Matching is case-insensitive. **Clear** removes the search. Each view retains its own search while the panel stays open.
+Use **Search + Go** beside the self/tribe jump, or press Enter. In the individual view it matches player names or tribe tags; in Per tribe it matches tribe tags. Matching is case-insensitive. Each view retains its own search while the panel stays open.
 
-In Individual players, select a tribe from the dropdown beside **Show just tribe members**. Your own tribe is selected by default and appears first among the tribes. Other tribes follow their combined-total ranking, with labels such as **1. Tribe name** using the same global ranks as Per tribe view. Incomplete previews omit rank numbers until loading finishes. The checkbox starts off and turns the selected-tribe filter on or off. You can choose another listed tribe even if you have no tribe yourself. The filter combines with Search. These controls sit to the right of View and hide in Per tribe view, preserving their selection when you switch back. Cached affiliation data is still the affiliation from the saved snapshot; Refresh updates it.
+In Individual players, select a tribe from the dropdown beside **Members only**. Your own tribe is selected by default and appears first among the tribes. Other tribes follow their combined-total ranking, with labels such as **1. Tribe name** using the same global ranks as Per tribe view. Incomplete previews omit rank numbers until loading finishes. The checkbox starts off and turns the selected-tribe filter on or off. You can choose another listed tribe even if you have no tribe yourself. The filter combines with Search. These controls sit to the right of View and hide in Per tribe view, preserving their selection when you switch back. Cached affiliation data is still the affiliation from the saved snapshot; Refresh updates it.
 
 ### Filter players by distance and continent
 
@@ -180,7 +188,7 @@ Once membership is available, **Map data** holds its timestamp, refresh action a
 
 Continent presence describes the public village export at download time, which can lag changes in the game. It does not identify where historical resources were earned. Players spanning continents can appear in several filters; their records are never split or added twice within one selection.
 
-Search and filtering use the loaded/cached data only. They do not fetch ranking pages or save a filtered cache. World ranks and leader percentages remain the original global values; filtering does not promote the first match to rank 1 or 100%. Page size is preserved, while applying a search/filter returns to page1. If your own row is hidden by a filter, the self jump explains why it is disabled.
+Search and filtering use the loaded/cached data only. They do not fetch ranking pages or save a filtered cache. World ranks and leader percentages remain the original global values; filtering does not promote the first match to rank 1 or 100%. Page size is preserved, while applying a search/filter returns to page 1. If your own row is hidden by a filter, the self jump explains why it is disabled.
 
 Tribe options are reused during local navigation and filtering. New preview, completed or refreshed data updates their names and ranks.
 
@@ -251,7 +259,7 @@ Submit the exact Library artifact from a frozen acceptance commit, with its SHA-
 
 The header groups the main actions on the right. **Record information**, **Settings** and **Map data** expand from the status line. Settings includes village-count loading, the request interval and the maximum simultaneous requests. Cancel appears only during a job.
 
-The player view groups the view, tribe, continent and distance controls above the search and navigation row. Type a page number between **Previous** and **Next** and press **Go** or Enter. On smaller screens the controls wrap and the ranking table scrolls horizontally within the panel.
+The player view groups the view, tribe, continent and distance controls above the search and navigation row. In **Tribes**, contributor counts occupy the same space. Open **Record information** for details of tribe totals and membership changes. Type a page number between **Previous** and **Next** and press **Go** or Enter. On smaller screens the controls wrap and the ranking table scrolls horizontally within the panel.
 
 The **Library edition** admits one world-data collection per world/browser each hour, following the in-game Script Library Rules read on Beta zz1. Full rankings and standalone map refresh share that allowance; all six public map exports during a full load belong to the same collection. Starts are recorded across tabs/reloads, including cancelled or failed collections. The panel shows when world refresh becomes available. Cached views, local filtering and explicit personal Today refresh remain available; reviewers still need to confirm the interpretation of personal reads, batching and request volume. Library world collection requires working IndexedDB for the persistent limit. Development's separate experimental request controls are unchanged.
 

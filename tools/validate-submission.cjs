@@ -25,6 +25,17 @@ function rankingHTML(type,offset){
 }
 function scheduler(){let now=0;const events=[];return {clock:()=>now,wait:(ms,signal)=>new Promise((resolve,reject)=>{if(signal?.aborted)return reject(Error('Loading cancelled.'));const event={time:now+ms,resolve:()=>{signal?.removeEventListener('abort',cancel);resolve();}};const cancel=()=>{const index=events.indexOf(event);if(index>=0)events.splice(index,1);reject(Error('Loading cancelled.'));};signal?.addEventListener('abort',cancel,{once:true});events.push(event);}),async drive(promise){let done=false,value,error;promise.then(v=>{value=v;done=true;},e=>{error=e;done=true;});for(let i=0;!done;i++){assert.ok(i<20000,'virtual simulation must settle');await tick();if(done)break;events.sort((a,b)=>a.time-b.time);assert.ok(events.length,'reader stalled without scheduled work');now=events[0].time;while(events[0]?.time===now)events.shift().resolve();}if(error)throw error;assert.equal(events.length,0,'no leftover virtual timers');return value;}};}
 function change(dom,element,value){if(element.type==='checkbox')element.checked=value;else element.value=value;element.dispatchEvent(new dom.window.Event('change'));}
+function sortRanking(panel,key,direction){
+ const currentTable=()=>panel.querySelector('[data-role="ranking-table"]');
+ const selector=`thead button[data-sort="${key}"]`;
+ const button=currentTable().querySelector(selector);
+ assert.ok(button,'sortable '+key+' header');
+ button.click();
+ // Rendering replaces the table, so inspect the active header and rows after each click.
+ const table=currentTable();
+ assert.equal(table.querySelector(selector).closest('th').getAttribute('aria-sort'),direction);
+ return [...table.tBodies[0].rows];
+}
 const recordDates={scavenge:'01.12.2026',loot_res:'02.12.2026',loot_vil:'03.12.2026'};
 function smallRanking(type,offset,count,next,defect){
  const records=Array.from({length:count},(_,i)=>{
@@ -87,11 +98,11 @@ async function checkPlayerScores(source,worldExports){
    }
    assert.equal(requests.length,types.length+worldExports.length,'one request per category and export, none on reopening');
    const pagePoints=panel.querySelector('[data-role="page-points"]');
-   assert.ok(pagePoints.textContent.includes((4321).toLocaleString()));
+   assert.equal(pagePoints.textContent,'Points · '+(4321).toLocaleString());
    win.document.getElementById('rank_points').textContent='4389';
-   await until(()=>pagePoints.textContent.includes((4389).toLocaleString()));
+   await until(()=>pagePoints.textContent==='Points · '+(4389).toLocaleString());
    const table=panel.querySelector('[data-role="ranking-table"]');
-   const headers=[...table.tHead.rows[0].cells].map(cell=>cell.textContent);
+   const headers=[...table.tHead.rows[0].cells].map(cell=>cell.querySelector('button[data-sort]').textContent.trim());
    assert.deepEqual(headers,['Rank','Points','Player','Tribe','Combined total','Plundered record','Villages plundered','Scavenged record','ODA','ODD','ODS','OD total']);
    const cached=await cache.read(base);
    assert.deepEqual(cached.rows.map(row=>[row.id,row.rank,row.total]),[['1',1,198],['2',2,196],['3',3,194]]);
@@ -117,6 +128,13 @@ async function checkPlayerScores(source,worldExports){
     assert.ok(!tooltip.hidden&&tooltip.textContent.includes(date),headers[column]+' reveals its own date');
     button.blur();
    }
+   const order=(key,direction)=>sortRanking(panel,key,direction).map(row=>[row.cells[0].firstChild.textContent,row.cells[2].textContent]);
+   const rankOrder=[['1','Player 1'],['2','Player 2'],['3','Player 3']];
+   // Player 2 has 12,345 points, Player 1 has zero and Player 3 is missing.
+   assert.deepEqual(order('points','descending'),[rankOrder[1],rankOrder[0],rankOrder[2]]);
+   assert.deepEqual(order('points','ascending'),rankOrder);
+   assert.deepEqual(order('rank','ascending'),rankOrder);
+   assert.equal(requests.length,types.length+worldExports.length,'column sorting must stay local');
    const area=panel.querySelector('[data-field="continent"]');
    const toggle=panel.querySelector('[data-field="distance-enabled"]');
    const radius=panel.querySelector('[data-field="distance"]');
@@ -147,6 +165,7 @@ async function checkPlayerScores(source,worldExports){
  for(const req of requests){assert.equal(new URL(req.url).origin,new URL(base).origin);assert.equal(req.credentials,'same-origin');}
  assert.deepEqual(requests.slice(types.length).map(req=>req.url),worldExports.map(path=>new URL(path,base).href));
  return {rankingPages:3,worldExports,requestsOnRestore:0,scoresByPlayerId:scoreKeys,changesComparedWithPriorSnapshot:true,
+  pointsSortBothDirections:true,missingPointsLast:true,rankOrderRestored:true,sortRequests:0,
   independentODTotal:true,zeroDistinctFromMissing:true,olderSnapshotWithoutOD:true,recordDatesPreserved:true,recordDatesOnFocus:3,
   pagePointsUpdateWithoutRequests:true,cachedDistanceFilterVerified:true,independentDistanceCheckbox:true,resourceTotalsUnchanged:true,hourlyGuardActive:true};
 }
@@ -222,12 +241,16 @@ async function main(){
    const panel=dom.window.document.getElementById('sg-combined-records');await until(()=>panel.querySelector('tbody tr'));await tick();assert.equal(rankCalls,0);assert.equal(todayCalls,0);assert.equal(mapCalls,0);assert.equal(blockedNetwork,0);assert.equal(panel.querySelector('[data-action="update"]'),null);assert.match(panel.textContent,/Cached/);
    const interval=panel.querySelector('[data-field="request-interval"]'),maximum=panel.querySelector('[data-field="maximum-requests"]');assert.equal(interval.value,'50');assert.equal(maximum.value,'32');assert.deepEqual([...interval.options].map(option=>Number(option.value)),[300,100,50,25]);assert.deepEqual([...maximum.options].map(option=>Number(option.value)),[64,32,18,6,3]);
    assert.equal(panel.querySelector('tbody tr').getAttribute('aria-label'),'Your player');const continent=panel.querySelector('[data-field="continent"]');assert.equal(continent.querySelector('option[value="54"]').textContent,'K54 (you)');assert.equal(continent.querySelector('option[value="54"]').style.fontWeight,'bold');
+   // The final player starts well beyond the first visible page in this 3,350-player fixture.
+   assert.equal(sortRanking(panel,'rank','descending')[0].cells[2].textContent,'Synthetic Player '+players);
+   assert.equal(sortRanking(panel,'rank','ascending')[0].cells[2].textContent,'Synthetic Player 1');
+   assert.equal(rankCalls+todayCalls+mapCalls+blockedNetwork,0,'sorting across pages must stay local');
    change(dom,continent,'54');assert.equal(panel.querySelectorAll('tbody tr').length,2);change(dom,panel.querySelector('[data-field="tribe"]'),'5');change(dom,panel.querySelector('[data-field="tribe-only"]'),true);assert.equal(panel.querySelectorAll('tbody tr').length,1);
    change(dom,panel.querySelector('[data-field="tribe-only"]'),false);const search=panel.querySelector('[data-field="search"]');search.value='Synthetic Player 2';panel.querySelector('[data-role="search-form"]').dispatchEvent(new dom.window.Event('submit',{cancelable:true}));assert.equal(panel.querySelectorAll('tbody tr').length,1);assert.equal(panel.querySelector('tbody tr').cells[0].textContent,'2');assert.match(panel.querySelector('[data-action="self"]').title,/hidden by the current filters/);
    panel.querySelector('[data-action="clear-search"]').click();change(dom,panel.querySelector('[data-field="view"]'),'tribes');assert.equal(panel.querySelector('[data-role="continent-filter"]').hidden,true);assert.equal(panel.querySelectorAll('tbody tr').length,2);const own=panel.querySelector('tr[aria-label="Your tribe"]');assert.ok(own);assert.match(own.textContent,/Synthetic Tribe 5/);assert.match(own.cells[2].textContent,/499,694,375/); // sum over odd player IDs
    change(dom,panel.querySelector('[data-field="view"]'),'players');assert.equal(continent.value,'54');assert.equal(panel.querySelectorAll('tbody tr').length,2);
    await until(()=>!panel.querySelector('[data-action="refresh"]').disabled);panel.querySelector('[data-action="refresh"]').click();await until(()=>rankCalls===1);await until(()=>cancelledRankingRequests>0);panel.querySelector('[data-action="cancel"]').click();await until(()=>panel.querySelector('[data-action="cancel"]').hidden);assert.match(panel.textContent,/Cancelled/);assert.equal(writes,0);assert.ok(cancelledBodies>0);assert.equal((await cache.read(base)).loadedAt,stamp);assert.equal(panel.querySelectorAll('tbody tr').length,2);assert.equal(panel.querySelector('[data-action="refresh"]').disabled,true);assert.equal(panel.querySelector('[data-action="refresh-continents"]').disabled,true);
-   return {restoredRows:players,openingNetworkCalls:0,openingRankingCalls:0,openingTodayCalls:0,openingMapCalls:0,defaultRequestIntervalMs:50,defaultMaximumRequests:32,requestIntervalOptionsMs:[300,100,50,25],maximumRequestOptions:[64,32,18,6,3],cancelledRefreshWrites:writes,cancelledRankingRequests,cancelledBodies,cancellationKeepsHourlyRankingAndMapGate:true,playerView:true,tribeAggregateAndOwnMarks:true,continentAndTribeAndSearchIntersection:true,globalRankPreserved:true,continentOwnershipMarks:true};
+   return {restoredRows:players,sortedAcrossPages:true,openingNetworkCalls:0,openingRankingCalls:0,openingTodayCalls:0,openingMapCalls:0,defaultRequestIntervalMs:50,defaultMaximumRequests:32,requestIntervalOptionsMs:[300,100,50,25],maximumRequestOptions:[64,32,18,6,3],cancelledRefreshWrites:writes,cancelledRankingRequests,cancelledBodies,cancellationKeepsHourlyRankingAndMapGate:true,playerView:true,tribeAggregateAndOwnMarks:true,continentAndTribeAndSearchIntersection:true,globalRankPreserved:true,continentOwnershipMarks:true};
   });
  } finally {dom.window.close();}
  } finally {parserDOM.window.close();}
