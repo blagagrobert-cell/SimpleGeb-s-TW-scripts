@@ -77,11 +77,11 @@ test('fresh complete rankings replace cached denominators while incomplete previ
 test('a cached comparison stays tied to the retained snapshot until fresh complete records replace it',async()=>{
  let options,finish;const pending=new Promise(resolve=>finish=resolve);
  const h=setup({loader:opts=>{options=opts;return pending;}});try{
-  await show(h);h.panel.querySelector('[data-action="refresh"]').click();
+  await show(h);const refreshing=h.panel.querySelector('[data-action="refresh"]').onclick();
   for(const [type,value]of [['scavenge',35],['loot_res',30],['loot_vil',10]])options.onFirstPage({type,document:nativeDocument(type,value)});
   assert.deepEqual(display(h.panel),['65 (43.33%)','30 (60%)','10 (50%)','35 (35%)']);
   assert.match(h.panel.querySelector('[data-role="today-comparison-info"]').textContent,/snapshot/i);
-  finish([{...best,total:300,scavenge:200,loot:100,villages:40}]);await tick();
+  finish([{...best,total:300,scavenge:200,loot:100,villages:40}]);await refreshing;
   assert.deepEqual(display(h.panel),['65 (21.67%)','30 (30%)','10 (25%)','35 (17.5%)']);
   assert.doesNotMatch(h.panel.querySelector('[data-role="today-comparison-info"]').textContent,/cached/i);
   assert.equal(h.requests(),2);assert.deepEqual(h.urls,['https://en999.tribalwars.net/map/player.txt','https://en999.tribalwars.net/map/village.txt']);assert.equal(h.loads(),1);assert.equal(h.writes(),1);
