@@ -15,7 +15,20 @@
 #sg-combined-records [data-role="today-heading"] { display:flex; align-items:center; gap:3px 12px; flex-wrap:wrap; }
 #sg-combined-records [data-role="status-line"] { margin-top:4px; font-size:93%; color:#543b20; }
 #sg-combined-records [data-role="status-copy"] { flex:1 1 0; overflow-wrap:anywhere; min-width:0; }
-#sg-combined-records [data-role="snapshot-comparison"]:not(:empty)::before { content:" · "; }
+#sg-combined-records [data-role="world-refresh"] { font-weight:bold; font-variant-numeric:tabular-nums; color:#486027; margin-right:5px; }
+#sg-combined-records [data-role="world-refresh"][data-state="waiting"] { color:#79501e; }
+#sg-combined-records [data-role="world-refresh"][data-state="error"] { color:#902309; flex-basis:100%; }
+#sg-combined-records [data-role="history-bar"] { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; font-size:93%; color:#543b20; margin-top:4px; }
+#sg-combined-records [data-role="history-bar"] label { display:inline-flex; align-items:center; gap:5px; white-space:nowrap; font-weight:bold; }
+#sg-combined-records [data-field="comparison"] { font-weight:normal; height:21px; }
+#sg-combined-records [data-role="freshness"] { display:flex; flex-wrap:wrap; gap:4px 12px; margin-right:auto; }
+#sg-combined-records [data-role="snapshot-comparison"] { font-variant-numeric:tabular-nums; }
+#sg-combined-records [data-age] { white-space:nowrap; font-variant-numeric:tabular-nums; }
+#sg-combined-records [data-age]::before { content:""; display:inline-block; width:.6em; height:.6em; margin-right:4px; border-radius:50%; vertical-align:.05em; background:#897d6d; }
+#sg-combined-records [data-age="recent"]::before { background:#467329; }
+#sg-combined-records [data-age="older"]::before { background:#b5680b; }
+#sg-combined-records [data-age="stale"]::before { background:#a43015; }
+#sg-combined-records [data-role="today-heading"] [data-age] { color:#634925; font-size:92%; }
 #sg-combined-records details { max-width:100%; min-width:0; }
 #sg-combined-records details[open] { order:5; flex:1 0 100%; padding:4px 0; border-top:var(--sg-rule); }
 #sg-combined-records summary { cursor:pointer; font-weight:bold; color:#633b17; }
@@ -84,14 +97,39 @@
 #sg-combined-records [data-role="ranking-table"] .sg-name { min-width:4em; max-width:7em; white-space:normal; overflow-wrap:anywhere; }
 #sg-combined-records [data-role="ranking-table"] td:nth-child(3).sg-name { min-width:6em; max-width:10em; }
 #sg-combined-records [data-role="ranking-table"] [data-record-date] { line-height:1.35; text-underline-offset:2px; }
+/* Let the game allocate the panel width. Try wrapping percentages before changing the layout. */
+#sg-combined-records [data-role="ranking-scroll"] { container-type:inline-size; }
+#sg-combined-records table[data-fit] :is(th,td) { padding-inline:2px; }
+#sg-combined-records table[data-fit] .sg-resource, #sg-combined-records table[data-fit] .sg-resource [data-record-date] { white-space:normal !important; }
+#sg-combined-records table[data-fit] td.sg-name { min-width:3.3em; }
+#sg-combined-records table[data-fit] td.sg-name:nth-child(3) { min-width:5.25em; }
+#sg-combined-records table[data-fit="tight"] { font-size:92%; }
+#sg-combined-records table[data-fit="tight"] :is(th,td) { padding-inline:1px; }
+#sg-combined-records table[data-fit="stack"] { display:block; }
+#sg-combined-records [data-role="stack-controls"] { width:100%; text-align:left; height:38px; border:var(--sg-rule); background:#e9c585; color:#442700; padding-inline:8px; cursor:pointer; font:inherit; font-weight:bold; }
+#sg-combined-records [data-role="stack-controls"]::before { content:"▸ "; }
+#sg-combined-records [data-role="stack-controls"][aria-expanded="true"]::before { content:"▾ "; }
+#sg-combined-records table[data-fit="stack"] :is(thead,tbody) { display:block; }
+#sg-combined-records table[data-fit="stack"] tr { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(99px,100%),1fr)); gap:1px; border-bottom:2px solid #ba914d; }
+#sg-combined-records table[data-fit="stack"] :is(td,th):nth-child(n) { box-sizing:border-box; width:auto; min-width:0; max-width:none; height:auto; padding:4px; white-space:normal !important; overflow-wrap:anywhere; }
+#sg-combined-records table[data-fit="stack"] td::before { display:block; content:attr(data-caption); color:#72512e; font-weight:normal; font-size:.88em; text-decoration:none; }
+#sg-combined-records table[data-fit="stack"] td small { white-space:normal !important; }
+#sg-combined-records table[data-fit="stack"] th button[data-filter] { width:20px; }
+#sg-combined-records table[data-fit="stack"] th button[data-sort] { padding-right:19px; }
 @container sg-mast (max-width: 545px) {
     #sg-combined-records [data-role="header"] h2 { flex-basis:100%; }
+    #sg-combined-records [data-role="header-actions"] { display:contents !important; }
+    #sg-combined-records [data-role="header"] { column-gap:4px; }
+    #sg-combined-records [data-role="world-refresh"] { order:-1; margin-left:auto; }
+    #sg-combined-records [data-role="header"] :is(h2,[data-role="page-points"]) { order:-2; }
+    #sg-combined-records [data-role="header"]::after { content:""; flex-basis:100%; order:-1; height:0; }
+    #sg-combined-records [data-role="header"] .btn { flex:1; margin-left:0 !important; }
     #sg-combined-records [data-role="page-points"] { border:0; padding:0; }
 }
-@container sg-mast (max-width: 805px) {
+@container sg-mast (max-width: 700px) {
     #sg-combined-records [data-role="status-copy"] { flex-basis:100%; }
 }
-@container sg-filters (max-width: 805px) {
+@container sg-filters (max-width: 795px) {
     #sg-combined-records [data-role="filter-row"] { grid-template-columns:repeat(2,minmax(0,1fr)); }
     #sg-combined-records [data-role="distance-filter"] { justify-content:flex-start; }
     #sg-combined-records [data-role="pagination"] { flex:1 1 100%; justify-content:space-between; }
@@ -111,6 +149,8 @@
     #sg-combined-records [data-role="pagination"] label { gap:2px; }
 }
 @container sg-filters (max-width: 445px) {
+    #sg-combined-records [data-role="search-row"] .btn { flex-shrink:0; }
+    #sg-combined-records [data-action="self"] { width:10em; }
     #sg-combined-records [data-role="pagination"] button span { display:none; }
     #sg-combined-records [data-role="pagination"] button { min-width:25px; }
     #sg-combined-records [data-action="previous"]::before { content:"‹"; font-size:15px; }
@@ -126,4 +166,42 @@
 }
 `;
         panel.append(style);
+    }
+
+    // Re-measure when the containing game layout changes, including zoom and
+    // sidebars. Observing the wrapper (not each row) avoids layout feedback.
+    function fitRankingTable(window) {
+        let current,width,labels,toggle,expanded=false;
+        function fit(){
+            if(!current?.isConnected)return;
+            const wrapper=current.parentElement;
+            if(!wrapper.clientWidth||width===wrapper.clientWidth)return;
+            width=wrapper.clientWidth;
+            toggle.hidden=true;current.tHead.hidden=false;
+            current.removeAttribute('data-fit');
+            if(wrapper.scrollWidth>width)current.dataset.fit='compact';
+            if(wrapper.scrollWidth>width)current.dataset.fit='tight';
+            if(width<640||wrapper.scrollWidth>width){
+                toggle.hidden=false;current.tHead.hidden=!expanded;
+                toggle.setAttribute('aria-expanded',String(expanded));
+                current.dataset.fit='stack';
+                for(const row of current.tBodies[0].rows){
+                    for(let i=0;i<row.cells.length;i++)row.cells[i].dataset.caption=labels[i][1];
+                }
+            }
+        }
+        const observer=window.ResizeObserver&&new window.ResizeObserver(fit);
+        return {
+            measure(table,headers,button){
+                observer?.disconnect();
+                current=table;width=0;labels=headers;toggle=button;
+                toggle.onclick=()=>{
+                    expanded=!expanded;current.tHead.hidden=!expanded;
+                    toggle.setAttribute('aria-expanded',String(expanded));
+                };
+                fit();
+                observer?.observe(table.parentElement);
+            },
+            close(){observer?.disconnect();current=null;toggle=null;}
+        };
     }

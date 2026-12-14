@@ -2,12 +2,13 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {JSDOM}=require('jsdom');
 const source=require('../scripts/combined-records.js');
+const {mount}=require('./fixtures/isolated-panel.cjs');
 const base='https://en999.tribalwars.net/game.php?screen=ranking&mode=in_a_day',stamp=Date.UTC(2026,11,1,12);
 function row(id,total,tribe='1'){return {id:String(id),name:'P'+id,classes:[],href:source.gameURL(base,{screen:'info_player',id}),tribe:tribe?{id:tribe,name:'T'+tribe,href:source.gameURL(base,{screen:'info_ally',id:tribe})}:null,scavenge:total,loot:0,total,villages:1,scavengeDate:'yesterday',lootDate:'yesterday',villagesDate:'yesterday',rank:999};}
 function rank(rows){const sorted=[...rows].sort((a,b)=>b.total-a.total);sorted.forEach((r,i)=>r.rank=i&&r.total===sorted[i-1].total?sorted[i-1].rank:i+1);return sorted;}
 const old=()=>rank([row(1,100),row(2,200,'2'),row(3,200)]),fresh=()=>rank([row(1,250),row(2,200),row(4,50,'2')]);
 const until=async check=>{for(let i=0;i<500&&!check();i++)await new Promise(r=>setTimeout(r,5));assert.ok(check(),'expected UI state');};
-function setup(cache,loader){const dom=new JSDOM('<div id="content_value"></div>',{url:base});dom.window.fetch=()=>{throw Error('unexpected network');};source.mount(dom.window,cache,loader);return {dom,panel:dom.window.document.getElementById('sg-combined-records')};}
+function setup(cache,loader){const dom=new JSDOM('<div id="content_value"></div>',{url:base});dom.window.fetch=()=>{throw Error('unexpected network');};mount(dom.window,cache,loader);return {dom,panel:dom.window.document.getElementById('sg-combined-records')};}
 const changes=panel=>[...panel.querySelectorAll('[data-role="ranking-table"] tbody tr')].map(tr=>({name:tr.cells[panel.querySelector('[data-field="view"]').value==='tribes'?1:2].textContent,rank:tr.querySelector('[data-role="rank-change"]')?.textContent.trim(),total:tr.querySelector('[data-role="total-change"]')?.textContent.trim()}));
 const split=(id,loot,scavenge,tribe='1')=>({...row(id,loot+scavenge,tribe),loot,scavenge});
 test('village gains render beneath plain counts for players and independently aggregated historical tribes',async()=>{

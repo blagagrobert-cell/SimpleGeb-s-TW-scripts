@@ -2,6 +2,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {JSDOM}=require('jsdom');
 const source=require('../scripts/combined-records.js');
+const {mount}=require('./fixtures/isolated-panel.cjs');
 const base='https://en999.tribalwars.net/game.php?village=88&screen=ranking&mode=in_a_day';
 const row={id:'1',name:'Player',href:base,tribe:null,scavenge:10,loot:5,total:15,villages:1,rank:1,scavengeDate:'yesterday',lootDate:'yesterday',villagesDate:'yesterday'};
 const pair={scavenge:2,loot:3,total:5,villages:1,date:'2026-12-02',time:'12:00:00'};
@@ -25,7 +26,7 @@ function setup(loader=async()=>[row],todayLoader=async()=>pair){
   const {pathname,searchParams}=new URL(url);
   return {ok:true,status:200,url,text:async()=>pathname==='/game.php'?html(searchParams.get('type')):exportsByFile[pathname.slice(5)]};
  };
- source.mount(w,{read:async()=>{reads++;return null;},write:async()=>{writes++;}},loader,todayLoader);
+ mount(w,{read:async()=>{reads++;return null;},write:async()=>{writes++;}},loader,todayLoader);
  const panel=w.document.querySelector('section'),interval=panel.querySelector('[data-field="request-interval"]');
  const select=value=>{interval.value=String(value);interval.dispatchEvent(new w.Event('change'));};
  const maximum=panel.querySelector('[data-field="maximum-requests"]');

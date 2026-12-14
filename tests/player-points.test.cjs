@@ -64,7 +64,7 @@ const records=()=>development.combine(['9','13','12'].map((id,i)=>({
 })),[]);
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 
-function panelFixture(fetch,cache){
+async function panelFixture(fetch,cache){
  const dom=new JSDOM('<div id="content_value"></div>',{url:base});
  const w=dom.window;
  w.indexedDB=new IDBFactory();
@@ -74,12 +74,15 @@ function panelFixture(fetch,cache){
   loader:async()=>({continents:[],players:{}}),cache:{read:async()=>null,write:async()=>{}}
  });
  const panel=w.document.querySelector('section');
+ const load=panel.querySelector('[data-action="load"]');
+ for(let i=0;i<100&&load.disabled;i++)await tick();
+ assert.equal(load.disabled,false,'IndexedDB confirms the first collection is available');
  return {w,panel,cache,action:name=>panel.querySelector('[data-action="'+name+'"]')};
 }
 
 test('points are joined once by ID, saved with their ranking and excluded from rank and tribe view',async()=>{
  const urls=[];
- const {w,panel,cache,action}=panelFixture(async target=>{urls.push(target);return scoresResponse(target);});
+ const {w,panel,cache,action}=await panelFixture(async target=>{urls.push(target);return scoresResponse(target);});
  try{
   await action('load').onclick();
   assert.deepEqual(urls,scoreURLs);
@@ -98,7 +101,7 @@ test('points are joined once by ID, saved with their ranking and excluded from r
 
 test('a failed optional export leaves usable records without stale points, including on an older snapshot',async()=>{
  const urls=[];
- const {w,panel,cache,action}=panelFixture(async target=>{
+ const {w,panel,cache,action}=await panelFixture(async target=>{
   urls.push(target);
   return target===url?response('',{status:503,ok:false}):scoresResponse(target);
  });
@@ -120,7 +123,7 @@ test('a failed optional export leaves usable records without stale points, inclu
 test('cancellation while reading the points body keeps the last snapshot',async()=>{
  let started,writes=0;
  const reading=new Promise(resolve=>{started=resolve;});
- const {w,panel,action}=panelFixture(async()=>response('',{text:()=>{started();return new Promise(()=>{});}}),
+ const {w,panel,action}=await panelFixture(async()=>response('',{text:()=>{started();return new Promise(()=>{});}}),
   {read:async()=>({rows:records(),loadedAt:Date.now()}),write:async()=>{writes++;}});
  try{
   await tick();

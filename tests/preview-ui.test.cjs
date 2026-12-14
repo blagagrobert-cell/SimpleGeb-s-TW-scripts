@@ -2,12 +2,13 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {JSDOM}=require('jsdom');
 const source=require('../scripts/combined-records.js');
+const {mount}=require('./fixtures/isolated-panel.cjs');
 const base='https://en999.tribalwars.net/game.php?village=88&screen=ranking&mode=in_a_day';
 const stamp=Date.UTC(2026,11,1,12);
 function record(id,name='Player '+id){return {id:String(id),name,classes:[],href:source.gameURL(base,{screen:'info_player',id}),tribe:{id:'5',name:'Tribe',href:source.gameURL(base,{screen:'info_ally',id:5})},scavenge:100,loot:50,total:150,villages:3,scavengeDate:'yesterday',lootDate:'01.12.2026',villagesDate:'yesterday',rank:1};}
 function deferred(){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};}
 async function until(check){const end=Date.now()+5000;while(!check()&&Date.now()<end)await new Promise(r=>setTimeout(r,5));assert.ok(check(),'expected UI state');}
-function setup(cache,loader){const dom=new JSDOM('<div id="content_value"></div>',{url:base});dom.window.game_data={player:{id:1,ally:5}};dom.window.fetch=()=>{throw new Error('unexpected network request');};source.mount(dom.window,cache,loader);return {dom,panel:dom.window.document.getElementById('sg-combined-records')};}
+function setup(cache,loader){const dom=new JSDOM('<div id="content_value"></div>',{url:base});dom.window.game_data={player:{id:1,ally:5}};dom.window.fetch=()=>{throw new Error('unexpected network request');};mount(dom.window,cache,loader);return {dom,panel:dom.window.document.getElementById('sg-combined-records')};}
 function change(dom,field,value){field.value=value;field.dispatchEvent(new dom.window.Event('change'));}
 test('first-load preview is visibly incomplete with pending cells, lower bounds and no ranks or percentages',async()=>{
  const pending=deferred(),writes=[];let options;

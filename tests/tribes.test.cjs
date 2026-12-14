@@ -2,6 +2,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const {JSDOM}=require('jsdom');
+const {IDBFactory}=require('fake-indexeddb');
 const source=require('../scripts/combined-records.js');
 const base='https://en999.tribalwars.net/game.php?village=88&screen=ranking&mode=in_a_day&type=scavenge';
 const tribe=id=>({id:String(id),name:'Tribe '+id,href:'https://en999.tribalwars.net/game.php?screen=info_ally&id='+id});
@@ -23,6 +24,7 @@ function page(rows,type) {
 }
 async function loaded(rows,player) {
  const dom=new JSDOM('<div id="content_value"></div>',{url:base,runScripts:'outside-only'});let requests=0;
+ dom.window.indexedDB=new IDBFactory();
  if(player)dom.window.game_data={player};
  dom.window.fetch=async url=>{
   requests++;
@@ -31,8 +33,13 @@ async function loaded(rows,player) {
   return {ok:true,url,text:async()=>page(rows,target.searchParams.get('type'))};
  };
  dom.window.eval(fs.readFileSync('scripts/combined-records.js','utf8'));
- const panel=dom.window.document.getElementById('sg-combined-records');await panel.querySelector('[data-action="load"]').onclick();
+ const panel=dom.window.document.getElementById('sg-combined-records'),load=panel.querySelector('[data-action="load"]');
+ const deadline=Date.now()+5000;
+ while(load.disabled && Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,10));
+ assert.equal(load.disabled,false,'IndexedDB confirms the first collection is available');
+ await load.onclick();
  assert.match(panel.textContent,/Complete:/);
+ assert.equal(panel.querySelector('[data-action="refresh"]').disabled,true,'hourly cooldown applies');
  assert.equal(requests,9,'three rankings, five player exports and a continent refresh');
  return {dom,panel,requests:()=>requests};
 }

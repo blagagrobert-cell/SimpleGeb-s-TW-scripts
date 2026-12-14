@@ -1,29 +1,46 @@
+    // Watch just a native label and its immediate replacement point. Changes inside
+    // the panel, in the rankings or on the game clock do not trigger a new reading.
+    function observeNativeLabel(window,panel,read) {
+        let label=panel.isConnected&&read();
+        if(!label||!window.MutationObserver)return ()=>{};
+        const observer=new window.MutationObserver(records=>{
+            if(!panel.isConnected){observer.disconnect();return;}
+            if(label.isConnected&&!records.some(record=>label.contains(record.target)))return;
+            const replacement=read();
+            if(replacement&&label!==replacement){label=replacement;connect();}
+        });
+        function connect(){
+            observer.disconnect();
+            observer.observe(label,{subtree:true,characterData:true,childList:true});
+            observer.observe(label.parentNode,{childList:true});
+            observer.observe(panel.parentNode,{childList:true});
+        }
+        connect();
+        return ()=>observer.disconnect();
+    }
+
     // The value belongs to the currently visible game page, never to a stored snapshot.
     function showPagePoints(window,panel,element) {
         const document=window.document;
-        const native=document.getElementById('rank_points');
-        const update=()=>{
+        let hasNative=false;
+        return observeNativeLabel(window,panel,()=>{
+            const native=document.getElementById('rank_points');
+            if(native&&panel.contains(native))return null;
+            if(native)hasNative=true;
             let value;
             try {
-                value=native?parseScore(native.textContent):window.game_data?.player?.points;
+                if(native)value=parseScore(native.textContent);
+                else if(!hasNative)value=window.game_data?.player?.points;
             } catch {value=null;}
             element.hidden=!validSnapshotScore(value);
             element.replaceChildren();
-            if(element.hidden)return;
+            if(element.hidden){element.removeAttribute('aria-label');return native;}
             const label=document.createElement('span');
             label.textContent='Points · ';
             element.setAttribute('aria-label','Your points on the current page: '+value.toLocaleString());
             element.append(label,value.toLocaleString());
-        };
-        update();
-        if(!native||!window.MutationObserver)return;
-        // Observe only the game's points label and this panel's lifetime. No polling.
-        const observer=new window.MutationObserver(()=>{
-            if(!panel.isConnected||!native.isConnected){observer.disconnect();element.hidden=true;return;}
-            update();
+            return native;
         });
-        observer.observe(native,{subtree:true,characterData:true,childList:true});
-        observer.observe(panel.parentNode,{childList:true});
     }
 
     // One text-only tooltip outside the horizontally scrolling table serves all record values.

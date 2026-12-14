@@ -1,7 +1,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {JSDOM}=require('jsdom');
-const {mount}=require('../scripts/combined-records.js');
+const {mount}=require('./fixtures/isolated-panel.cjs');
 const base='https://en999.tribalwars.net/game.php?screen=ranking&mode=in_a_day';
 const stamp=Date.UTC(2026,11,2,12);
 const best={id:'99',name:'Viewer',href:base,tribe:{id:'5',name:'Own',href:base},classes:[],scavenge:100,loot:50,total:150,villages:20,rank:2,scavengeDate:'yesterday',lootDate:'yesterday',villagesDate:'yesterday'};

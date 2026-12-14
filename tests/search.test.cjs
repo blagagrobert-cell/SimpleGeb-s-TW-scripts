@@ -2,6 +2,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {JSDOM}=require('jsdom');
 const source=require('../scripts/combined-records.js');
+const {mount}=require('./fixtures/isolated-panel.cjs');
 const base='https://en999.tribalwars.net/game.php?village=88&screen=ranking&mode=in_a_day';
 const stamp=Date.UTC(2026,11,1,12);
 function rows(count=61){return Array.from({length:count},(_,i)=>({id:String(i+1),name:i===0?'Leader':i===1?'ALpha Scout':i===50?'My Player':'Player '+(i+1),classes:[],href:source.gameURL(base,{screen:'info_player',id:i+1}),tribe:{id:i%2?'5':'9',name:i%2?'My Tribe':'Other Tribe',href:source.gameURL(base,{screen:'info_ally',id:i%2?5:9})},scavenge:1000-i,loot:0,total:1000-i,villages:i,scavengeDate:'yesterday',lootDate:'—',villagesDate:'yesterday',rank:i+1}));}
@@ -12,7 +13,7 @@ function check(dom,panel,value){const field=panel.querySelector('[data-field="tr
 async function loaded(data=rows(),player={id:51,ally:5},cached=false){
  const dom=new JSDOM('<div id="content_value"></div>',{url:base});if(player)dom.window.game_data={player};let requests=0,writes=0;const written=[];
  dom.window.fetch=()=>{throw new Error('unexpected network request');};
- source.mount(dom.window,{read:async()=>cached?{rows:data,loadedAt:stamp}:null,write:async(base,data)=>{writes++;written.push(data);}},async()=>{requests++;return data;});
+ mount(dom.window,{read:async()=>cached?{rows:data,loadedAt:stamp}:null,write:async(base,data)=>{writes++;written.push(data);}},async()=>{requests++;return data;});
  const panel=dom.window.document.getElementById('sg-combined-records');if(!cached)await panel.querySelector('[data-action="load"]').onclick();
  await until(()=>panel.querySelector('tbody tr'));
  return {dom,panel,requests:()=>requests,writes:()=>writes,written};
@@ -57,7 +58,7 @@ test('tribe member checkbox waits for a selected tribe when the current player h
 });
 test('preview updates preserve applied filters and unapplied search drafts without saving partial data',async()=>{
  const dom=new JSDOM('<div id="content_value"></div>',{url:base});dom.window.game_data={player:{id:2,ally:5}};dom.window.fetch=()=>{throw new Error('unexpected network');};let opts,writes=0,resolve;
- const promise=new Promise(r=>{resolve=r;});source.mount(dom.window,{read:async()=>null,write:async()=>{writes++;}},options=>{opts=options;return promise;});const panel=dom.window.document.getElementById('sg-combined-records');
+ const promise=new Promise(r=>{resolve=r;});mount(dom.window,{read:async()=>null,write:async()=>{writes++;}},options=>{opts=options;return promise;});const panel=dom.window.document.getElementById('sg-combined-records');
  try {
   const loading=panel.querySelector('[data-action="load"]').onclick();const preview=data=>opts.onPreview({rows:data.map(row=>({...row,pending:{scavenge:false,loot:true,villages:true,total:true}})),complete:false});
   preview(rows(4));apply(dom,panel,'alpha');const input=panel.querySelector('[data-field="search"]');input.value='unapplied';input.dispatchEvent(new dom.window.Event('input'));assert.equal(panel.querySelector('[data-action="clear-search"]').disabled,false);input.focus();input.setSelectionRange(3,3);

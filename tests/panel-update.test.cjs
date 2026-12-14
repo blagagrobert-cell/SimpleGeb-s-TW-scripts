@@ -1,5 +1,5 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs');
-const {JSDOM}=require('jsdom'),{mount}=require('../scripts/combined-records.js');
+const {JSDOM}=require('jsdom'),{mount}=require('./fixtures/isolated-panel.cjs');
 const source=fs.readFileSync('scripts/combined-records.js','utf8'),key='__sgCombinedRecordsUpdateV1',sha='a'.repeat(40);
 const current=require('../package.json').version,next=current.split('.').map((n,i)=>String(Number(n)+(i===2?1:0))).join('.');
 const tick=()=>new Promise(r=>setImmediate(r));

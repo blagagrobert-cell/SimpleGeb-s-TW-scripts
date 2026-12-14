@@ -4,7 +4,7 @@ const {JSDOM}=require('jsdom');
 const {mount}=require('../scripts/combined-records.js');
 const base='https://en999.tribalwars.net/game.php?village=88&t=secret&screen=ranking&mode=in_a_day';
 const key=(origin='https://en999.tribalwars.net',world='en999')=>`sg-combined-records:settings:v1:${origin}:${world}`;
-const preferences={version:1,pageSize:100,view:'tribes',tribeOnly:true,selectedTribe:'6',includeVillages:false,requestDelay:300,requestMaximum:6};
+const preferences={version:1,comparison:'7',pageSize:100,view:'tribes',tribeOnly:true,selectedTribe:'6',includeVillages:false,requestDelay:300,requestMaximum:6};
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const rows=[5,6].map((tribe,i)=>({id:String(i+1),name:'Player '+i,classes:[],href:'?screen=info_player&id='+(i+1),tribe:{id:String(tribe),name:'Tribe '+tribe,href:'?screen=info_ally&id='+tribe},scavenge:100,loot:50,total:150,villages:3,scavengeDate:'yesterday',lootDate:'yesterday',villagesDate:'yesterday',rank:1}));
 async function setup({url=base,world='en999',entries={},broken=false}={}){
@@ -23,12 +23,12 @@ async function setup({url=base,world='en999',entries={},broken=false}={}){
 test('accepted preferences persist per world and restore before cache selection without ranking requests',async()=>{
  const first=await setup();let stored;
  try{
-  first.change('page-size',100);first.change('tribe','6');first.change('tribe-only',true);first.change('view','tribes');first.change('request-interval',300);first.change('maximum-requests',6);first.change('include-villages',false);await tick();
+  first.change('comparison','7');first.change('page-size',100);first.change('tribe','6');first.change('tribe-only',true);first.change('view','tribes');first.change('request-interval',300);first.change('maximum-requests',6);first.change('include-villages',false);await tick();
   stored=first.dom.window.localStorage.getItem(key());assert.deepEqual(JSON.parse(stored),preferences);assert.doesNotMatch(stored,/secret|village|Player|href/);assert.equal(first.requests(),0);
  }finally{first.dom.window.close();}
  const second=await setup({url:base.replace('village=88','village=999'),entries:{[key()]:stored}});
  try{
-  assert.deepEqual(second.reads,[false]);assert.equal(second.field('page-size').value,'100');assert.equal(second.field('view').value,'tribes');assert.equal(second.field('tribe').value,'6');assert.equal(second.field('tribe-only').checked,true);assert.equal(second.field('include-villages').checked,false);assert.equal(second.field('request-interval').value,'300');assert.equal(second.field('maximum-requests').value,'6');assert.equal(second.requests(),0);
+  assert.deepEqual(second.reads,[false]);assert.equal(second.field('comparison').value,'7');assert.equal(second.field('page-size').value,'100');assert.equal(second.field('view').value,'tribes');assert.equal(second.field('tribe').value,'6');assert.equal(second.field('tribe-only').checked,true);assert.equal(second.field('include-villages').checked,false);assert.equal(second.field('request-interval').value,'300');assert.equal(second.field('maximum-requests').value,'6');assert.equal(second.requests(),0);
   assert.equal(second.field('page-number').value,'1');assert.equal(second.field('search').value,'');
  }finally{second.dom.window.close();}
 });

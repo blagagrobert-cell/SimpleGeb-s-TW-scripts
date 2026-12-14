@@ -3,10 +3,16 @@
         const minutes=Math.floor(seconds/60);
         return minutes ? `${minutes}m ${(seconds-minutes*60).toFixed(1)}s` : `${seconds.toFixed(1)}s`;
     }
+    function personalRankingSelect(document) {
+        return [...document.querySelectorAll('select')].find(el=>el.querySelector('option[value="scavenge"], option[value="loot_res"], option[value="loot_vil"]'));
+    }
     function parsePersonalToday(document,type) {
+        return readPersonalToday(document,type).part;
+    }
+    function readPersonalToday(document,type) {
         if(!TYPES.includes(type))throw new Error('Unsupported personal category.');
         if(document.querySelector('#bot_check, #bot_protection, .g-recaptcha, iframe[src*="captcha"], #login_form, input[type="password"], .error_box'))throw new Error('Today values unavailable: game returned a login, verification or error page.');
-        const select=[...document.querySelectorAll('select')].find(el=>el.querySelector('option[value="scavenge"], option[value="loot_res"], option[value="loot_vil"]'));
+        const select=personalRankingSelect(document);
         if(!select||select.value!==type)throw new Error('Today values unavailable: wrong resource category.');
         const table=document.querySelector('#in_a_day_ranking_table'),candidates=[];
         if(!table||table.querySelectorAll('tr:first-child th').length!==5)throw new Error('Today values unavailable: own current-day score is missing.');
@@ -41,7 +47,28 @@
         const time=timeMatch[1].padStart(2,'0')+':'+timeMatch[2]+':'+timeMatch[3];
         const day=Number(match[1]),month=Number(match[3]),year=Number(match[4]),date=new Date(Date.UTC(year,month-1,day));
         if(year<1970||date.getUTCFullYear()!==year||date.getUTCMonth()!==month-1||date.getUTCDate()!==day)throw new Error('Today values unavailable: invalid server date.');
-        return {type,value:parseScore(score.textContent),date:`${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`,time};
+        const part={type,value:parseScore(score.textContent),date:`${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`,time};
+        return {part,score};
+    }
+    function observePageToday(window,panel,callback) {
+        const document=window.document,select=personalRankingSelect(document);
+        if(!select||panel.contains(select)||!TYPES.includes(select.value))return ()=>{};
+        // A category selection alone is not evidence that the game replaced the score.
+        const type=select.value;
+        let last;
+        return observeNativeLabel(window,panel,()=>{
+            let reading;
+            try {reading=readPersonalToday(document,type);}
+            catch {return null;}
+            const {part,score}=reading;
+            if(panel.contains(score)||score.querySelector('*:not(span), [hidden], [aria-hidden="true"]'))return null;
+            // Reformatting a number or advancing the clock cannot make an old score newer.
+            if(!last||(part.date===last.date&&part.time>=last.time&&part.value!==last.value)){
+                last=part;
+                callback(part);
+            }
+            return score.parentElement;
+        });
     }
     function validatePersonalTodayPart(part,type) {
         if(!TYPES.includes(type)||!part||part.type!==type||!Number.isSafeInteger(part.value)||part.value<0||typeof part.date!=='string'||typeof part.time!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(part.date)||!/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(part.time))throw new Error('Invalid initial personal today value.');

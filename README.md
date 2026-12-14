@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.10.13 submission packet](docs/submissions/combined-daily-records-v0.10.13/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
+The [v0.10.14 submission packet](docs/submissions/combined-daily-records-v0.10.14/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
 
 ## Combined daily records
 
@@ -26,9 +26,9 @@ The script is designed for worlds using the standard Tribal Wars in-a-day rankin
 
 **Development candidate — not approved for live game use or listed in the Script Library.** Follow your market’s current rules; do not assume public source code grants permission to run it. Development checks use offline sanitized fixtures.
 
-The development deliverable is `scripts/combined-records.js`; the separate readable Library candidate is `scripts/library/combined-records.js` on `acceptance`. It removes external bootstrap/update requests, isolates Library preferences, requests Today only by explicit action and offers the same trial request settings as development: **50 ms / 32 requests by default**, with intervals **300/100/50/25 ms** and caps **64/32/18/6/3**. **These settings are proposed for review, not approved limits.** Development keeps its latest-version launcher.
+The development script is `scripts/combined-records.js`. The standalone Library candidate is `scripts/library/combined-records.js`. The Library uses separate preferences and excludes the development launcher and updater. Both editions offer the same trial request settings of **50 ms / 32 requests by default**, with intervals **300/100/50/25 ms** and caps **64/32/18/6/3**. The proposed limits still need review.
 
-For an authorized development or review environment, run the chosen artifact on an **In a day** ranking screen, then start loading. Full resource lists are needed for accurate placement, plus the optional village ranking for its detail. Cancel stops loading. The development edition reads three Today pages when opened on a native ranking page; the Library edition does not. Neither polls or performs gameplay actions.
+In an authorized development or review environment, open **Rankings → In a day**. The panel restores local data and can show the personal category already on the page. Neither edition fetches game data on opening or polls the game. Choose **Full Refresh** for fresh world rankings or **Quick Refresh** to update public statistics and the map for a saved ranking. These actions share one hourly allowance with map-only refreshes. [Choose a refresh and comparison period](#saved-world-rankings-and-refresh).
 
 The combined total is a loading-time snapshot, since records can change while pages are loaded. A player absent from a category is assigned zero only after that category has finished loading. Equal totals share a competition rank (1, 1, 3). The table retains each source record’s date.
 
@@ -46,7 +46,7 @@ javascript:(async function(){if(document.getElementById('sg-combined-records')){
 
 Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
 
-This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.10.13, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.10.14, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
 
 ### Quickbar installation and use
 
@@ -61,7 +61,7 @@ javascript:(function(){var s=document.createElement('script');s.src='https://cdn
 ```
 
 4. Close any existing script panel, then click **Combined records** on the world you want to inspect. If you are elsewhere, it redirects to **Rankings → In a day**, preserving your village and sitter context. After that full page reload, click **Combined records** again to open the panel. If already on In a day, the panel opens immediately without changing the category or page.
-5. With no saved snapshot, click **Load rankings** once; otherwise the cached table appears automatically and **Refresh** fetches fresh values.
+5. Select **Load rankings** to collect the first full ranking. On later visits the saved table appears automatically. Choose **Quick Refresh** for player statistics and the map, or **Full Refresh** when you need updated records, standings or tribe membership.
 6. Wait for **Complete**. The table shows players in descending combined-total order, with each record's original date. Use **Previous** and **Next** to browse the results, or enter a page number and click **Go**. The **Per page** selector offers 25 (default), 50, 100, or 250; changing it returns to page 1.
 
 **Cancel** stops loading; **Close** removes the panel. Reloading the game also removes it, while the quickbar entry remains available for another run. Loading must finish for all selected source rankings before a complete ranking is saved. A first-load preview is explicitly incomplete.
@@ -70,7 +70,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel title includes its running version, for example **Combined daily records v0.10.13**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
+The panel title includes its running version, for example **Combined daily records v0.10.14**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
 
 Use **Update** beside the version to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -108,17 +108,36 @@ The repository must be public for this hosted launcher to work. A private reposi
 
 ### Saved world rankings and Refresh
 
-If a page ends before records already seen farther down the ranking, the load stops and preserves the last complete snapshot. The same applies to malformed pagination offsets, impossible numeric ranks and unfamiliar status rows. Header-only empty tables and recognized English empty-list messages remain supported. An unfamiliar localized message may need a sanitized example before the script can recognize it safely.
+Choose the refresh that answers your question. A full collection is needed before you can update the statistics of a saved player list.
 
-Complete rankings retain the previous complete snapshot for the same world and village-count mode. Player and tribe total, plundered and scavenged values show signed resource changes beneath each current value, while ranks show movement (**↑** improvement, **↓** decline, **=** unchanged). **New** means the entry was absent from the previous snapshot; an em dash means no comparable baseline. The comparison caption identifies the previous load time. Previews never show definitive changes, and local filters do not alter global ranks or deltas. Tribe changes include membership and listed-player changes as well as record improvements; this is snapshot-to-snapshot movement, not resources earned today.
+| Action | What it reads | What changes |
+| --- | --- | --- |
+| **Load rankings** or **Full Refresh** | The complete scavenging and resource-plunder rankings, optionally villages plundered, and up to six public exports | Rebuilds the roster, records, resource ranks and tribe membership. Also collects player statistics and the village map. |
+| **Quick Refresh** | Six public exports only | Updates points, four opponents-defeated scores and the village map for a saved roster. Resource records, rank, roster and tribe membership keep their full-load date. |
+| **Map data → Refresh continents** | The public village export only | Updates continent and distance filters. The saved records and player statistics keep their dates. |
+| **Refresh today** | Up to three personal category pages | Updates your personal Today row independently of world collection. |
 
-Your preferences are remembered separately for each world in this browser: page size, player/tribe view, tribe filter and selected tribe, village counts, request interval and maximum requests. Search text and the current page are not saved. Restoring settings adds no ranking requests and preserves your selected request pace. Invalid or unavailable browser storage falls back to usable defaults.
+**One world collection per hour.** Full, quick and map-only refreshes share the same allowance in this browser for the current world, across both editions, tabs and village-count settings. Once a collection starts, cancellation, failure or reloading the page does not reset that hour. The countdown shows when you can start another collection. On upgrade, if an older development build saved recent world data without a start time, the countdown uses the latest saved ranking or map time. Reaching zero never starts a request. Explicit **Refresh today** remains separate. The proposed treatment of personal reads, request volume and batching still needs reviewer confirmation.
 
-The first successful full load saves a snapshot in this browser's IndexedDB storage, separated by world. On later launches, the saved table appears automatically without reloading the full ranking. The personal today row uses separate fresh values, as described below. One compact status line shows the player count, **last loaded** time and village-count mode. Open **Record information** for storage and date details. Relative record dates such as “yesterday” refer to that snapshot's load time, not necessarily today.
+The panel gives separate freshness information for **records**, **statistics**, **map** and **Today**. Green means collected less than an hour ago, amber means one hour to under one day, red means at least a day, and grey indicates unavailable data. These ages describe collection times in this browser. A recent Quick Refresh does not mean someone’s resource record or tribe has been checked again. Public exports can lag the game or update at different times. Relative dates such as “yesterday” refer to the full ranking's collection time.
 
-Use **Refresh** for fresh values. Your complete saved table remains usable while loading, and view/page-size choices are preserved. Fresh data replaces it only after successful full loading. Failed or cancelled refreshes do not overwrite the previous good snapshot. There is no automatic expiration or refresh; the displayed timestamp tells you how old the data is.
+The browser stores public snapshots in IndexedDB by world and village-count setting. Where BroadcastChannel is supported, other tabs for the same world can pick up saved updates without repeating the network requests. Returning to a tab rechecks the local hourly allowance. Personal Today values stay with the current page. Clearing site data or browser storage eviction may remove the history. World collection needs working IndexedDB for the shared hourly limit.
 
-This cache is local to the current browser and world, not shared across devices. Clearing site data or browser storage eviction removes it. Storage failure does not hide fresh results, but a notice explains if the snapshot could not be saved. No credentials, village/sitter URLs or game session data are cached; profile links are rebuilt for the current game context.
+The saved ranking remains available while a refresh runs. If a ranking ends before records already seen farther down, or contains malformed offsets, impossible numeric ranks or unfamiliar status rows, that collection stops and preserves the last complete ranking. A header-only empty table and recognized English empty-list messages remain supported. An unfamiliar localized message may need a sanitized example.
+
+Quick Refresh checks the saved roster and all six downloads before saving statistics. A download failure keeps the previous observations. If the statistics are saved but the browser cannot store the map, the panel reports the map storage failure separately. Check each timestamp to see what was updated.
+
+#### Compare saved observations
+
+**Since last full snapshot** is the default. A fresh full ranking compares with the preceding full ranking. After a Quick Refresh, the updated statistics compare with the most recent full snapshot. Record changes still compare the two most recent full snapshots. Repeating Quick Refresh leaves that reference point in place.
+
+Choose **Last 24 hours**, **Last 7 days** or **Last 30 days** for a time-based comparison. The panel works back from each source's latest collection time. It selects the closest saved observation at or before that target, up to 24 hours earlier. The actual dates are shown. For example, a seven-day comparison for statistics collected on 14 December at 18:00 looks for the latest saved statistics between 6 December at 18:00 and 7 December at 18:00. Records collected at a different time have their own comparison window.
+
+This browser keeps the two most recent full snapshots and a compact history covering up to 31 days for each source. Older samples become less frequent. Missing earlier snapshots or values leave the comparison unavailable. A missing comparison is different from a measured change of zero. Selecting a period makes no network requests.
+
+Signed changes appear beneath comparable values. Rank arrows indicate an improvement (**↑**) or decline (**↓**), and **=** means the rank is unchanged. **New** means the player or tribe was absent from the comparison ranking. Tribe changes can reflect membership and listed contributors. A change in personal bests measures the difference between records and cannot tell you how many resources were earned during the interval.
+
+Preferences such as page size, view, tribe selection, village counts and request settings are local to each world. Search text and the current page are temporary. Profile links are rebuilt for the current game context without saving credentials or session URLs.
 
 ### Early previews on a first load
 
@@ -126,13 +145,13 @@ Without a saved snapshot, the script shows an **incomplete preview** after loadi
 
 Preview ranks are not final world ranks: rank cells show an em dash, leader percentages are withheld, missing components display as pending, and incomplete totals use a lower-bound marker. Tribe sums and loaded-player counts are provisional too. Only the complete final result is saved. Cancelling leaves any preview visibly incomplete.
 
-When a good cached snapshot exists, Refresh keeps showing that complete saved view instead of replacing it with a provisional preview. Background loading runs in the current game page; closing the panel or leaving the page stops the unfinished run.
+With a saved snapshot, the panel keeps the complete ranking visible during a full load. Closing the panel or leaving the page stops unfinished work.
 
 ### Your resources today
 
 **Your resources today** fills the available width above the ranking filters. It shows your own total, plundered resources, villages plundered and scavenged resources. In compact layouts each label sits beside its value. **Refresh today** updates this section. The total is the sum of the two resource amounts. Village counts stay separate. Each value comes from the game's personal daily score. The panel checks that all readings belong to one server day and marks missing values as unavailable.
 
-The development edition reads three category pages when opened on a native ranking page, even with cached rankings. The Library edition makes no automatic opening requests. Use **Refresh today** to update just these values without loading the full ranking. A full Load/Refresh reuses its first category-page responses for the personal row. If world village counts are disabled, only one additional village page is read for your personal count, not the full village ranking. Personal-only reads and full loading are serialized and use the selected request interval; there is no automatic polling. Cancel and Close stop pending work.
+Both editions can follow a personal score already on the current native ranking page without requesting another page. One category alone cannot establish your full daily total. Use **Refresh today** to collect the personal categories without reloading the world rankings. A full ranking load reuses its first category pages when possible. With village counts disabled, one extra personal village page may be needed. Quick Refresh and map-only refreshes do not fetch Today values. Manual personal refreshes and world collection use the selected request interval and run as separate jobs. Cancel and Close stop pending work.
 
 Each today value shows its percentage of **your own best-ever record** from the displayed complete world snapshot, including the combined resource total and villages plundered. These are personal comparisons; the main ranking still compares world leaders. Percentages can exceed 100% when today beats a listed record. Missing or zero denominators show `(—)`; village comparisons also need historical village records loaded. Click **Comparison info** for the record values, snapshot time and explanations. This does not depend on hover help or fetch extra pages.
 
@@ -142,11 +161,11 @@ The row always refers to your current player, including in Per tribe view or whe
 
 ### Player and tribe views
 
-**Points** shows world points from the public `/map/player.txt` export. The four final columns show **ODA** (opponents defeated attacking), **ODD** (defending), **ODS** (supporting) and **OD total**. The script reads `kill_att.txt`, `kill_def.txt`, `kill_sup.txt` and `kill_all.txt` once each per nonempty ranking load. It joins them by player ID. The total comes directly from the published total ranking because the files can update at different times.
+**Points** comes from the public `/map/player.txt` export. The four final columns show **ODA** (opponents defeated attacking), **ODD** (defending), **ODS** (supporting) and **OD total**. Full and quick refreshes read `kill_att.txt`, `kill_def.txt`, `kill_sup.txt` and `kill_all.txt` once each and join by player ID. The total comes directly from the published total ranking because the files can update at different times.
 
-Each score shows the signed change below its value when both complete snapshots contain that score for the same player, world and village-count setting. A reported zero displays as **0**. A dash means no value was available. Missing entries, failed exports and older snapshots without OD scores do not produce invented changes. For a cache that predates OD, use the main **Refresh** to collect the first values. The next complete **Refresh** with the same village-count setting can show the first changes. **Refresh today** only updates your personal daily records. A v0.10.9 snapshot can already supply a points baseline.
+Each statistic shows a signed change when both observations contain a value for that player. A reported zero displays as **0**. A dash means unavailable. Missing entries and older snapshots without OD scores cannot establish a change. Use [the comparison period](#compare-saved-observations) to see which observations are being compared.
 
-The short **Points** label beside the title follows changes to the game's visible points counter when available. It makes no requests. The game controls when that counter updates. The leaderboard stays tied to the saved exports and can lag the page. A normal **Refresh** updates the world records. The script does not poll the server.
+The short **Points** label beside the title follows changes to the game's visible points counter without making requests. Its value may differ from the last public export.
 
 Use **Players** for the existing personal-record leaderboard or **Tribes** to sum the loaded records of players listed under each tribe. Tribe totals combine members' personal daily records, which may come from different dates; they are not a tribe record achieved on one shared day. **Players listed** counts the players included in these sums, not the entire roster. Players without a tribe are excluded from the tribe view and their excluded count is shown.
 
@@ -168,7 +187,7 @@ Column filters combine with search, membership, continent and distance. Each vie
 
 Use **Search + Go** beside the self/tribe jump, or press Enter. In the individual view it matches player names or tribe tags; in Per tribe it matches tribe tags. Matching is case-insensitive. Each view retains its own search while the panel stays open.
 
-In Individual players, select a tribe from the dropdown beside **Members only**. Your own tribe is selected by default and appears first among the tribes. Other tribes follow their combined-total ranking, with labels such as **1. Tribe name** using the same global ranks as Per tribe view. Incomplete previews omit rank numbers until loading finishes. The checkbox starts off and turns the selected-tribe filter on or off. You can choose another listed tribe even if you have no tribe yourself. The filter combines with Search. These controls sit to the right of View and hide in Per tribe view, preserving their selection when you switch back. Cached affiliation data is still the affiliation from the saved snapshot; Refresh updates it.
+In Individual players, select a tribe from the dropdown beside **Members only**. Your own tribe is selected by default and appears first among the tribes. Other tribes follow their combined-total ranking, with labels such as **1. Tribe name** using the same global ranks as Per tribe view. Incomplete previews omit rank numbers until loading finishes. The checkbox starts off and turns the selected-tribe filter on or off. You can choose another listed tribe even if you have no tribe yourself. The filter combines with Search. These controls sit to the right of View and hide in Per tribe view, preserving their selection when you switch back. Tribe membership is taken from the last full ranking. Use Full Refresh to update it.
 
 ### Filter players by distance and continent
 
@@ -176,13 +195,13 @@ In **Players**, check **Within distance** and enter a radius in fields. The chec
 
 The **Distance** column follows the player's name. Rank reflects the filtered players in nearest-first order. Equal distances share a rank, so two players tied for first are followed by rank 3. Resource percentages and score changes still refer to the world snapshots. Rank changes are hidden in this mode. Uncheck **Within distance** to restore the global resource ranks and keep the selected continent. The panel retains the radius until you close it.
 
-Filtering and changing the radius work locally. The map cache stores public village coordinates by owner. An older cache needs one full refresh or **Map data → Refresh continents** when available. The option also needs the active village coordinates from the game page. A listed player without a known village location is omitted from distance results.
+Filtering and changing the radius work locally. The map cache stores public village coordinates by owner. An older cache needs a full or quick refresh, or **Map data → Refresh continents** when available. The option also needs the active village coordinates from the game page. A listed player without a known village location is omitted from distance results.
 
 **Continent** starts at **All continents** each launch. The K00–K99 options cover populated continents including barbarian villages. A player matches if the world village export lists at least one village they own there. Full player records, percentages and score changes remain unchanged. Global ranks appear when **Within distance** is off. The control hides in Tribes and does not change tribe totals.
 
 Continents where you own villages are labelled **K54 (you)** and receive bold styling. All your listed continents are marked, using the same cached village membership. [Native option styling varies by browser/operating system](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/option#legacy_option_styling), so the text label remains useful even where bold is not displayed. No additional requests are needed.
 
-Use **Load continents** to add the filter to an existing cached ranking without reloading all ranking pages; afterward the button becomes **Refresh continents**. A full Load/Refresh also updates membership after saving the ranking. Membership is cached separately per world and its download time is shown. Opening the panel restores local metadata without fetching the village file. A failed membership refresh keeps the ranking and any prior valid membership usable, with an explicit notice.
+Use **Load continents** to add the filter to an existing cached ranking. The action then becomes **Refresh continents**. Full and quick refreshes also collect the village map. The map is cached separately per world and its download time is shown. Opening the panel restores local data without fetching the village file. A failed map refresh keeps the ranking and any prior valid map available with a notice.
 
 Once membership is available, **Map data** holds its timestamp, refresh action and explanation. Loading failures, cancellation and unsaved-data notices remain visible without opening that disclosure.
 
@@ -198,7 +217,7 @@ The plundered record, scavenged record and combined total each show a percentage
 
 ### Plundered village records
 
-Plundered resources show **resources (percentage of resource leader)**, for example `153,751 (80.53%)`. The adjacent **Villages plundered** column shows the separate best-day count, with its change since the previous snapshot underneath. Hover over, focus or tap the count to see its date. The two resource records each show their own date the same way. Counts do not contribute to resource totals or rank, and village-only players are excluded from the resource ranking. Shared snapshot/date caveats remain in Record information.
+Plundered resources show **resources (percentage of resource leader)**, for example `153,751 (80.53%)`. The adjacent **Villages plundered** column shows the separate best-day count, with its change from the selected comparison underneath. Hover over, focus or tap the count to see its date. The two resource records each show their own date the same way. Counts do not contribute to resource totals or rank, and village-only players are excluded from the resource ranking. Shared snapshot/date caveats remain in Record information.
 
 ### Loading time and controls
 
@@ -208,21 +227,21 @@ Elapsed time is shown during loading and the total duration is shown on completi
 
 Request starts are separated globally by at least the selected interval, with no more unfinished requests than the selected cap across all categories and pages, including response bodies. The interval controls new starts; the cap limits simultaneous unfinished work when responses slow down. Network/parsing time counts toward the interval. All source pages remain required for a fresh complete ranking. For 402 requests, the start-spacing floor is about 40 seconds at 100 ms versus 120 seconds at 300 ms; response latency, available parallel work and browser work can make either run longer. Today still needs only three independent reads, so higher ranking caps do not add personal requests.
 
-To compare the caps live, keep **100 ms** selected, choose **3**, click **Refresh** and note the completion time. Repeat with **6** and **18** on the same world with the same **Villages** setting. In the Library edition, wait for the next hourly world-refresh allowance between fresh collections. To compare intervals, keep the cap unchanged and compare **300 ms** with **100 ms**. Opening a cached snapshot is not a fresh-load comparison. Network/server conditions and changing source page counts can affect results. Offline equal-workload results and their limits are recorded in [performance-investigation.md](docs/performance-investigation.md).
+Opening a cached snapshot does not measure fresh collection time. A Quick Refresh reads a different set of data from a Full Refresh. Compare the same action, world and village-count setting if you have permission to measure performance. Wait for the next hourly allowance between world collections. Network conditions and changing source page counts can affect results. Earlier synthetic comparisons are documented in [performance-investigation.md](docs/performance-investigation.md).
 
 ### Village counts and parallel loading
 
-**Villages** is enabled by default. Turn it off before Load/Refresh to fetch only the two resource rankings. Village cells then say **Not loaded**, rather than showing false zeroes. This can omit 145 of the 402 pages in the earlier example; source counts vary by world.
+**Villages** is enabled by default. Turn it off before a full collection to load only the two resource rankings. Village cells then say **Not loaded**. This option skips the village-count ranking. The separate public village map is still used for distance and continent filtering.
 
 All categories share the selected request pool and one gate enforcing the selected request interval. Verified pagination permits bounded lookahead. Caps up to 18 retain the existing window of at most six pages per category including the current page, further limited by the global cap. For 32/64, the window is the cap divided by the number of selected source categories, rounded up. This lets several regular categories use the requested capacity while keeping queued lookahead bounded. A remaining category may use fewer slots than the global cap. Responses are validated and consumed in native order. Unverified pagination stays sequential within each category.
 
 Each category begins collection as soon as its own page-count discovery finishes. A discovered count never ends collection by itself: native next links still control traversal, and a newer link into a previously empty boundary requires verification. Cancellation or a fatal source failure stops and drains queued and active work before the run settles. Actual speed gains depend on response latency and available parallel work.
 
-Full and resource-only snapshots are saved separately, so a resource-only refresh never replaces a good full cache. Snapshot notices identify whether village counts are included. Changing the option checks the relevant local cache without network requests; if none exists, the displayed snapshot remains and the next Refresh uses the selected mode. First use defaults to village counts on; subsequent launches restore your choice before cache lookup.
+Rankings with and without village counts use separate histories. Switching the option checks the local cache without network requests. If the selected mode has no saved ranking, start a full collection in that mode when eligible. Quick Refresh needs a matching saved ranking. The first launch includes village counts by default. Later launches restore your choice.
 
 ### Loading progress
 
-Temporary network errors, request timeouts and HTTP 429/502/503/504 responses receive at most two retries. Every attempt uses the same selected request-start interval and concurrency limit, with additional 1-second/2-second backoff. Server Retry-After delays are respected across new starts; delays beyond the bounded recovery window stop the run rather than retrying early. Detected authentication/CAPTCHA pages, unexpected response origins and malformed rankings do not retry. Browsers can report both network and blocked-request failures as TypeError; those receive the same bounded recovery without following redirects. Cancel interrupts recovery waits. Exhausted retries preserve the previous complete snapshot; incomplete data never becomes a complete ranking.
+For ranking and Today pages, temporary network errors, request timeouts and HTTP 429/502/503/504 responses receive at most two retries. Every attempt uses the same selected request-start interval and concurrency limit, with additional 1-second/2-second backoff. Server Retry-After delays are respected across new starts; delays beyond the bounded recovery window stop the run rather than retrying early. Detected authentication/CAPTCHA pages, unexpected response origins and malformed rankings do not retry. Browsers can report both network and blocked-request failures as TypeError; those receive the same bounded recovery without following redirects. Cancel interrupts recovery waits. Exhausted retries preserve the previous complete snapshot; incomplete data never becomes a complete ranking. Public export requests are not retried automatically.
 
 The script first attempts to discover how many source pages each category contains using bounded, sequential page probes. Pagination is read only from the native navigation table, so unrelated action links cannot become false next pages. Out-of-range requests clamped to the last page are verified at their actual returned position. It parses localized ranks (including thousands separators) and finds the boundary between the last occupied page and a validated empty page, even when the game retains a mechanical next link. It reuses valid probed pages when collecting the rankings. Once counts are known, progress shows loaded pages out of total pages, both for the current category and overall. Discovery requests are separate from collected-page progress.
 
@@ -259,10 +278,8 @@ Submit the exact Library artifact from a frozen acceptance commit, with its SHA-
 
 The header groups the main actions on the right. **Record information**, **Settings** and **Map data** expand from the status line. Settings includes village-count loading, the request interval and the maximum simultaneous requests. Cancel appears only during a job.
 
-The player view groups the view, tribe, continent and distance controls above the search and navigation row. In **Tribes**, contributor counts occupy the same space. Open **Record information** for details of tribe totals and membership changes. Type a page number between **Previous** and **Next** and press **Go** or Enter. On smaller screens the controls wrap and the ranking table scrolls horizontally within the panel.
+The player view groups the view, tribe, continent and distance controls above the search and navigation row. In **Tribes**, contributor counts occupy the same space. Open **Record information** for details of tribe totals and membership changes. Type a page number between **Previous** and **Next** and press **Go** or Enter. The table measures the available space again when the width changes. It first wraps percentages and tightens column spacing. If the columns still cannot fit, each player or tribe gets a grid of labelled values. Open **Sort & filter** to reach the same headings and funnels in this layout.
 
-The **Library edition** admits one world-data collection per world/browser each hour, following the in-game Script Library Rules read on Beta zz1. Full rankings and standalone map refresh share that allowance; all six public map exports during a full load belong to the same collection. Starts are recorded across tabs/reloads, including cancelled or failed collections. The panel shows when world refresh becomes available. Cached views, local filtering and explicit personal Today refresh remain available; reviewers still need to confirm the interpretation of personal reads, batching and request volume. Library world collection requires working IndexedDB for the persistent limit. Development's separate experimental request controls are unchanged.
-
-Spacing uses compact consistent gaps; empty feedback and hidden controls do not reserve rows. On narrow screens the control groups wrap, while horizontal scrolling stays within the tables.
+Both editions enforce the same hourly world collection limit described under [Saved world rankings and Refresh](#saved-world-rankings-and-refresh). This reflects the Script Library Rules observed on Beta zz1 on 3 December 2026. Passing offline checks does not grant game approval.
 
 A shared pool permits up to the selected maximum of 3, 6, 18, 32 or 64 active ranking requests, with the selected minimum start interval (25/50/100/300 ms, default 50 ms) and a 20-second timeout per request. Ranking helper defaults remain three requests and 300 ms; the panel passes its selections explicitly. The hard ceiling is 64. Verified pagination allows bounded lookahead while source rows are still consumed in order. A run stops at 10,000 pages per category, or sooner at the end of each ranking. Count discovery permits up to 30 probes per category. Cancellation, category mismatches, malformed records, repeated players, pagination gaps and request failures prevent publishing partial results. The table defaults to 25 players per output page, with 50, 100 and 250 also available. Page changes use the loaded results and do not request rankings again. These limits are implementation choices pending team review.

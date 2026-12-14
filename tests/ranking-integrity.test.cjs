@@ -1,7 +1,8 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {JSDOM}=require('jsdom');
-const {loadRankings,parsePage,mount}=require('../scripts/combined-records.js');
+const {loadRankings,parsePage}=require('../scripts/combined-records.js');
+const {mount}=require('./fixtures/isolated-panel.cjs');
 const base='https://en999.tribalwars.net/game.php?screen=ranking&mode=in_a_day&type=scavenge';
 const parseHTML=html=>new JSDOM(html).window.document;
 const tick=()=>new Promise(resolve=>setImmediate(resolve));

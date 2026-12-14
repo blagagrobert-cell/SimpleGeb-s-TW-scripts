@@ -1,4 +1,4 @@
-    // Admission is shared by every Library world collection on this game origin.
+    // Admission is shared by both editions and every world collection on this game origin.
     // A committed start survives failure, cancellation, reloads and other tabs.
     function createWorldRefreshGate(window, interval=EDITION.worldRefreshInterval, clock=()=>Date.now()) {
         const error=(message,code,nextAllowedAt)=>Object.assign(new Error(message),{code,nextAllowedAt});

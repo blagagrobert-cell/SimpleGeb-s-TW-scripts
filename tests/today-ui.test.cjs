@@ -2,6 +2,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {JSDOM}=require('jsdom');
 const source=require('../scripts/combined-records.js');
+const {mount}=require('./fixtures/isolated-panel.cjs');
 const base='https://en999.tribalwars.net/game.php?village=88&screen=ranking&mode=in_a_day';
 const row={id:'1',name:'Historic player',href:base,tribe:{id:'5',name:'Tribe',href:base},scavenge:100,loot:50,total:150,villages:1,rank:1,scavengeDate:'yesterday',lootDate:'yesterday',villagesDate:'yesterday'};
 const pair={scavenge:2,loot:3,villages:11,total:5,date:'2026-12-02',time:'12:34:56'};
@@ -19,18 +20,21 @@ function mockResponse(url,personalScore=0){
 function html(type,value=0,date='02/12/2026') {return `<select>${['scavenge','loot_res','loot_vil'].map(t=>`<option value="${t}" ${t===type?'selected':''}>${t}</option>`).join('')}</select><p>My score today: <b>${value}</b></p><table id="in_a_day_ranking_table"><tr><th>Rank</th><th>Name</th><th>Tribe</th><th>Score</th><th>Date</th></tr></table><table></table><span id="serverDate">${date}</span><span id="serverTime">12:34:56</span>`;}
 function setup({native=false,loader=async()=>[row],todayLoader=async()=>pair,cache}={}){
  const dom=new JSDOM(`<div id="content_value">${native?html('scavenge',999):''}</div>`,{url:base});dom.window.game_data={player:{id:99,name:'Actual viewer',ally:5}};dom.window.fetch=async url=>mockResponse(url);
- let writes=0;source.mount(dom.window,cache||{read:async()=>({rows:[row],loadedAt:Date.now()}),write:async()=>{writes++;}},loader,todayLoader);
+ let writes=0;mount(dom.window,cache||{read:async()=>({rows:[row],loadedAt:Date.now()}),write:async()=>{writes++;}},loader,todayLoader);
  return {dom,panel:dom.window.document.querySelector('section'),writes:()=>writes};
 }
 // These lifecycle fixtures intentionally omit the viewer's historic record.
 // Exact comparisons, including available percentages, are covered in today-percent.test.cjs.
 function cells(panel){return [...panel.querySelectorAll('[data-role="personal-today"] tbody td')].map((cell,index)=>index?cell.textContent.replace(/ \(—\)$/,''):cell.textContent);}
 
-test('cached launch reads fresh personal values and places the same viewer table above filters and pagination in either view',async()=>{
+test('cached launch shows just the native score until Refresh today supplies the viewer table in either view',async()=>{
  let todayCalls=0,mainCalls=0;
  const {dom,panel,writes}=setup({native:true,loader:async()=>{mainCalls++;return [row];},todayLoader:async()=>{todayCalls++;return pair;}});
  try{
-  await tick();await tick();assert.equal(todayCalls,1);assert.equal(mainCalls,0);assert.equal(writes(),0);
+  await tick();await tick();assert.equal(todayCalls,0);assert.equal(mainCalls,0);assert.equal(writes(),0);
+  assert.deepEqual(cells(panel),['Actual viewer','—','—','—','999']);
+  await panel.querySelector('[data-action="refresh-today"]').onclick();
+  assert.equal(todayCalls,1);assert.equal(mainCalls,0);assert.equal(writes(),0);
   assert.deepEqual(cells(panel),['Actual viewer','5','3','11','2']);
   const personal=panel.querySelector('[data-role="personal-today"]'),nav=panel.querySelector('[data-role="pagination"]'),ranking=panel.querySelector('[data-role="ranking-table"]');
   assert.ok(personal.compareDocumentPosition(nav)&dom.window.Node.DOCUMENT_POSITION_FOLLOWING);assert.ok(personal.compareDocumentPosition(ranking)&dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
@@ -86,7 +90,7 @@ test('main, continent and personal job handoff preserves the global 300 ms start
  w.game_data={player:{id:99,name:'Viewer'}};Object.defineProperty(w.performance,'now',{value:()=>now});
  const timers=new Map();let id=0;w.setTimeout=(fn,ms)=>{const key=++id;timers.set(key,fn);now+=ms;queueMicrotask(()=>{if(timers.delete(key))fn();});return key;};w.clearTimeout=key=>timers.delete(key);
  w.fetch=async url=>{starts.push(now);urls.push(url);return mockResponse(url);};
- source.mount(w,{read:async()=>null,write:async()=>{}},async options=>{await options.fetch(base+'&type=scavenge');now+=100;return [row];},options=>source.loadPersonalToday({...options,wait:async ms=>{now+=ms;}}));
+ mount(w,{read:async()=>null,write:async()=>{}},async options=>{await options.fetch(base+'&type=scavenge');now+=100;return [row];},options=>source.loadPersonalToday({...options,wait:async ms=>{now+=ms;}}));
  const panel=w.document.querySelector('section');
  const interval=panel.querySelector('[data-field="request-interval"]');interval.value='300';interval.dispatchEvent(new w.Event('change'));
  try{
@@ -99,7 +103,7 @@ test('main, continent and personal job handoff preserves the global 300 ms start
  finally{w.close();}
 });
 
-test('a manual personal refresh before late cache hydration prevents a duplicate startup refresh',async()=>{
+test('late cache hydration keeps the explicit personal result without another read',async()=>{
  let finishRead,calls=0;
  const {dom,panel}=setup({native:true,cache:{read:()=>new Promise(resolve=>finishRead=resolve),write:async()=>{}},todayLoader:async()=>{calls++;return pair;}});
  try{

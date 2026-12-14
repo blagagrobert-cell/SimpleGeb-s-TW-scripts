@@ -1,6 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const fs=require('node:fs');
+const {script}=require('./fixtures/isolated-panel.cjs');
 const {JSDOM}=require('jsdom');
 const source=require('../scripts/combined-records.js');
 const base='https://en999.tribalwars.net/game.php?screen=ranking&mode=in_a_day';
@@ -43,7 +43,7 @@ function ui() {
    pending={finish:failure=>{options.signal.removeEventListener('abort',abort);pending=null;resolve(failure?{ok:false,status:400}:response);}};
   });
  };
- w.eval(fs.readFileSync('scripts/combined-records.js','utf8'));
+ w.eval(script);
  const panel=w.document.getElementById('sg-combined-records'),status=panel.querySelector('[role="status"]');
  return {dom,panel,status,intervals,timeouts,elapsed:()=>now,advance:ms=>{now+=ms;for(const tick of [...intervals.values()])tick();},finish:failure=>pending.finish(failure),hold:()=>{holdNext=true;}};
 }

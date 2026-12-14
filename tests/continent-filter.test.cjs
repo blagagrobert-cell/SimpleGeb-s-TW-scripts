@@ -1,7 +1,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {JSDOM}=require('jsdom');
-const {mount}=require('../scripts/combined-records.js');
+const {mount}=require('./fixtures/isolated-panel.cjs');
 const base='https://en999.tribalwars.net/game.php?screen=ranking&mode=in_a_day';
 const rows=[['1','Alpha','5'],['2','Beta','5'],['3','Gamma','9']].map(([id,name,tribe],i)=>({id,name,href:base,classes:[],tribe:{id:tribe,name:'Tribe '+tribe,href:base},scavenge:100-i*10,loot:10,total:110-i*10,villages:1,scavengeDate:'yesterday',lootDate:'yesterday',villagesDate:'yesterday',rank:i+1}));
 const tick=()=>new Promise(resolve=>setImmediate(resolve));

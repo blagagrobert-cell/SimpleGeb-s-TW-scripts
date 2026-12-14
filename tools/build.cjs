@@ -3,8 +3,10 @@ const path=require('node:path');
 const root=path.resolve(__dirname,'..');
 const editions=Object.freeze({development:require('../src/editions/development.cjs'),library:require('../src/editions/library.cjs')});
 function buildEdition(name){
- const edition=editions[name];
  if(!Object.hasOwn(editions,name))throw Error('Unknown edition: '+name);
+ return assembleEdition(editions[name]);
+}
+function assembleEdition(edition){
  const {version}=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
  if(!/^\d+\.\d+\.\d+$/.test(version))throw Error('Invalid package version.');
  if(new Set(edition.modules).size!==edition.modules.length)throw Error('Duplicate source module.');
@@ -27,5 +29,5 @@ function run(names=Object.keys(editions),check=false){
   }
  }
 }
-module.exports={buildEdition,buildAll,editions,run};
+module.exports={assembleEdition,buildEdition,buildAll,editions,run};
 if(require.main===module)run(undefined,process.argv.includes('--check'));

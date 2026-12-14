@@ -1,0 +1,94 @@
+    // The full roster always supplies names, tribes, records, dates and ranks.
+    function overlayScores(full,stats) {
+        const byId=new Map(stats.map(row=>[row.id,row]));
+        return full.map(row=>{
+            const scores=byId.get(row.id),copy={...row};
+            for(const key of PLAYER_SNAPSHOT_SCORES)copy[key]=scores?.[key]??null;
+            return copy;
+        });
+    }
+
+    // Public scores can have a different comparison date from the ranking.
+    function scoreChanges(rows,baseline) {
+        const result=new Map();
+        if(!baseline)return result;
+        const byId=new Map(baseline.rows.map(row=>[row.id,row]));
+        for(const row of rows){
+            const old=byId.get(row.id);
+            if(!old)continue;
+            const change={};
+            for(const key of PLAYER_SNAPSHOT_SCORES){
+                if(validSnapshotScore(row[key])&&validSnapshotScore(old[key]))change[key+'Delta']=row[key]-old[key];
+            }
+            result.set(row.id,change);
+        }
+        return result;
+    }
+
+    function compareRankingSources(model,records,stats) {
+        model.changes=records?compareSnapshots(model.rows,records.rows):null;
+        model.scoreChanges=stats===records?model.changes?.players:scoreChanges(model.rows,stats);
+        const description=baseline=>baseline?new Date(baseline.loadedAt).toLocaleString()+
+            (baseline.saved===false?' (previous snapshot not saved in this browser)':''):'no history';
+        model.comparisonText=records===stats||records&&stats&&records.loadedAt===stats.loadedAt
+            ?records?'Changes since '+description(records)+'.':'Changes: — · No matching previous snapshot'
+            :'Records: '+description(records)+' · Statistics: '+description(stats);
+        const odKeys=Object.keys(DEFEATED_PATHS);
+        const hasOD=list=>list.some(row=>odKeys.some(key=>validSnapshotScore(row[key])));
+        model.odHint=!hasOD(model.rows)?'No opponents defeated scores in this snapshot. Use the main Refresh controls to collect available scores. Changes need two recorded values.':
+            !stats||!hasOD(stats.rows)?'OD changes appear after two complete snapshots contain scores for the same player and category.':'';
+    }
+
+    function formatRemaining(ms) {
+        const seconds=Math.max(0,Math.ceil(ms/1000));
+        return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
+    }
+
+    function updateAge(element,label,stamp,now) {
+        const minutes=Math.floor((now-stamp)/60000);
+        const valid=Number.isSafeInteger(stamp)&&stamp>0&&minutes>=0;
+        const age=!valid?'—':minutes<1?'just now':minutes<60?minutes+'m':minutes<1440?Math.floor(minutes/60)+'h':Math.floor(minutes/1440)+'d';
+        const value=(label?label+' ':'')+age;
+        if(element.textContent!==value)element.textContent=value;
+        element.dataset.age=!valid?'unknown':minutes<60?'recent':minutes<1440?'older':'stale';
+        element.setAttribute('aria-label',(label||'Today')+(valid?' collected '+new Date(stamp).toLocaleString():' unavailable'));
+    }
+
+    // Treat notifications as hints only. Read authoritative time and records back
+    // from this origin's databases, never install rows from a message.
+    function connectRecordsTabs(window,onChange) {
+        let channel;
+        try{
+            channel=new window.BroadcastChannel('sg-combined-records:updates:v1');
+            channel.onmessage=event=>{
+                if(['gate','map','full','quick'].includes(event.data))onChange(event.data);
+            };
+        }catch{/* IndexedDB admission also serializes browsers without notifications. */}
+        return {
+            send(type){try{channel?.postMessage(type);}catch{/* Best effort only. */}},
+            close(){channel?.close();}
+        };
+    }
+
+    async function collectPlayerScores(rows,{signal,pace,fetch,url,progress,strict=false}) {
+        const result=rows.map(row=>({...row})),unavailable=[];
+        const labels={points:'Player points',oda:'ODA',odd:'ODD',ods:'ODS',odTotal:'OD total'};
+        if(rows.length)for(const field of PLAYER_SNAPSHOT_SCORES){
+            progress(labels[field]);
+            await pace();
+            aborted(signal);
+            const path=field==='points'?'/map/player.txt':DEFEATED_PATHS[field];
+            const request={field,url:new URL(path,url).href,fetch,signal};
+            let scores;
+            try{
+                scores=await (field==='points'?loadPlayerPoints(request):loadDefeated(request));
+            }catch(error){
+                if(signal.aborted)throw error;
+                if(strict)throw new Error(labels[field]+' unavailable. '+error.message);
+                unavailable.push(labels[field]+' unavailable.');
+            }
+            aborted(signal);
+            for(const row of result)row[field]=scores?.get(row.id)??null;
+        }
+        return {rows:result,unavailable};
+    }

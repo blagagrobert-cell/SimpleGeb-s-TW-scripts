@@ -164,7 +164,42 @@ async function checkPlayerScores(source,worldExports){
  }
  for(const req of requests){assert.equal(new URL(req.url).origin,new URL(base).origin);assert.equal(req.credentials,'same-origin');}
  assert.deepEqual(requests.slice(types.length).map(req=>req.url),worldExports.map(path=>new URL(path,base).href));
+ // A separate world database exercises Quick on the frozen Library build without
+ // resetting the full collection's persistent start record.
+ const quickDom=new JSDOM('<div id="content_value"></div>',{url:base});
+ const w=quickDom.window,quickPaths=[],hour=3600000,day=24*hour,stamp=Date.now()-2*hour;
+ try{
+  w.indexedDB=new IDBFactory();
+  w.fetch=async(url,options)=>{
+   const route=new URL(url);
+   assert.equal(route.origin,new URL(base).origin);assert.equal(options.credentials,'same-origin');
+   quickPaths.push(route.pathname);
+   return {ok:true,status:200,url,text:async()=>exportsByPath[route.pathname]};
+  };
+  const cache=source.createRankingCache(w);
+  for(const days of [30,7,1,0]){
+   const samples=previous.map(row=>({...row,points:days+5}));
+   await cache.write(base,samples,stamp-days*day,{complete:true});
+  }
+  source.mount(w);
+  const panel=w.document.querySelector('#sg-combined-records'),quick=panel.querySelector('[data-action="quick-refresh"]');
+  await until(()=>!quick.disabled);
+  assert.equal(quickPaths.length,0);
+  await quick.onclick();
+  assert.deepEqual(quickPaths,worldExports);
+  assert.equal((await cache.read(base)).loadedAt,stamp);
+  assert.equal((await cache.read(base)).rows[0].points,5);
+  assert.equal((await cache.read(base)).quick.rows[0].points,0);
+  for(const action of ['quick-refresh','refresh','refresh-continents'])assert.ok(panel.querySelector('[data-action="'+action+'"]').disabled);
+  assert.match(panel.querySelector('[data-role="world-refresh"]').textContent,/Refresh in \d\d:\d\d:\d\d/);
+  for(const days of [1,7,30,0]){
+   change(quickDom,panel.querySelector('[data-field="comparison"]'),days?String(days):'full');
+   await until(()=>panel.querySelector('[data-role="points-change"]')?.textContent.trim()===String(-days-5));
+  }
+  assert.deepEqual(quickPaths,worldExports,'comparisons are local');
+ }finally{w.close();}
  return {rankingPages:3,worldExports,requestsOnRestore:0,scoresByPlayerId:scoreKeys,changesComparedWithPriorSnapshot:true,
+  quickRefreshExports:quickPaths.length,quickPreservesFullSnapshot:true,quickBlocksAllWorldActions:true,localHistoryPeriods:['24h','7d','30d','full'],
   pointsSortBothDirections:true,missingPointsLast:true,rankOrderRestored:true,sortRequests:0,
   independentODTotal:true,zeroDistinctFromMissing:true,olderSnapshotWithoutOD:true,recordDatesPreserved:true,recordDatesOnFocus:3,
   pagePointsUpdateWithoutRequests:true,cachedDistanceFilterVerified:true,independentDistanceCheckbox:true,resourceTotalsUnchanged:true,hourlyGuardActive:true};

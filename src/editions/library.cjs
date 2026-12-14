@@ -19,7 +19,6 @@ module.exports={
       3
     ],
     "settingsNamespace": "sg-combined-records:library-settings:v1",
-    "automaticToday": false,
     "worldRefreshInterval": 3600000
   },
   "modules": [
@@ -39,6 +38,7 @@ module.exports={
     "src/shared/sort.js",
     "src/shared/columns.js",
     "src/shared/world-refresh.js",
+    "src/shared/updates.js",
     "src/shared/panel.js",
     "src/shared/exports.js",
     "src/entries/library.js"

@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { JSDOM } = require('jsdom');
+const { IDBFactory } = require('fake-indexeddb');
 const fs = require('node:fs');
 const source = fs.existsSync('scripts/combined-records.js') ? require('../scripts/combined-records.js') : {};
 const base = 'https://en999.tribalwars.net/game.php?village=88&screen=ranking&mode=in_a_day&type=scavenge';
@@ -48,15 +49,24 @@ test('cancellation stops collection without returning a partial ranking',async()
  await assert.rejects(source.loadRankings({url:base,parseHTML:doc,signal:controller.signal,fetch:async()=>{calls++;}}),/abort|cancel/i);
  assert.equal(calls,0);
 });
+async function loadOnce(panel){
+ const button=panel.querySelector('[data-action="load"]');
+ const deadline=Date.now()+5000;
+ while(button.disabled && Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,10));
+ assert.equal(button.disabled,false,'IndexedDB confirms the first collection is available');
+ await button.onclick();
+ assert.match(panel.textContent,/Complete:/);
+ assert.equal(panel.querySelector('[data-action="cancel"]').hidden,true);
+ assert.equal(panel.querySelector('[data-action="refresh"]').disabled,true,'hourly cooldown starts on collection');
+}
 test('browser UI starts empty and renders definitive totals on completion',async()=>{
  const dom=new JSDOM('<div id="content_value"></div>',{url:base,runScripts:'outside-only'});
+ dom.window.indexedDB=new IDBFactory();
  dom.window.fetch=async(url)=>({ok:true,url,text:async()=>page([['1','100']],'',new URL(url).searchParams.get('type'))});
  dom.window.eval(fs.readFileSync('scripts/combined-records.js','utf8'));
  const panel=dom.window.document.getElementById('sg-combined-records'); assert.ok(panel);
  assert.equal(panel.querySelectorAll('tbody tr').length,0);
- panel.querySelector('[data-action="load"]').click();
- const deadline=Date.now()+5000;
- while(!panel.textContent.includes('Complete:') && Date.now()<deadline) await new Promise(resolve=>setTimeout(resolve,20));
+ await loadOnce(panel);
  assert.match(panel.textContent,/200/); assert.match(panel.textContent,/Complete/);
  panel.querySelector('[data-action="close"]').click(); assert.equal(dom.window.document.getElementById('sg-combined-records'),null);
  dom.window.close();
@@ -83,6 +93,7 @@ test('rejects pagination gaps instead of claiming complete results',()=>{
 
 async function loadedUI(rows, {lootRows=rows, villageRows=[], player, transformHTML=html=>html}={}) {
  const dom=new JSDOM('<div id="content_value"></div>',{url:base,runScripts:'outside-only'});
+ dom.window.indexedDB=new IDBFactory();
  if(player) dom.window.game_data={player};
  let requests=0;const urls=[];
  dom.window.fetch=async(url)=>{
@@ -91,11 +102,8 @@ async function loadedUI(rows, {lootRows=rows, villageRows=[], player, transformH
  };
  dom.window.eval(fs.readFileSync('scripts/combined-records.js','utf8'));
  const panel=dom.window.document.getElementById('sg-combined-records');
- panel.querySelector('[data-action="load"]').click();
- const deadline=Date.now()+5000;
- while((!panel.textContent.includes('Complete:')||panel.querySelector('[data-action="refresh"]').disabled) && Date.now()<deadline) await new Promise(resolve=>setTimeout(resolve,20));
- assert.match(panel.textContent,/Complete:/);
- assert.equal(panel.querySelector('[data-action="refresh"]').disabled,false);assert.equal(urls.at(-1),'https://en999.tribalwars.net/map/village.txt');assert.equal(requests,9);
+ await loadOnce(panel);
+ assert.equal(urls.at(-1),'https://en999.tribalwars.net/map/village.txt');assert.equal(requests,9);
  return {dom,panel,requests:()=>requests};
 }
 function change(window,field,value) {field.value=value;field.dispatchEvent(new window.Event('change'));}

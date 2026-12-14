@@ -306,3 +306,11 @@ Focused tests cover the grouped actions and disclosures, full-width Today table,
 The 79 focused tests covered sorting, filters, snapshot comparisons, the two views, navigation and related build and layout checks. A local Chromium preview used synthetic data and approximate game styles with network access blocked. The view selector, search, pagination, status controls and first ranking row stayed aligned when switching between Players and Tribes across five layouts, including a legacy snapshot, distance mode and narrow screens.
 
 At 945 and 395 pixels, the preview exercised ODA range filtering, sort reversal, dismissal, clearing and tribe text matching without a network request. These checks cover the offline preview only. The review packet records the separate validation of the standalone Library file.
+
+## v0.10.14 hourly refresh, local history and responsive ranking
+
+Scoped checks exercised both generated editions with synthetic responses and IndexedDB. They covered all six Quick Refresh exports, the shared hourly start, cancellation and failure, disabled actions and expiry, a recent collection from before the upgrade, cross-tab notification and restoration. Dedicated history cases covered independent statistics and record baselines, all four comparison options, isolation, compaction, partial data and corruption. The panel tests include passive page observations and preference restoration.
+
+An offline Chromium preview used a synthetic roster of 3,996 players and approximate styles. At viewport widths of 360, 395, 675, 751, 838, 938 and 945 pixels, the document and ranking wrapper had no horizontal overflow in either view. The 838-pixel viewport included a ranking width of 804 pixels with distance active. An additional resize sequence reached 1,080 pixels, reduced the panel to phone width, used the ODA sort and filter controls and returned to the wider table with OD total visible. No game connection was used. Actual game styles and localized number formats can differ.
+
+The review packet verifies the frozen Library file separately. These checks do not establish in-game approval or resolve the review questions about personal reads and batching.
