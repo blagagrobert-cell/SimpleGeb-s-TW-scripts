@@ -34,6 +34,8 @@ module.exports={
     "src/shared/today.js",
     "src/shared/continents.js",
     "src/shared/points.js",
+    "src/shared/defeated.js",
+    "src/shared/details.js",
     "src/shared/world-refresh.js",
     "src/shared/panel.js",
     "src/shared/exports.js",

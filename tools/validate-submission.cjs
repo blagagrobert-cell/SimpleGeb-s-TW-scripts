@@ -25,22 +25,42 @@ function rankingHTML(type,offset){
 }
 function scheduler(){let now=0;const events=[];return {clock:()=>now,wait:(ms,signal)=>new Promise((resolve,reject)=>{if(signal?.aborted)return reject(Error('Loading cancelled.'));const event={time:now+ms,resolve:()=>{signal?.removeEventListener('abort',cancel);resolve();}};const cancel=()=>{const index=events.indexOf(event);if(index>=0)events.splice(index,1);reject(Error('Loading cancelled.'));};signal?.addEventListener('abort',cancel,{once:true});events.push(event);}),async drive(promise){let done=false,value,error;promise.then(v=>{value=v;done=true;},e=>{error=e;done=true;});for(let i=0;!done;i++){assert.ok(i<20000,'virtual simulation must settle');await tick();if(done)break;events.sort((a,b)=>a.time-b.time);assert.ok(events.length,'reader stalled without scheduled work');now=events[0].time;while(events[0]?.time===now)events.shift().resolve();}if(error)throw error;assert.equal(events.length,0,'no leftover virtual timers');return value;}};}
 function change(dom,element,value){if(element.type==='checkbox')element.checked=value;else element.value=value;element.dispatchEvent(new dom.window.Event('change'));}
+const recordDates={scavenge:'01.12.2026',loot_res:'02.12.2026',loot_vil:'03.12.2026'};
 function smallRanking(type,offset,count,next,defect){
  const records=Array.from({length:count},(_,i)=>{
   const id=offset+i+1,rank=defect==='rank gap'&&i===1?id+1:id;
-  return `<tr><td>${rank}</td><td><a href="?screen=info_player&id=${id}">Player ${id}</a></td><td></td><td>${100-id}</td><td>today</td></tr>`;
+  return `<tr><td>${rank}</td><td><a href="?screen=info_player&id=${id}">Player ${id}</a></td><td></td><td>${100-id}</td><td>${recordDates[type]}</td></tr>`;
  }).join('');
  const rows=defect==='notice'?'<tr><td colspan="5">Temporarily unavailable</td></tr>':defect==='empty'?'':records;
  const link=next?`<a href="?screen=ranking&mode=in_a_day&type=${type}&offset=${next}${defect==='invalid offset'?'x':''}">Next</a>`:'';
  return `<select><option selected value="${type}"></option></select><table id="in_a_day_ranking_table"><tr>${'<th>x</th>'.repeat(5)}</tr>${rows}</table><table><tr><td>${link}</td></tr></table>`;
 }
-async function checkPlayerPoints(source){
+async function checkPlayerScores(source,worldExports){
  const database=new IDBFactory(),requests=[];
- const exportsByPath={'/map/player.txt':'2,Two,0,1,12345,1\n1,One,0,1,0,2\n','/map/village.txt':'1,Town,555,555,1,1,0'};
+ const exportsByPath={
+  '/map/player.txt':'2,Two,0,1,12345,1\n1,One,0,1,0,2\n',
+  '/map/kill_att.txt':'1,2,240\n2,1,120\n',
+  '/map/kill_def.txt':'1,2,131\n2,1,63\n',
+  '/map/kill_sup.txt':'1,1,5\n2,2,0\n',
+  // Use totals different from the three components to prove that kill_all is read independently.
+  '/map/kill_all.txt':'1,2,387\n2,1,211\n',
+  '/map/village.txt':'1,Town,555,555,1,1,0'
+ };
+ assert.deepEqual(worldExports,Object.keys(exportsByPath));
+ const previous=[
+  {points:9,oda:110,odd:63,ods:0,odTotal:180},
+  {points:12340}, // Older snapshots can contain points only.
+  {points:1,oda:2,odd:3,ods:4,odTotal:9} // The new exports omit this player.
+ ].map((scores,i)=>({id:String(i+1),name:'Player '+(i+1),scavenge:99-i,loot:99-i,total:198-2*i,villages:99-i,
+  scavengeDate:recordDates.scavenge,lootDate:recordDates.loot_res,villagesDate:recordDates.loot_vil,...scores}));
+ const scoreKeys=['points','oda','odd','ods','odTotal'];
+ const expected=[[0,120,63,5,211],[12345,240,131,0,387],[null,null,null,null,null]];
+ const changes=[['-9','+10','0','+5','+31'],['+5',null,null,null,null],[null,null,null,null,null]];
  for(const restoring of [false,true]){
-  const dom=new JSDOM('<div id="content_value"></div>',{url:base});
+  const dom=new JSDOM('<span id="rank_points">4321</span><div id="content_value"></div>',{url:base});
   const win=dom.window;
   win.indexedDB=database;
+  win.game_data={player:{id:1,ally:0},village:{x:552,y:551},world:'synthetic'};
   win.fetch=async(url,options)=>{
    const u=new URL(url),type=u.searchParams.get('type');
    requests.push({url,credentials:options.credentials});
@@ -48,33 +68,74 @@ async function checkPlayerPoints(source){
    return {ok:true,status:200,url,text:async()=>body};
   };
   try{
+   const cache=source.createRankingCache(win);
+   if(!restoring)await cache.write(base,previous,Date.now()-3600000,{complete:true,includeVillages:true});
    source.mount(win);
    const panel=win.document.getElementById('sg-combined-records');
-   if(restoring)await until(()=>panel.textContent.includes('Cached'));
-   else {
-    const load=panel.querySelector('[data-action="load"]');
-    await until(()=>!load.disabled);
+   await until(()=>panel.textContent.includes('Cached'));
+   if(!restoring){
+    const refresh=panel.querySelector('[data-action="refresh"]');
+    await until(()=>!refresh.disabled);
     assert.equal(requests.length,0);
-    load.click();
-    // Let the real panel pace the three category pages and two export requests.
+    refresh.click();
+    // Let the real panel pace the three category pages and six export requests.
     const deadline=Date.now()+5000;
     while(!panel.querySelector('[data-action="cancel"]').hidden&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,10));
+    assert.ok(panel.querySelector('[data-action="cancel"]').hidden,'map export work must have settled');
     assert.match(panel.textContent,/Complete: 3 players/);
     assert.equal(panel.querySelector('[data-action="refresh"]').disabled,true);
    }
-   assert.equal(requests.length,5,'one request per category and export, none on reopening');
+   assert.equal(requests.length,types.length+worldExports.length,'one request per category and export, none on reopening');
+   const pagePoints=panel.querySelector('[data-role="page-points"]');
+   assert.ok(pagePoints.textContent.includes((4321).toLocaleString()));
+   win.document.getElementById('rank_points').textContent='4389';
+   await until(()=>pagePoints.textContent.includes((4389).toLocaleString()));
    const table=panel.querySelector('[data-role="ranking-table"]');
-   assert.deepEqual([...table.tHead.rows[0].cells].slice(0,3).map(cell=>cell.textContent),['Rank','Points','Player']);
-   assert.deepEqual([...table.tBodies[0].rows].map(row=>[row.cells[0].textContent,row.cells[1].textContent,row.cells[2].textContent]),[
-    ['1','0','Player 1'],['2',(12345).toLocaleString(),'Player 2'],['3','—','Player 3']
-   ]);
-   const cached=await source.createRankingCache(win).read(base);
-   assert.deepEqual(cached.rows.map(row=>[row.id,row.points??null,row.total]),[['1',0,198],['2',12345,196],['3',null,194]]);
+   const headers=[...table.tHead.rows[0].cells].map(cell=>cell.textContent);
+   assert.deepEqual(headers,['Rank','Points','Player','Tribe','Combined total','Plundered record','Villages plundered','Scavenged record','ODA','ODD','ODS','OD total']);
+   const cached=await cache.read(base);
+   assert.deepEqual(cached.rows.map(row=>[row.id,row.rank,row.total]),[['1',1,198],['2',2,196],['3',3,194]]);
+   assert.deepEqual(cached.rows.map(row=>scoreKeys.map(key=>row[key]??null)),expected);
+   assert.deepEqual(cached.previous.rows.map(row=>scoreKeys.map(key=>row[key]??null)),previous.map(row=>scoreKeys.map(key=>row[key]??null)));
+   const rendered=[...table.tBodies[0].rows];
+   assert.equal(rendered.length,expected.length);
+   rendered.forEach((row,i)=>{
+    assert.equal(row.cells[2].textContent,'Player '+(i+1));
+    scoreKeys.forEach((key,j)=>{
+     const cell=row.cells[[1,8,9,10,11][j]];
+     assert.equal(cell.firstChild.textContent.trim(),expected[i][j]?.toLocaleString()??'—',key+' score');
+     assert.equal(cell.querySelector(`[data-role="${key}-change"]`)?.textContent.trim()??null,changes[i][j],key+' change');
+    });
+   });
+   const first=cached.rows[0];
+   assert.deepEqual([first.lootDate,first.villagesDate,first.scavengeDate],[recordDates.loot_res,recordDates.loot_vil,recordDates.scavenge]);
+   for(const [column,date] of [[5,first.lootDate],[6,first.villagesDate],[7,first.scavengeDate]]){
+    const button=rendered[0].cells[column].querySelector('button[data-record-date]');
+    assert.ok(button,headers[column]+' has a date control');
+    button.focus();
+    const tooltip=panel.querySelector('[data-role="record-date"][role="tooltip"]');
+    assert.ok(!tooltip.hidden&&tooltip.textContent.includes(date),headers[column]+' reveals its own date');
+    button.blur();
+   }
+   const area=panel.querySelector('[data-field="continent"]');
+   await until(()=>area.querySelector('[value="distance"]')?.disabled===false);
+   change(dom,area,'distance');
+   const distance=panel.querySelector('td[data-role="distance"]');
+   assert.equal(distance.textContent,'5.00');
+   assert.equal(distance.parentNode.cells[2].textContent,'Player 1');
+   const radius=panel.querySelector('[data-field="distance"]');
+   radius.value='4.99';radius.dispatchEvent(new win.Event('input'));
+   assert.equal(panel.querySelectorAll('td[data-role="distance"]').length,0);
+   change(dom,area,'');
+   assert.equal(panel.querySelectorAll('[data-role="ranking-table"] tbody tr').length,3);
+   assert.equal(requests.length,types.length+worldExports.length,'page points, dates and distance filters stay local');
   }finally{win.close();}
  }
  for(const req of requests){assert.equal(new URL(req.url).origin,new URL(base).origin);assert.equal(req.credentials,'same-origin');}
- for(const path of Object.keys(exportsByPath))assert.equal(requests.filter(req=>req.url===new URL(path,base).href).length,1);
- return {rankingPages:3,playerExportRequests:1,villageExportRequests:1,requestsOnRestore:0,pointsByPlayerId:true,zeroDistinctFromMissing:true,resourceTotalsUnchanged:true,hourlyGuardActive:true};
+ assert.deepEqual(requests.slice(types.length).map(req=>req.url),worldExports.map(path=>new URL(path,base).href));
+ return {rankingPages:3,worldExports,requestsOnRestore:0,scoresByPlayerId:scoreKeys,changesComparedWithPriorSnapshot:true,
+  independentODTotal:true,zeroDistinctFromMissing:true,olderSnapshotWithoutOD:true,recordDatesPreserved:true,recordDatesOnFocus:3,
+  pagePointsUpdateWithoutRequests:true,cachedDistanceFilterVerified:true,resourceTotalsUnchanged:true,hourlyGuardActive:true};
 }
 async function main(){
  const candidate=JSON.parse(fs.readFileSync(manifestPath,'utf8'));expected=candidate.artifact.sha256;assert.match(expected,/^[a-f0-9]{64}$/);assert.match(candidate.sourceCommit,/^[a-f0-9]{40}$/);report.version=candidate.version;report.sourceCommit=candidate.sourceCommit;
@@ -99,7 +160,7 @@ async function main(){
  });
  const parserDOM=new JSDOM(''),parser=new parserDOM.window.DOMParser();const parseHTML=text=>parser.parseFromString(text,'text/html');let rows;
  try {
- await check('Library player points, shared hourly collection and local restore',()=>checkPlayerPoints(source));
+ await check('Library points, opponents defeated, snapshot changes, shared hourly collection and local restore',()=>checkPlayerScores(source,candidate.requestProfile.worldExports));
  await check('Library rejects interrupted rankings before publishing totals',async()=>{
   const defects={notice:/Unsupported ranking row/i,empty:/Incomplete ranking/i,'invalid offset':/Invalid ranking navigation offset/i,'rank gap':/ranking.*(gap|position)/i};
   for(const [defect,message] of Object.entries(defects)){

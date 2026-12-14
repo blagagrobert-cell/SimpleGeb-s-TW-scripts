@@ -1,0 +1,118 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {JSDOM}=require('jsdom');
+const {mount}=require('../scripts/combined-records.js');
+
+const url='https://world.invalid/game.php?village=7&screen=ranking&mode=in_a_day';
+const village={id:7,x:500,y:400};
+const map={
+    loadedAt:1700000000000,continents:['44','45','55'],
+    players:{1:['55'],2:['45'],3:['44'],4:['45'],99:['45']},
+    positions:{1:[501501],2:[590400,503404],3:[496403],4:[506408],99:[500400]}
+};
+const records=['Alpha','Beta','Gamma','Delta','No map entry'].map((name,index)=>{
+    const total=[200,150,100,50,25][index],tribe=index===2?'9':'5';
+    return {id:String(index+1),name,href:url,rank:index+1,tribe:{id:tribe,name:'Tribe '+tribe,href:url},
+        points:100,scavenge:total-10,loot:10,total,villages:1,scavengeDate:'today',lootDate:'today',villagesDate:'today'};
+});
+async function openPanel(t,{index=map,origin=village}={}) {
+    const {window}=new JSDOM('<div id="content_value"></div>',{url});
+    t.after(()=>window.close());
+    window.game_data={player:{id:99,ally:5},village:origin};
+    let requests=0;
+    const unexpected=()=>{requests++;throw Error('Local filtering must not fetch');};
+    window.fetch=unexpected;
+    const previous={rows:records.map(row=>({...row,scavenge:row.scavenge-5,total:row.total-5})),loadedAt:map.loadedAt-1000};
+    const cache={read:async()=>({rows:records,loadedAt:map.loadedAt,previous}),write:unexpected};
+    mount(window,cache,unexpected,unexpected,null,{cache:{read:async()=>index,write:unexpected},loader:unexpected});
+    await new Promise(resolve=>setImmediate(resolve));
+    const panel=window.document.querySelector('#sg-combined-records');
+    const field=name=>panel.querySelector('[data-field="'+name+'"]');
+    const set=(name,value)=>{
+        const element=field(name);
+        if(element.type==='checkbox')element.checked=value;
+        else element.value=String(value);
+        element.dispatchEvent(new window.Event(name==='distance'?'input':'change',{bubbles:true}));
+    };
+    const rows=()=>[...panel.querySelectorAll('[data-role="ranking-table"] tbody tr')];
+    const names=()=>rows().map(tr=>tr.cells[2].textContent);
+    return {panel,field,set,rows,names,requests:()=>requests};
+}
+
+test('distance ranks use the nearest village, preserve resource comparisons and restore global ranks',async t=>{
+    const {panel,field,set,rows,names,requests}=await openPanel(t);
+    const select=field('continent'),option=select.options[1];
+    assert.equal(select.value,'');
+    assert.equal(option.value,'distance');
+    assert.equal(option.disabled,false);
+    set('continent','distance');
+    const input=field('distance');
+    assert.deepEqual([input.type,input.min,input.max,input.value],['number','0','1413','10']);
+    assert.deepEqual(names().slice(0,2).sort(),['Beta','Gamma']);
+    assert.equal(names()[2],'Delta');
+    assert.deepEqual(rows().map(tr=>tr.cells[0].textContent),['1','1','3']);
+    assert.deepEqual(rows().map(tr=>{
+        const cell=tr.querySelector('td[data-role="distance"]');
+        assert.equal(cell.cellIndex,3);
+        return cell.textContent.trim().replace(',','.');
+    }),['5.00','5.00','10.00']);
+    assert.equal(panel.querySelector('[data-role="rank-change"]'),null);
+    const beta=rows().find(tr=>tr.cells[2].textContent==='Beta');
+    assert.equal(beta.cells[4].textContent,'Tribe 5');
+    assert.match(beta.cells[5].textContent,/150 \(75%\)/);
+    assert.equal(beta.querySelector('[data-role="total-change"]').textContent.trim(),'+5');
+    set('continent','44');
+    assert.deepEqual(names(),['Gamma']);
+    assert.equal(rows()[0].cells[0].firstChild.textContent,'3');
+    assert.ok(rows()[0].querySelector('[data-role="rank-change"]'));
+    assert.equal(panel.querySelector('td[data-role="distance"]'),null);
+    set('continent','distance');
+    set('continent','');
+    assert.deepEqual(names(),records.map(row=>row.name));
+    assert.equal(panel.querySelector('td[data-role="distance"]'),null);
+    assert.equal(requests(),0);
+});
+
+test('distance uses the unrounded inclusive cutoff and intersects tribe and search locally',async t=>{
+    const {panel,set,names,requests}=await openPanel(t);
+    set('continent','distance');
+    set('distance',0);
+    assert.deepEqual(names(),[]);
+    set('distance',5);
+    assert.deepEqual(names().sort(),['Beta','Gamma']);
+    // Alpha at (501,501) is sqrt(10202) away. It displays as 101.00, just outside a radius of 101.
+    set('distance',101);
+    assert.deepEqual(names().sort(),['Beta','Delta','Gamma']);
+    set('distance',102);
+    assert.deepEqual(names().sort(),['Alpha','Beta','Delta','Gamma']);
+    set('distance',10);
+    set('tribe','5');
+    set('tribe-only',true);
+    assert.deepEqual(names(),['Beta','Delta']);
+    set('search','Delta');
+    panel.querySelector('[data-action="search"]').click();
+    assert.deepEqual(names(),['Delta']);
+    set('distance',5);
+    assert.deepEqual(names(),[]);
+    panel.querySelector('[data-action="clear-search"]').click();
+    assert.deepEqual(names(),['Beta']);
+    assert.equal(requests(),0);
+});
+
+test('legacy map data or a missing current village disables distance without disabling continent filtering',async t=>{
+    const {positions,...legacy}=map;
+    for(const options of [{index:legacy},{origin:null}]) {
+        const {panel,field,set,names,requests}=await openPanel(t,options);
+        const select=field('continent'),option=select.querySelector('option[value="distance"]');
+        assert.equal(select.disabled,false);
+        assert.equal(option.disabled,true);
+        const filter=panel.querySelector('[data-role="continent-filter"]');
+        const feedback=[...filter.querySelectorAll('span, p')].filter(el=>!el.hidden&&el.style.display!=='none').map(el=>el.textContent);
+        assert.match([...feedback,option.title,select.title].join(' '),/distance/i);
+        assert.deepEqual(names(),records.map(row=>row.name));
+        set('continent','45');
+        assert.deepEqual(names(),['Beta','Delta']);
+        assert.equal(requests(),0);
+    }
+});

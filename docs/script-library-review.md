@@ -2,7 +2,7 @@
 
 ## Identity and status
 
-Simple Geb prepared [Combined daily records v0.10.9](submissions/combined-daily-records-v0.10.9/README.md) on `codex/combined-records` for review. The packet identifies the exact `scripts/library/combined-records.js` commit and SHA-256. Preparing it leaves `acceptance` and `live` unchanged. The author has yet to submit the candidate for approval.
+Simple Geb prepared [Combined daily records v0.10.10](submissions/combined-daily-records-v0.10.10/README.md) on `codex/combined-records` for review. The packet identifies the exact `scripts/library/combined-records.js` commit and SHA-256. Preparing it leaves `acceptance` and `live` unchanged. The author has yet to submit the candidate for approval.
 
 Shared modules and explicit edition entries under `src/` generate both standalone scripts. Use the Library file for submission. The development file `scripts/combined-records.js` includes a hosted launcher and Update feature for testing.
 
@@ -12,11 +12,19 @@ Reads the native in-a-day scavenging and resource-plunder rankings, joins player
 
 The panel provides player/tribe views, local search and pagination, own-player/tribe navigation, per-world settings, complete local snapshots, and player/tribe resource and rank changes against the previous same-mode complete snapshot. The viewer's Today table uses current-day native fields and compares them with their own best-ever records.
 
-In the player view, **Points** appears between **Rank** and **Player**. A single public player export supplies points by player ID at export time. Zero is displayed as 0. Missing players, unavailable exports and older snapshots without points display an em dash. Points have no effect on rank, resource totals or tribe calculations.
+In the player view, **Points** appears between **Rank** and **Player**. The four final columns show opponents defeated as attacker (**ODA**), defender (**ODD**), supporter (**ODS**) and the separately published **OD total**. Each of these five statistics compares the current value with the previous complete snapshot in the same world and village-count mode. Missing values display an em dash and are excluded from change calculations. A reported zero remains visible. Older snapshots may lack some of the values.
+
+These are public scores by player ID. The exports can lag the game or update at different times. The panel reads the total directly from its own export. These scores have no effect on resource totals, rank or tribe calculations.
+
+The viewer can also see their own points as displayed on the current game page. A local observer follows changes to `#rank_points` when available. It makes no requests and leaves the saved player points and snapshot comparisons untouched.
+
+Hover, focus or tap a player's plundered resources, villages plundered or scavenged resources to see that value's own record date. The three dates remain in the snapshot. The table no longer needs separate date columns.
 
 The grouped layout keeps primary loading actions in the header, Today above filters, and pagination directly above the ranking table. Settings holds village-count inclusion, interval and concurrency; Map data holds membership maintenance. Both disclosures start closed, preserve their state while browsing and keep failures visible. Layout changes do not change requests, algorithms or stored settings.
 
 An Individual players continent dropdown intersects current village-export presence with tribe/search filters, preserving full player-wide records and global ranks/percentages. It defaults to All each launch, lists only populated continents and hides in Tribes. It is not a measurement of resources earned on a particular continent or historical ownership.
+
+**Within distance** in the Continent dropdown uses the active village as the center. The user can set the radius in fields. A player qualifies if their nearest village in the cached public export falls inside that radius or on its boundary. Distance ranking is local to this view. The resource metrics keep their player-wide values. Changing the radius makes no requests. Older map caches need a normal map refresh or full collection when the hourly allowance permits.
 
 ## Requests and proposed review profile
 
@@ -29,7 +37,7 @@ Library controls offer intervals of **300/100/50/25 ms** and request caps of **6
 - Opening the Library panel restores local data only; it does not automatically request Today values.
 - Load/Refresh traverses both complete resource rankings and, by default, the village ranking. Turning villages off omits its full ranking; a missing personal Today village component may require one additional page after collection.
 - Refresh today explicitly reads up to three page-zero category pages. A full load reuses its first-page responses where possible.
-- Each full Load or Refresh reads `/map/player.txt` once for points before saving the ranking, then `/map/village.txt` once for continent membership. Both requests share the same world collection and request pacing. Each has a timeout covering the response body and neither retries automatically. A standalone continent refresh reads only the village file. A missing export does not invalidate complete resource rankings.
+- Each full Load or Refresh requests up to six same-origin map files, once each. Before saving the ranking, the panel reads `/map/player.txt` for points and `/map/kill_att.txt`, `/map/kill_def.txt`, `/map/kill_sup.txt` and `/map/kill_all.txt` for opponents defeated. Then it reads `/map/village.txt` for continent membership. All six share the same hourly world collection and request pacing. Each has a timeout covering the response body and no automatic retry. A standalone continent refresh reads only the village file. A missing export does not invalidate complete resource rankings.
 - Village export reads require a complete HTTP 200 response with no Content-Range and reject redirects, unexpected response URLs and HTML. Streamed payloads are capped at 100 MiB, parsed exports at 1,000,000 rows, with bounded row/name lengths and coordinates 0–999. Malformed or duplicate records invalidate the whole index; no partial membership cache is written.
 - Count discovery uses bounded probes and reuses their results. Native next links control ordered traversal even with unknown totals. Unexpected ranking notices, malformed offsets, impossible numeric rank gaps and early ends contradicted by later occupied pages prevent publication.
 - Each category is bounded to 10,000 pages and 30 discovery probes: at most 30,090 logical ranking requests for three categories. Each logical read permits at most three actual attempts; Today-only loading permits at most nine attempts.
@@ -48,9 +56,9 @@ Names and record details render as text; remaining native tooltip integration es
 
 ## Local storage and accuracy
 
-IndexedDB retains the current and previous sanitized complete snapshots per origin/world and village-count mode. Each snapshot stores public player and tribe IDs, names, records, available player points and the load timestamp. Links are reconstructed in the current game context. Preferences are local and separately validated. Personal Today values, session context and URLs are excluded from storage.
+IndexedDB retains the current and previous sanitized complete snapshots per origin/world and village-count mode. Each snapshot stores public player and tribe IDs, names, records, available points and opponents-defeated scores, and the load timestamp. Links are reconstructed in the current game context. Preferences are local and separately validated. Personal Today values, session context and URLs are excluded from storage.
 
-Continent metadata uses a separate IndexedDB cache with one validated snapshot per world origin: populated continent codes, public player IDs, their continent memberships and download time. Village names, coordinates, game URLs and account context are not persisted in that cache. The existing ranking cache schema/history remain unchanged. A missing or invalid membership index never becomes an empty successful filter result.
+Map metadata uses a separate IndexedDB cache with one validated snapshot per world origin. It stores populated continent codes, public player IDs, their continent memberships, compact public village coordinates grouped by owner and the download time. Village names, village IDs, game URLs and private account context are excluded. The active village location comes from the current page. A missing or invalid map index cannot produce a valid empty filter result.
 
 Refresh keeps the previous complete view visible. Failed/cancelled or incomplete loads cannot replace complete cached data. Preview ranks/percentages and missing values are explicitly provisional. Global competition ranks and previous-snapshot changes are independent of local filters. Historical tribe comparisons use each snapshot's membership, so changes can include membership changes.
 

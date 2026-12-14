@@ -8,12 +8,21 @@ const best={id:'99',name:'Viewer',href:base,tribe:{id:'5',name:'Own',href:base},
 const leader={...best,id:'1',name:'Leader',scavenge:2000,loot:1000,total:3000,villages:999,rank:1};
 const today={scavenge:35,loot:30,total:65,villages:10,date:'2026-12-02',time:'13:00:00'};
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
+const mapData={
+ '/map/player.txt':'99,Viewer,5,1,12,1',
+ '/map/kill_att.txt':'1,99,4','/map/kill_def.txt':'1,99,5','/map/kill_sup.txt':'1,99,2','/map/kill_all.txt':'1,99,11',
+ '/map/village.txt':'1,Village,500,500,99,1,0'
+};
 function display(panel){return [...panel.querySelectorAll('[data-role="personal-today"] tbody td')].slice(1).map(cell=>cell.textContent);}
 function nativeDocument(type,value){return new JSDOM(`<select>${['scavenge','loot_res','loot_vil'].map(t=>`<option value="${t}" ${t===type?'selected':''}>${t}</option>`).join('')}</select><p>My score today: <b>${value}</b></p><table id="in_a_day_ranking_table"><tr>${Array(5).fill('<th>Field</th>').join('')}</tr></table><span id="serverDate">02/12/2026</span><span id="serverTime">13:00:00</span>`).window.document;}
 function setup({rows=[leader,best],includeVillages=true,values=today,cache,loader=async()=>rows}={}){
  const dom=new JSDOM('<div id="content_value"></div>',{url:base}),w=dom.window;
  let reads=0,loads=0,writes=0,requests=0;const urls=[];
- w.game_data={player:{id:99,name:'Viewer',ally:5}};w.fetch=async url=>{requests++;urls.push(url);if(new URL(url).pathname==='/map/player.txt')return {ok:true,status:200,url,text:async()=>'99,Viewer,5,1,12,1'};assert.equal(url,'https://en999.tribalwars.net/map/village.txt');return {ok:true,status:200,url,text:async()=>'1,Village,500,500,99,1,0'};};
+ w.game_data={player:{id:99,name:'Viewer',ally:5}};
+ w.fetch=async url=>{
+  requests++;urls.push(url);
+  return {ok:true,status:200,url,text:async()=>mapData[new URL(url).pathname]};
+ };
  mount(w,cache||{read:async()=>{reads++;return {rows,loadedAt:stamp,includeVillages};},write:async()=>{writes++;}},async options=>{loads++;return loader(options);},async()=>values);
  const panel=w.document.querySelector('section');
  return {dom,panel,urls,requests:()=>requests,loads:()=>loads,writes:()=>writes,reads:()=>reads};
@@ -65,11 +74,11 @@ test('late complete cache hydration replaces unavailable comparisons without rer
 test('fresh complete rankings replace cached denominators while incomplete previews never supply them',async()=>{
  let options,finish;const pending=new Promise(resolve=>finish=resolve);
  const h=setup({cache:{read:async()=>null,write:async()=>{}},loader:opts=>{options=opts;return pending;}});try{
-  await show(h);h.panel.querySelector('[data-action="load"]').click();
+  await show(h);const loading=h.panel.querySelector('[data-action="load"]').onclick();
   // Keep the new current-day observer data ready while the leaderboard is still a preview.
   for(const [type,value]of [['scavenge',35],['loot_res',30],['loot_vil',10]])options.onFirstPage({type,document:nativeDocument(type,value)});
   options.onPreview({rows:[best],complete:false});assert.deepEqual(display(h.panel),['65 (—)','30 (—)','10 (—)','35 (—)']);
-  finish([{...best,total:300,scavenge:200,loot:100,villages:40}]);await tick();
+  finish([{...best,total:300,scavenge:200,loot:100,villages:40}]);await loading;
   assert.deepEqual(display(h.panel),['65 (21.67%)','30 (30%)','10 (25%)','35 (17.5%)']);
  }finally{h.dom.window.close();}
 });
@@ -84,6 +93,6 @@ test('a cached comparison stays tied to the retained snapshot until fresh comple
   finish([{...best,total:300,scavenge:200,loot:100,villages:40}]);await refreshing;
   assert.deepEqual(display(h.panel),['65 (21.67%)','30 (30%)','10 (25%)','35 (17.5%)']);
   assert.doesNotMatch(h.panel.querySelector('[data-role="today-comparison-info"]').textContent,/cached/i);
-  assert.equal(h.requests(),2);assert.deepEqual(h.urls,['https://en999.tribalwars.net/map/player.txt','https://en999.tribalwars.net/map/village.txt']);assert.equal(h.loads(),1);assert.equal(h.writes(),1);
+  assert.equal(h.requests(),6);assert.deepEqual(h.urls,Object.keys(mapData).map(path=>new URL(path,base).href));assert.equal(h.loads(),1);assert.equal(h.writes(),1);
  }finally{h.dom.window.close();}
 });

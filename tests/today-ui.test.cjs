@@ -6,9 +6,19 @@ const base='https://en999.tribalwars.net/game.php?village=88&screen=ranking&mode
 const row={id:'1',name:'Historic player',href:base,tribe:{id:'5',name:'Tribe',href:base},scavenge:100,loot:50,total:150,villages:1,rank:1,scavengeDate:'yesterday',lootDate:'yesterday',villagesDate:'yesterday'};
 const pair={scavenge:2,loot:3,villages:11,total:5,date:'2026-12-02',time:'12:34:56'};
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
+const mapData={
+ '/map/player.txt':'1,Player,5,1,12345,1',
+ '/map/kill_att.txt':'1,1,12','/map/kill_def.txt':'1,1,4','/map/kill_sup.txt':'1,1,5','/map/kill_all.txt':'1,1,21',
+ '/map/village.txt':'1,Village,500,500,1,1,0'
+};
+const mapPaths=Object.keys(mapData);
+function mockResponse(url,personalScore=0){
+ const {pathname,searchParams}=new URL(url);
+ return {ok:true,status:200,url,text:async()=>pathname==='/game.php'?html(searchParams.get('type'),personalScore):mapData[pathname]};
+}
 function html(type,value=0,date='02/12/2026') {return `<select>${['scavenge','loot_res','loot_vil'].map(t=>`<option value="${t}" ${t===type?'selected':''}>${t}</option>`).join('')}</select><p>My score today: <b>${value}</b></p><table id="in_a_day_ranking_table"><tr><th>Rank</th><th>Name</th><th>Tribe</th><th>Score</th><th>Date</th></tr></table><table></table><span id="serverDate">${date}</span><span id="serverTime">12:34:56</span>`;}
 function setup({native=false,loader=async()=>[row],todayLoader=async()=>pair,cache}={}){
- const dom=new JSDOM(`<div id="content_value">${native?html('scavenge',999):''}</div>`,{url:base});dom.window.game_data={player:{id:99,name:'Actual viewer',ally:5}};dom.window.fetch=()=>{throw Error('unexpected network');};
+ const dom=new JSDOM(`<div id="content_value">${native?html('scavenge',999):''}</div>`,{url:base});dom.window.game_data={player:{id:99,name:'Actual viewer',ally:5}};dom.window.fetch=async url=>mockResponse(url);
  let writes=0;source.mount(dom.window,cache||{read:async()=>({rows:[row],loadedAt:Date.now()}),write:async()=>{writes++;}},loader,todayLoader);
  return {dom,panel:dom.window.document.querySelector('section'),writes:()=>writes};
 }
@@ -45,7 +55,7 @@ test('full Refresh derives current values from its first-page callbacks with no 
   for(const [type,value] of [['loot_res',7],['scavenge',4],['loot_vil',9]])options.onFirstPage({type,document:new JSDOM(html(type,value)).window.document});
   return [row];
  }});
- try{await tick();panel.querySelector('[data-action="refresh"]').click();await tick();assert.equal(personalCalls,0);assert.deepEqual(cells(panel),['Actual viewer','11','7','9','4']);assert.equal(written[1][0].total,150);assert.equal(written[1][0].today,undefined);}
+ try{await tick();await panel.querySelector('[data-action="refresh"]').onclick();assert.equal(personalCalls,0);assert.deepEqual(cells(panel),['Actual viewer','11','7','9','4']);assert.equal(written[1][0].total,150);assert.equal(written[1][0].today,undefined);}
  finally{dom.window.close();}
 });
 
@@ -57,7 +67,7 @@ test('midnight and missing personal scores do not fail a valid complete historic
    options.onFirstPage({type:'loot_vil',document:new JSDOM(html('loot_vil',2)).window.document});
    return [row];
   }});
-  try{await tick();panel.querySelector('[data-action="refresh"]').click();await tick();assert.match(panel.querySelector('[role="status"]').textContent,/Complete/);assert.deepEqual(cells(panel).slice(1),['—','—','—','—']);assert.match(panel.querySelector('[data-role="today-status"]').textContent,/Unavailable/);}
+  try{await tick();await panel.querySelector('[data-action="refresh"]').onclick();assert.match(panel.querySelector('[role="status"]').textContent,/Complete/);assert.deepEqual(cells(panel).slice(1),['—','—','—','—']);assert.match(panel.querySelector('[data-role="today-status"]').textContent,/Unavailable/);}
   finally{dom.window.close();}
  }
 });
@@ -75,11 +85,17 @@ test('main, continent and personal job handoff preserves the global 300 ms start
  const dom=new JSDOM('<div id="content_value"></div>',{url:base}),w=dom.window;let now=0;const starts=[],urls=[];
  w.game_data={player:{id:99,name:'Viewer'}};Object.defineProperty(w.performance,'now',{value:()=>now});
  const timers=new Map();let id=0;w.setTimeout=(fn,ms)=>{const key=++id;timers.set(key,fn);now+=ms;queueMicrotask(()=>{if(timers.delete(key))fn();});return key;};w.clearTimeout=key=>timers.delete(key);
- w.fetch=async url=>{starts.push(now);urls.push(url);return {ok:true,status:200,url,text:async()=>new URL(url).pathname==='/map/player.txt'?'1,Player,5,1,12345,1':new URL(url).pathname==='/map/village.txt'?'1,Village,500,500,1,1,0':html(new URL(url).searchParams.get('type'))};};
+ w.fetch=async url=>{starts.push(now);urls.push(url);return mockResponse(url);};
  source.mount(w,{read:async()=>null,write:async()=>{}},async options=>{await options.fetch(base+'&type=scavenge');now+=100;return [row];},options=>source.loadPersonalToday({...options,wait:async ms=>{now+=ms;}}));
  const panel=w.document.querySelector('section');
  const interval=panel.querySelector('[data-field="request-interval"]');interval.value='300';interval.dispatchEvent(new w.Event('change'));
- try{panel.querySelector('[data-action="load"]').click();await tick();assert.ok(panel.querySelector('[data-field="continent"] option[value="55"]'),'successful map load adds K55');panel.querySelector('[data-action="refresh-today"]').click();await tick();assert.deepEqual(starts,[0,300,600,900,1200,1500]);assert.deepEqual(urls.slice(1,3),['https://en999.tribalwars.net/map/player.txt','https://en999.tribalwars.net/map/village.txt']);}
+ try{
+  await panel.querySelector('[data-action="load"]').onclick();
+  assert.ok(panel.querySelector('[data-field="continent"] option[value="55"]'),'successful map load adds K55');
+  await panel.querySelector('[data-action="refresh-today"]').onclick();
+  assert.deepEqual(starts,Array.from({length:1+mapPaths.length+3},(_,i)=>i*300));
+  assert.deepEqual(urls.slice(1,1+mapPaths.length),mapPaths.map(path=>new URL(path,base).href));
+ }
  finally{w.close();}
 });
 
@@ -119,13 +135,16 @@ test('resource-only world refresh fetches just the missing personal village page
   for(const [type,value] of [['scavenge',2],['loot_res',3]])options.onFirstPage({type,document:new JSDOM(html(type,value)).window.document});
   return [{...row,villages:0,villagesDate:'—'}];
  },todayLoader:options=>{personalCalls++;assert.deepEqual([...options.initialValues.keys()],['scavenge','loot_res']);return source.loadPersonalToday(options);}});
- dom.window.fetch=async url=>{requests.push(url);return {ok:true,url,text:async()=>html('loot_vil',99)};};
+ dom.window.fetch=async url=>{requests.push(url);return mockResponse(url,99);};
  try{
   await tick();const include=panel.querySelector('[data-field="include-villages"]');include.checked=false;include.dispatchEvent(new dom.window.Event('change'));await tick();
   await panel.querySelector('[data-action="refresh"]').onclick();
-  assert.equal(personalCalls,1);assert.deepEqual(requests.map(url=>new URL(url).pathname),['/game.php','/map/player.txt','/map/village.txt']);assert.equal(new URL(requests[0]).searchParams.get('type'),'loot_vil');
+  assert.equal(personalCalls,1);assert.deepEqual(requests.map(url=>new URL(url).pathname),['/game.php',...mapPaths]);assert.equal(new URL(requests[0]).searchParams.get('type'),'loot_vil');
   assert.deepEqual(cells(panel),['Actual viewer','5','3','99','2']);assert.match(panel.querySelector('[role="status"]').textContent,/Complete/);
-  assert.equal(written[3].includeVillages,false);assert.equal(written[1][0].villages,0);assert.equal(panel.querySelector('[data-role="ranking-table"] tbody tr').cells[6].textContent,'Not loaded');
+  assert.equal(written[3].includeVillages,false);assert.equal(written[1][0].villages,0);
+  const ranking=panel.querySelector('[data-role="ranking-table"]');
+  const villageColumn=[...ranking.querySelectorAll('thead th')].findIndex(th=>th.textContent==='Villages plundered');
+  assert.equal(ranking.querySelector('tbody tr').cells[villageColumn].textContent,'Not loaded');
  }finally{dom.window.close();}
 });
 

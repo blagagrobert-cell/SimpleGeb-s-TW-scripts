@@ -41,6 +41,8 @@
         result.forEach((row,i) => {row.rank = i && row.total === result[i-1].total ? result[i-1].rank : i+1;});
         return result;
     }
+    const PLAYER_SNAPSHOT_SCORES=['points','oda','odd','ods','odTotal'];
+    const validSnapshotScore=value=>Number.isSafeInteger(value) && value>=0;
     function compareSnapshots(rows,previousRows) {
         const ranked=list=>{
             const sorted=[...list].sort((a,b)=>b.total-a.total||numericIDs.compare(String(a.id),String(b.id)));
@@ -51,7 +53,21 @@
         for(const name of ['players','tribes']){
             const current=ranked(name==='players'?rows:aggregateTribes(rows)),previous=ranked(name==='players'?previousRows:aggregateTribes(previousRows));
             const old=new Map(previous.map(row=>[String(row.id),row]));
-            result[name]=new Map(current.map(row=>{const before=old.get(String(row.id));return [String(row.id),before?{isNew:false,totalDelta:row.total-before.total,lootDelta:row.loot-before.loot,scavengeDelta:row.scavenge-before.scavenge,villagesDelta:row.villages-before.villages,rankDelta:before.rank-row.rank}:{isNew:true}];}));
+            result[name]=new Map(current.map(row=>{
+                const id=String(row.id),before=old.get(id);
+                if(!before) return [id,{isNew:true}];
+                const changes={
+                    isNew:false,totalDelta:row.total-before.total,lootDelta:row.loot-before.loot,
+                    scavengeDelta:row.scavenge-before.scavenge,villagesDelta:row.villages-before.villages,
+                    rankDelta:before.rank-row.rank
+                };
+                if(name==='players') {
+                    for(const key of PLAYER_SNAPSHOT_SCORES) {
+                        if(validSnapshotScore(row[key]) && validSnapshotScore(before[key])) changes[key+'Delta']=row[key]-before[key];
+                    }
+                }
+                return [id,changes];
+            }));
         }
         return result;
     }

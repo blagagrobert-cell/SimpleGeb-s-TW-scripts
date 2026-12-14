@@ -13,7 +13,7 @@ async function loaded(data=rows(),player={id:51,ally:5},cached=false){
  const dom=new JSDOM('<div id="content_value"></div>',{url:base});if(player)dom.window.game_data={player};let requests=0,writes=0;const written=[];
  dom.window.fetch=()=>{throw new Error('unexpected network request');};
  source.mount(dom.window,{read:async()=>cached?{rows:data,loadedAt:stamp}:null,write:async(base,data)=>{writes++;written.push(data);}},async()=>{requests++;return data;});
- const panel=dom.window.document.getElementById('sg-combined-records');if(!cached)panel.querySelector('[data-action="load"]').click();
+ const panel=dom.window.document.getElementById('sg-combined-records');if(!cached)await panel.querySelector('[data-action="load"]').onclick();
  await until(()=>panel.querySelector('tbody tr'));
  return {dom,panel,requests:()=>requests,writes:()=>writes,written};
 }
@@ -59,10 +59,10 @@ test('preview updates preserve applied filters and unapplied search drafts witho
  const dom=new JSDOM('<div id="content_value"></div>',{url:base});dom.window.game_data={player:{id:2,ally:5}};dom.window.fetch=()=>{throw new Error('unexpected network');};let opts,writes=0,resolve;
  const promise=new Promise(r=>{resolve=r;});source.mount(dom.window,{read:async()=>null,write:async()=>{writes++;}},options=>{opts=options;return promise;});const panel=dom.window.document.getElementById('sg-combined-records');
  try {
-  panel.querySelector('[data-action="load"]').click();const preview=data=>opts.onPreview({rows:data.map(row=>({...row,pending:{scavenge:false,loot:true,villages:true,total:true}})),complete:false});
+  const loading=panel.querySelector('[data-action="load"]').onclick();const preview=data=>opts.onPreview({rows:data.map(row=>({...row,pending:{scavenge:false,loot:true,villages:true,total:true}})),complete:false});
   preview(rows(4));apply(dom,panel,'alpha');const input=panel.querySelector('[data-field="search"]');input.value='unapplied';input.dispatchEvent(new dom.window.Event('input'));assert.equal(panel.querySelector('[data-action="clear-search"]').disabled,false);input.focus();input.setSelectionRange(3,3);
   preview(rows(8));assert.equal(panel.querySelector('[data-field="search"]').value,'unapplied');assert.equal(panel.querySelector('tbody tr').cells[2].textContent,'ALpha Scout');assert.equal(dom.window.document.activeElement,panel.querySelector('[data-field="search"]'));assert.equal(writes,0);
-  resolve(rows(8));await until(()=>panel.textContent.includes('Complete:'));assert.equal(panel.querySelector('[data-field="search"]').value,'unapplied');assert.equal(panel.querySelector('tbody tr').cells[2].textContent,'ALpha Scout');assert.equal(writes,1);
+  resolve(rows(8));await loading;assert.match(panel.querySelector('[role="status"]').textContent,/Complete:/);assert.equal(panel.querySelector('[data-field="search"]').value,'unapplied');assert.equal(panel.querySelector('tbody tr').cells[2].textContent,'ALpha Scout');assert.equal(writes,1);
  } finally {dom.window.close();}
 });
 test('Go to yourself uses the filtered list position rather than the world rank',async()=>{

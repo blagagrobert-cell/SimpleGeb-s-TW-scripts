@@ -39,7 +39,7 @@ test('component figures render beneath player and tribe resource records with gl
  const x=setup({read:async()=>({rows:rank([split(1,70,30),split(2,30,10),split(3,0,20,'3')]),loadedAt:stamp+10000,includeVillages:true,previous:{rows:rank([split(1,20,80),split(2,30,10,'2')]),loadedAt:stamp,includeVillages:true}}),write:async()=>{}});
  try{
   await until(()=>changes(x.panel).length===3);
-  const first=x.panel.querySelector('[data-role="ranking-table"] tbody tr');assert.equal(first.cells.length,10);
+  const first=x.panel.querySelector('[data-role="ranking-table"] tbody tr');assert.equal(first.cells.length,12);
   assert.equal(first.cells[5].firstChild.textContent,'70 (100%)');assert.equal(first.querySelector('[data-role="loot-change"]').textContent.trim(),'+50');assert.equal(first.querySelector('[data-role="scavenge-change"]').textContent.trim(),'-50');
   assert.equal(first.querySelector('[data-role="loot-change"]').style.color,'');assert.match(first.querySelector('[data-role="loot-change"]').getAttribute('aria-label'),/Plundered resources changed by \+50/);
   const second=first.nextElementSibling;assert.equal(second.querySelector('[data-role="loot-change"]').textContent.trim(),'0');assert.equal(second.nextElementSibling.querySelector('[data-role="scavenge-change"]').textContent.trim(),'New');
@@ -74,13 +74,13 @@ test('no prior snapshot and mode-mismatched history never invent zero changes or
 });
 test('successful writes use the cache-returned prior snapshot, not an outdated displayed snapshot',async()=>{
  const authoritative={rows:rank([row(1,240)]),loadedAt:stamp+1000,includeVillages:true};const x=setup({read:async()=>({rows:old(),loadedAt:stamp,includeVillages:true}),write:async()=>({previous:authoritative})},async()=>fresh());
- try{await until(()=>changes(x.panel).length===3);x.panel.querySelector('[data-action="refresh"]').click();await until(()=>x.panel.textContent.includes('Complete:'));assert.equal(changes(x.panel)[0].total,'+10');assert.equal(changes(x.panel)[1].rank,'New');}finally{x.dom.window.close();}
+ try{await until(()=>changes(x.panel).length===3);await x.panel.querySelector('[data-action="refresh"]').onclick();assert.match(x.panel.querySelector('[role="status"]').textContent,/Complete:/);assert.equal(changes(x.panel)[0].total,'+10');assert.equal(changes(x.panel)[1].rank,'New');}finally{x.dom.window.close();}
 });
 test('failed cache writes can compare known complete in-memory snapshots and label an unsaved baseline',async()=>{
  let total=250;const x=setup({read:async()=>({rows:old(),loadedAt:stamp,includeVillages:true}),write:async()=>{throw Error('quota');}},async()=>rank([row(1,total)]));
- try{await until(()=>changes(x.panel).length===3);x.panel.querySelector('[data-action="refresh"]').click();await until(()=>x.panel.textContent.includes('Complete:'));assert.equal(changes(x.panel)[0].total,'+150');
- await until(()=>!x.panel.querySelector('[data-action="refresh"]').disabled);
- total=300;x.panel.querySelector('[data-action="refresh"]').click();await until(()=>changes(x.panel)[0]?.total==='+50');assert.match(x.panel.querySelector('[data-role="snapshot-comparison"]').textContent,/not saved/);
+ try{await until(()=>changes(x.panel).length===3);await x.panel.querySelector('[data-action="refresh"]').onclick();assert.match(x.panel.querySelector('[role="status"]').textContent,/Complete:/);assert.equal(changes(x.panel)[0].total,'+150');
+ assert.equal(x.panel.querySelector('[data-action="refresh"]').disabled,false);
+ total=300;await x.panel.querySelector('[data-action="refresh"]').onclick();assert.equal(changes(x.panel)[0].total,'+50');assert.match(x.panel.querySelector('[data-role="snapshot-comparison"]').textContent,/not saved/);
  }finally{x.dom.window.close();}
 });
 test('cancelled loads keep the previous comparison and never write a replacement snapshot',async()=>{

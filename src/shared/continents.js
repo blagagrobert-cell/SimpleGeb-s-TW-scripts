@@ -8,12 +8,15 @@
         if(!['https:','http:'].includes(url.protocol) || url.username || url.password) throw new Error('Invalid continent world.');
         return url.origin;
     }
+    const villageContinent=(x,y)=>String(10*Math.floor(y/100)+Math.floor(x/100)).padStart(2,'0');
+    const validPosition=value=>Number.isInteger(value) && value>=0 && value<1000000;
     function parseContinentVillages(text) {
         if(typeof text!=='string' || !text.length || text.length>continentMaximumBytes || /[<>\u0000]/.test(text)) throw new Error('Invalid or oversized village export.');
         const rows=text.replace(/\r\n/g,'\n').split('\n');
         if(rows[rows.length-1]==='') rows.pop();
         if(!rows.length || rows.length>continentMaximumRows) throw new Error('Invalid village export size.');
-        const villages=new Set(),continents=new Set(),players=Object.create(null);
+        const villages=new Set(),continents=new Set(),players=Object.create(null),positions=Object.create(null);
+        const occupied=new Uint8Array(1000000);
         for(const row of rows) {
             if(row.length>8192) throw new Error('Village export row is too large.');
             const fields=row.split(',');
@@ -26,13 +29,39 @@
                 !/^(?:0|[1-9]\d*)$/.test(rank) || !Number.isSafeInteger(Number(rank)) ||
                 /[\r\n\t]/.test(name)) throw new Error('Invalid or duplicate village export row.');
             villages.add(id);
-            const continent=String(10*Math.floor(Number(y)/100)+Math.floor(Number(x)/100)).padStart(2,'0');
+            // Both axes are in [0,999]. Store only the packed position for each owned village.
+            const position=Number(x)*1000+Number(y);
+            if(occupied[position]) throw new Error('Duplicate village position.');
+            occupied[position]=1;
+            const continent=villageContinent(Number(x),Number(y));
             continents.add(continent);
-            if(player!=='0') (players[player] || (players[player]=new Set())).add(continent);
+            if(player!=='0') {
+                (players[player] ??= new Set()).add(continent);
+                (positions[player] ??= []).push(position);
+            }
         }
         const memberships=Object.create(null);
         for(const player of Object.keys(players)) memberships[player]=[...players[player]].sort();
-        return {continents:[...continents].sort(),players:memberships};
+        return {continents:[...continents].sort(),players:memberships,positions};
+    }
+    function nearestVillageDistances(index,x,y) {
+        const distances=new Map();
+        const axis=value=>typeof value==='string' && /^\d{1,3}$/.test(value) ? Number(value) : value;
+        const originX=axis(x),originY=axis(y);
+        if(!index?.positions || !Number.isInteger(originX) || originX<0 || originX>999 ||
+            !Number.isInteger(originY) || originY<0 || originY>999) return distances;
+        for(const id of Object.keys(index.positions)) {
+            const villages=index.positions[id];
+            if(!continentId(id) || !Array.isArray(villages)) continue;
+            let nearest=Infinity;
+            for(const position of villages) {
+                if(!validPosition(position)) {nearest=Infinity;break;}
+                const dx=Math.floor(position/1000)-originX,dy=position%1000-originY;
+                nearest=Math.min(nearest,dx*dx+dy*dy);
+            }
+            if(nearest!==Infinity) distances.set(id,Math.sqrt(nearest));
+        }
+        return distances;
     }
     function loadContinents(options) {
         return loadMapExport(options,'/map/village.txt',parseContinentVillages);
@@ -107,7 +136,29 @@
             if(!continentId(id)) throw new Error('Invalid continent player ID.');
             players[id]=list(index.players[id],allowed);
         }
-        return {continents,players};
+        // Existing membership-only snapshots still provide filters until a fresh map is loaded.
+        if(index.positions===undefined) return {continents,players};
+        if(!index.positions || typeof index.positions!=='object' || Array.isArray(index.positions) ||
+            Object.keys(index.positions).length!==ids.length) throw new Error('Invalid village positions.');
+        const positions=Object.create(null),occupied=new Uint8Array(1000000);
+        let count=0;
+        for(const id of ids) {
+            const values=index.positions[id];
+            if(!Object.hasOwn(index.positions,id) || !Array.isArray(values) || !values.length ||
+                count+values.length>continentMaximumRows) throw new Error('Invalid player village positions.');
+            count+=values.length;
+            const memberships=new Set();
+            positions[id]=Array.from(values,position=>{
+                if(!validPosition(position) || occupied[position]) throw new Error('Invalid or duplicate village position.');
+                occupied[position]=1;
+                memberships.add(villageContinent(Math.floor(position/1000),position%1000));
+                return position;
+            });
+            if(memberships.size!==players[id].length || players[id].some(value=>!memberships.has(value))) {
+                throw new Error('Village positions disagree with continent memberships.');
+            }
+        }
+        return {continents,players,positions};
     }
     function createContinentCache(window) {
         const databaseName='sg-combined-continent-cache',storeName='snapshots';
@@ -176,7 +227,8 @@
             },
             async write(base,index,loadedAt,{signal}={}) {
                 continentAborted(signal);
-                const world=continentWorld(base),snapshot=snapshotFor({schema:1,world,loadedAt,...normalizeContinentIndex(index)},world);
+                const world=continentWorld(base),{continents,players,positions}=index;
+                const snapshot=snapshotFor({schema:1,world,loadedAt,continents,players,positions},world);
                 return transaction('readwrite',world,snapshot,signal);
             }
         };

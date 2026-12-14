@@ -8,7 +8,11 @@ Both delivered scripts are generated, readable standalone files. They need no mo
 
 `src/shared/continents.js` handles the same-origin public village export, strict continent membership parsing and a separate per-world metadata cache. The panel combines that membership with existing player filters. Continent reads participate in panel pacing/cancellation and never change ranking totals or the ranking cache schema.
 
-The bounded map reader in `src/shared/continents.js` also serves `src/shared/points.js`. After ranking collection, the panel reads the public player export once for a nonempty result and joins points by player ID. It stores only the numeric value or null on each ranked player. Existing snapshots without points remain readable. Filter changes, Today and standalone continent refreshes do not request points.
+The bounded reader in `src/shared/continents.js` serves the village export, player points and the four opponents defeated files. `src/shared/points.js` and `src/shared/defeated.js` parse public scores by player ID. A load reads the score files in sequence through the shared pacing and cancellation controls. Only observed values participate in player snapshot changes. The total comes from its own file. Neither scores nor distance change tribe aggregation.
+
+The map cache also stores public village positions packed as x × 1000 + y for each owner. Distance filtering takes the minimum Euclidean distance from the active village and ranks a separate copy of the filtered records. Legacy caches remain usable for continents. Distance requires a new map load if the saved map has no positions.
+
+`src/shared/details.js` supplies the text-only record date tooltip and mirrors the game's own points label. These controls do not request data or modify snapshots.
 
 `src/development/` contains the external bootstrap and panel updater. The Library entry does not include them. `src/editions/` explicitly selects each edition's modules and settings; changing edition behavior belongs there rather than in source-text replacements.
 

@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.10.9 submission packet](docs/submissions/combined-daily-records-v0.10.9/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
+The [v0.10.10 submission packet](docs/submissions/combined-daily-records-v0.10.10/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
 
 ## Combined daily records
 
@@ -46,7 +46,7 @@ javascript:(async function(){if(document.getElementById('sg-combined-records')){
 
 Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
 
-This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.10.9, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.10.10, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
 
 ### Quickbar installation and use
 
@@ -70,7 +70,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel title includes its running version, for example **Combined daily records v0.10.9**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
+The panel title includes its running version, for example **Combined daily records v0.10.10**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
 
 Use **Update** beside the version to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -102,7 +102,7 @@ The fixed-runtime option omits `sg_latest=1` and does not receive automatic upda
 
 If loading fails, check the error message. A CDN/network error or browser content-security restriction may prevent the launcher from running; do not disable browser security controls. An unavailable category or unsupported game layout stops the script without producing a partial ranking. If your account has no quickbar editor, this installation method is unavailable for that account. If collection stops on a pagination error, report the full panel message: it includes the category, collection/discovery phase, offset and row count without account tokens. Browser-extension messaging errors and blocked ad requests may be unrelated to the script.
 
-The player table starts with **Rank**, **Points**, **Player** and **Tribe**. The **Combined total** column appears directly after **Tribe**, followed by **Plundered record**, **Villages plundered**, the plundered resource date, and then **Scavenged record** with its date.
+The player table starts with **Rank**, **Points**, **Player** and **Tribe**, followed by resource records, villages plundered and four opponents defeated scores. Hover over, focus or tap an underlined record to see the date it was achieved. Press Escape to dismiss the date.
 
 The repository must be public for this hosted launcher to work. A private repository returns 404 to anonymous loaders. The game can still block the CDN host or quickbar execution under its [Content Security Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/script-src); this launcher does not bypass that policy. If blocked, use the game team's approved Script Library/testing route.
 
@@ -142,13 +142,17 @@ The row always refers to your current player, including in Per tribe view or whe
 
 ### Player and tribe views
 
-**Points** shows the player's world points from the public `/map/player.txt` export. Each nonempty world ranking load reads the file once and matches players by ID. The export can lag the game. A zero is a reported value. A dash means the export was unavailable, the player was missing or the snapshot predates this column. The panel saves points with the ranking and reuses them when browsing, filtering or reopening. They have no effect on resource totals, rank or the tribe view.
+**Points** shows world points from the public `/map/player.txt` export. The four final columns show **ODA** (opponents defeated attacking), **ODD** (defending), **ODS** (supporting) and **OD total**. The script reads `kill_att.txt`, `kill_def.txt`, `kill_sup.txt` and `kill_all.txt` once each per nonempty ranking load. It joins them by player ID. The total comes directly from the published total ranking because the files can update at different times.
+
+Each score shows the signed change below its value when both complete snapshots contain that score for the same player, world and village-count setting. A reported zero displays as **0**. A dash means no value was available. Missing entries, failed exports and older snapshots without OD scores do not produce invented changes. The first OD comparison appears after two eligible loads. A v0.10.9 snapshot can already supply a points baseline.
+
+**Your points on this page** follows changes to the game's visible points counter when available. It makes no requests. The game controls when that counter updates. The leaderboard stays tied to the saved exports and can lag the page. A normal **Refresh** updates the world records. The script does not poll the server.
 
 Use **Players** for the existing personal-record leaderboard or **Tribes** to sum the loaded records of players listed under each tribe. Tribe totals combine members' personal daily records, which may come from different dates; they are not a tribe record achieved on one shared day. **Players listed** counts the players included in these sums, not the entire roster. Players without a tribe are excluded from the tribe view and their excluded count is shown.
 
 Percentages compare the leader in the selected view. Switching views keeps your selected page size and returns to page 1, without loading the game pages again. Individual record dates remain available in the player view; the tribe view has no misleading shared record date.
 
-Buttons use the native game styling, including disabled states.
+Action buttons use the native game styling. Underlined record values reveal their dates inline.
 
 Use **Go to yourself** to jump to your highlighted player row, or **Go to your tribe** in the tribe view. The button respects your selected page size and is disabled with an explanation if your player or tribe is not listed.
 
@@ -158,7 +162,15 @@ Use **Search + Go** beside the self/tribe jump, or press Enter. In the individua
 
 In Individual players, select a tribe from the dropdown beside **Show just tribe members**. Your own tribe is selected by default and appears first among the tribes. Other tribes follow their combined-total ranking, with labels such as **1. Tribe name** using the same global ranks as Per tribe view. Incomplete previews omit rank numbers until loading finishes. The checkbox starts off and turns the selected-tribe filter on or off. You can choose another listed tribe even if you have no tribe yourself. The filter combines with Search. These controls sit to the right of View and hide in Per tribe view, preserving their selection when you switch back. Cached affiliation data is still the affiliation from the saved snapshot; Refresh updates it.
 
-**Continent** also filters Individual players and starts at **All continents** each launch. Its dropdown lists only continents containing villages, including barbarian villages, sorted K00–K99. A player matches if the world village export lists at least one village they own there. This combines with the tribe filter and Search; full player records, world ranks, percentages and snapshot changes remain unchanged. The control hides in Tribes and does not change tribe totals.
+### Find players by distance or continent
+
+Choose **Continent → Within distance…** in Players and enter a radius in fields. The default is 10. The active village coordinates appear beside the radius. The script measures straight-line distance to each listed player's nearest owned village, including your own at distance zero when listed. It includes the boundary and rounds only the displayed distance. Search and tribe filters still apply.
+
+The **Distance** column follows the player's name. Rank reflects the filtered players in nearest-first order. Equal distances share a rank, so two players tied for first are followed by rank 3. Resource percentages and score changes still refer to the world snapshots. Rank changes are hidden in this mode. Choose **All continents** to return to the global ranking.
+
+Filtering and changing the radius work locally. The map cache stores public village coordinates by owner. An older cache needs one full refresh or **Map data → Refresh continents** when available. The option also needs the active village coordinates from the game page. A listed player without a known village location is omitted from distance results.
+
+**Continent** starts at **All continents** each launch. The K00–K99 options cover populated continents including barbarian villages. A player matches if the world village export lists at least one village they own there. This combines with the tribe filter and Search; full player records, world ranks, percentages and snapshot changes remain unchanged. The control hides in Tribes and does not change tribe totals.
 
 Continents where you own villages are labelled **K54 (you)** and receive bold styling. All your listed continents are marked, using the same cached village membership. [Native option styling varies by browser/operating system](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/option#legacy_option_styling), so the text label remains useful even where bold is not displayed. No additional requests are needed.
 
@@ -178,7 +190,7 @@ The plundered record, scavenged record and combined total each show a percentage
 
 ### Plundered village records
 
-Plundered resources show **resources (percentage of resource leader)**, for example `153,751 (80.53%)`. The adjacent **Villages plundered** column shows the separate best-day count, with its change since the previous snapshot underneath. Its record date may differ from the resource record's **Resource date**. Counts do not contribute to resource totals or rank, and village-only players are excluded from the resource ranking. Shared snapshot/date caveats remain in Record information.
+Plundered resources show **resources (percentage of resource leader)**, for example `153,751 (80.53%)`. The adjacent **Villages plundered** column shows the separate best-day count, with its change since the previous snapshot underneath. Hover over, focus or tap the count to see its date. The two resource records each show their own date the same way. Counts do not contribute to resource totals or rank, and village-only players are excluded from the resource ranking. Shared snapshot/date caveats remain in Record information.
 
 ### Loading time and controls
 
@@ -237,9 +249,9 @@ Submit the readable script and describe its metric, same-origin ranking requests
 Submit the exact Library artifact from a frozen acceptance commit, with its SHA-256 and [candidate notes](docs/script-library-review.md). The public sources checked do not give an approved numerical request rate or concurrency limit. Ask reviewers to accept or revise the proposed profile and multi-page batching. The full Beta zz1 guidelines and authorized runtime checks remain required review gates; they have not been treated as complete merely because development tests pass.
 ## Loading controls
 
-**Settings** is collapsed by default and contains village-count loading, request interval and maximum concurrent requests. The header keeps Load/Refresh and Close together; Cancel appears only while a job is active. Today sits above the grouped View/tribe/continent filters, followed by Search and self-navigation. Pagination has its own row directly above the ranking table. Settings and map disclosures retain their open state while browsing; saved settings and request behaviour are unchanged.
+**Settings** is collapsed by default and contains village-count loading, request interval and maximum concurrent requests. The header keeps Load/Refresh and Close together; Cancel appears only while a job is active. Today sits above the grouped View/tribe/continent filters, followed by Search and self-navigation. Pagination has its own row directly above the ranking table. Settings and map disclosures retain their open state while browsing; saved settings retain their values.
 
-The **Library edition** admits one world-data collection per world/browser each hour, following the in-game Script Library Rules read on Beta zz1. Full rankings and standalone map refresh share that allowance; the player and village export reads during a full load belong to the same collection. Starts are recorded across tabs/reloads, including cancelled or failed collections. The panel shows when world refresh becomes available. Cached views, local filtering and explicit personal Today refresh remain available; reviewers still need to confirm the interpretation of personal reads, batching and request volume. Library world collection requires working IndexedDB for the persistent limit. Development's separate experimental request controls are unchanged.
+The **Library edition** admits one world-data collection per world/browser each hour, following the in-game Script Library Rules read on Beta zz1. Full rankings and standalone map refresh share that allowance; all six public map exports during a full load belong to the same collection. Starts are recorded across tabs/reloads, including cancelled or failed collections. The panel shows when world refresh becomes available. Cached views, local filtering and explicit personal Today refresh remain available; reviewers still need to confirm the interpretation of personal reads, batching and request volume. Library world collection requires working IndexedDB for the persistent limit. Development's separate experimental request controls are unchanged.
 
 Spacing uses compact consistent gaps; empty feedback and hidden controls do not reserve rows. On narrow screens the control groups wrap, while horizontal scrolling stays within the tables.
 

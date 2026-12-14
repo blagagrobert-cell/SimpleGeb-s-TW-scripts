@@ -11,10 +11,10 @@ No script currently has approval evidence, so `live` starts without scripts. Its
 
 ## Prepare a candidate
 
-The [v0.10.9 review packet](submissions/combined-daily-records-v0.10.9/README.md) pins a commit on the task branch. Building the ZIP leaves both `acceptance` and `live` unchanged. When the owner decides to advance the candidate, verify that the acceptance copy matches the reviewed SHA-256.
+The [v0.10.10 review packet](submissions/combined-daily-records-v0.10.10/README.md) pins a commit on the task branch. Building the ZIP leaves both `acceptance` and `live` unchanged. When the owner decides to advance the candidate, verify that the acceptance copy matches the reviewed SHA-256.
 
 1. Make and narrowly validate changes on the task branch. Generate both readable standalone outputs from `src/` with `npm run build`; the Library artifact is `scripts/library/combined-records.js`.
-2. Verify the standalone artifact offline. Check for same-origin ranking and map reads, local-only opening, panel controls, isolated preferences, request bounds, complete traversal, cancellation and cache integrity. Confirm that the player and village exports share one world admission and that missing points leave rankings unchanged.
+2. Verify the standalone artifact offline. Check for same-origin ranking and map reads, local-only opening, panel controls, isolated preferences, request bounds, complete traversal, cancellation and cache integrity. Confirm that all six exports share one hourly world collection. Check player points and opponents-defeated changes against the last complete snapshot, including missing values. Verify that displaying record dates, following the viewer's visible page points and adjusting the distance filter cause no extra requests.
 3. Update [the candidate notes](script-library-review.md) and record version, acceptance commit, artifact SHA-256, build/check commands and results. Mark unknown or untested items explicitly.
 4. Put the candidate and evidence on `acceptance`; freeze the exact artifact for submission. Changing code afterward creates a new candidate/hash that needs review.
 5. Read the full Beta zz1 submission guidelines, request any necessary testing permission, and record compatibility/performance evidence before describing those gates as complete.
@@ -44,7 +44,7 @@ Use the Beta zz1 in-game submission route. A useful submission message is:
 >
 > This read-only script combines personal best-ever scavenged and plundered resource records, with player/tribe rankings, optional village details, Today values and local snapshot comparisons. Record dates may differ; tribe totals cover listed contributors.
 >
-> Requests are same-origin. Load or Refresh traverses the selected native rankings and reads the public player and village exports. Refresh today reads up to three category pages. The proposed bounds are [interval, concurrency, retries, timeout and page/probe bounds]. Opening the Library panel restores local data only.
+> Requests are same-origin. Load or Refresh traverses the selected native rankings and reads up to six public map exports for points, opponents defeated and continent membership. Refresh today reads up to three category pages. The proposed bounds are [interval, concurrency, retries, timeout and page/probe bounds]. Opening the Library panel restores local data only.
 >
 > Local storage: [public snapshot/settings fields, separation, retention and failure behavior]. Evidence: [checks and authorized runtime results]. Known limitations: [untested layouts/worlds/languages and open issues].
 >

@@ -47,24 +47,24 @@ function ui() {
  const panel=w.document.getElementById('sg-combined-records'),status=panel.querySelector('[role="status"]');
  return {dom,panel,status,intervals,timeouts,elapsed:()=>now,advance:ms=>{now+=ms;for(const tick of [...intervals.values()])tick();},finish:failure=>pending.finish(failure),hold:()=>{holdNext=true;}};
 }
-async function settled(h) {for(let i=0;i<60 && h.panel.querySelector('[data-action="load"]').disabled;i++)await new Promise(resolve=>setImmediate(resolve));assert.equal(h.panel.querySelector('[data-action="load"]').disabled,false);}
+async function settled(h,loading) {await loading;assert.equal(h.panel.querySelector('[data-action="load"]').disabled,false);}
 test('elapsed timer updates during a pending request, freezes after completion and starts fresh on retry',async()=>{
  const h=ui();try {
-  h.panel.querySelector('[data-action="load"]').click();assert.equal(h.intervals.size,1);
+  const loading=h.panel.querySelector('[data-action="load"]').onclick();assert.equal(h.intervals.size,1);
   h.advance(1250);assert.match(h.status.textContent,/Elapsed: 1\.3s/);
   h.advance(65850);assert.match(h.status.textContent,/Elapsed: 1m 7\.1s/);
-  h.finish();await settled(h);assert.match(h.status.textContent,/Complete:.*Loaded in /);assert.equal(h.intervals.size,0);assert.equal(h.timeouts.size,0);
+  h.finish();await settled(h,loading);assert.match(h.status.textContent,/Complete:.*Loaded in /);assert.equal(h.intervals.size,0);assert.equal(h.timeouts.size,0);
   const complete=h.status.textContent;h.advance(10000);assert.equal(h.status.textContent,complete);
-  h.hold();h.panel.querySelector('[data-action="load"]').click();assert.equal(h.intervals.size,1);assert.match(h.status.textContent,/Elapsed: 0\.0s/);
-  h.finish();await settled(h);assert.equal(h.intervals.size,0);
+  h.hold();const retry=h.panel.querySelector('[data-action="refresh"]').onclick();assert.equal(h.intervals.size,1);assert.match(h.status.textContent,/Elapsed: 0\.0s/);
+  h.finish();await settled(h,retry);assert.equal(h.intervals.size,0);
  } finally {h.dom.window.close();}
 });
 for(const action of ['cancel','error','close']) test(`elapsed timer is stopped and cleaned up on ${action}`,async()=>{
  const h=ui();try {
-  h.panel.querySelector('[data-action="load"]').click();h.advance(1600);
+  const loading=h.panel.querySelector('[data-action="load"]').onclick();h.advance(1600);
   if(action==='error')h.finish(true);else h.panel.querySelector(`[data-action="${action}"]`).click();
   if(action==='close')assert.equal(h.intervals.size,0);
-  await settled(h);assert.equal(h.intervals.size,0);assert.equal(h.timeouts.size,0);
+  await settled(h,loading);assert.equal(h.intervals.size,0);assert.equal(h.timeouts.size,0);
   if(action!=='close'){assert.ok(h.status.textContent.includes(`after ${(h.elapsed()/1000).toFixed(1)}s`));assert.doesNotMatch(h.status.textContent,/Complete:/);}
   else assert.equal(h.dom.window.document.getElementById('sg-combined-records'),null);
   const stopped=h.status.textContent;h.advance(10000);assert.equal(h.status.textContent,stopped);
@@ -72,7 +72,7 @@ for(const action of ['cancel','error','close']) test(`elapsed timer is stopped a
 });
 test('header actions and wrapping filter controls sit above pagination and the table',async()=>{
  const h=ui();try {
-  h.panel.querySelector('[data-action="load"]').click();h.finish();await settled(h);
+  const loading=h.panel.querySelector('[data-action="load"]').onclick();h.finish();await settled(h,loading);
   const header=h.panel.querySelector('[data-role="header"]'),actions=h.panel.querySelector('[data-role="filter-row"]'),nav=h.panel.querySelector('[data-role="pagination"]'),table=h.panel.querySelector('table');
   assert.ok(actions);assert.ok(nav);assert.equal(actions.style.display,'flex');assert.equal(actions.style.flexWrap,'wrap');assert.ok(actions.style.gap);
   for(const key of ['load','cancel','close'])assert.ok(header.contains(h.panel.querySelector(`[data-action="${key}"]`)));
@@ -84,7 +84,7 @@ test('header actions and wrapping filter controls sit above pagination and the t
 });
 test('tribe explanatory notes precede top pagination and table without duplicate controls',async()=>{
  const h=ui();try {
-  h.panel.querySelector('[data-action="load"]').click();h.finish();await settled(h);
+  const loading=h.panel.querySelector('[data-action="load"]').onclick();h.finish();await settled(h,loading);
   const view=h.panel.querySelector('[data-field="view"]');view.value='tribes';view.dispatchEvent(new h.dom.window.Event('change'));
   const nav=h.panel.querySelector('[data-role="pagination"]'),table=h.panel.querySelector('table');
   const note=[...h.panel.querySelectorAll('p')].find(p=>/unaffiliated players? excluded/.test(p.textContent));

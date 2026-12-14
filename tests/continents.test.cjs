@@ -6,17 +6,38 @@ const vm=require('node:vm');
 const {indexedDB}=require('fake-indexeddb');
 const file=__dirname+'/../src/shared/continents.js';
 const source=fs.existsSync(file)?fs.readFileSync(file,'utf8'):'';
-const api=vm.runInNewContext('(function(){'+source+'\nreturn {parseContinentVillages:typeof parseContinentVillages==="function"?parseContinentVillages:undefined,loadContinents:typeof loadContinents==="function"?loadContinents:undefined,createContinentCache:typeof createContinentCache==="function"?createContinentCache:undefined};})()', {URL,AbortController,TextDecoder,setTimeout,clearTimeout});
+const api=vm.runInNewContext('(function(){'+source+'\nreturn {parseContinentVillages,loadContinents,createContinentCache,nearestVillageDistances};})()', {URL,AbortController,TextDecoder,setTimeout,clearTimeout});
 const plain=x=>JSON.parse(JSON.stringify(x));
 const row=(id,x,y,owner)=>[id,'Town+gate',x,y,owner,113,21].join(',');
 const data=[row(1,99,0,123),row(2,499,599,123),row(3,999,999,0),row(4,400,500,456)].join('\r\n')+'\r\n';
-const expected={continents:['00','54','99'],players:{123:['00','54'],456:['54']}};
+const legacy={continents:['00','54','99'],players:{123:['00','54'],456:['54']}};
+const expected={...legacy,positions:{123:[99000,499599],456:[400500]}};
 const url='https://en159.tribalwars.net/map/village.txt';
 const response=(body=data,overrides={})=>({ok:true,status:200,url,redirected:false,headers:{get:()=>null},text:async()=>body,...overrides});
 test('parses all villages, sorts deduplicated memberships and includes barbarians',()=>{
  assert.equal(typeof api.parseContinentVillages,'function');
  assert.deepEqual(plain(api.parseContinentVillages(data)),expected);
- assert.deepEqual(plain(api.parseContinentVillages(row(1,100,900,0))),{continents:['91'],players:{}});
+ assert.deepEqual(plain(api.parseContinentVillages(row(1,100,900,0))),{continents:['91'],players:{},positions:{}});
+ assert.throws(()=>api.parseContinentVillages(data+row(5,99,0,456)),/duplicate/i);
+});
+test('nearest distances use the closest owned village and recompute for the current coordinates',()=>{
+ const index=api.parseContinentVillages([row(1,0,0,23),row(2,999,999,23),row(3,3,4,42),row(4,1,1,0)].join('\n'));
+ assert.deepEqual(plain(index.positions),{23:[0,999999],42:[3004]});
+ const distances=api.nearestVillageDistances(index,0,0);
+ assert.deepEqual(plain([...distances]),[['23',0],['42',5]]);
+ const moved=api.nearestVillageDistances(index,'999','998');
+ assert.equal(moved.get('23'),1);
+ assert.equal(moved.get('42'),Math.sqrt(996**2+994**2));
+ assert.equal(distances.get('23'),0);
+ assert.equal(api.nearestVillageDistances(index,999,999).get('23'),0);
+ assert.equal(api.nearestVillageDistances(index,2,3).get('42'),Math.sqrt(2));
+});
+test('missing map positions or invalid active coordinates never imply a zero distance',()=>{
+ for(const index of [null,legacy,{positions:{}}])assert.equal(api.nearestVillageDistances(index,0,0).size,0);
+ for(const bad of [null,undefined,'',false,[],NaN,Infinity,-1,1000,1.5,'1.5','2x']){
+  assert.equal(api.nearestVillageDistances(expected,bad,0).size,0);
+  assert.equal(api.nearestVillageDistances(expected,0,bad).size,0);
+ }
 });
 test('rejects malformed, duplicate, empty, HTML and invalid full exports',()=>{
  for(const bad of ['', '<html>login</html>',data+'\n',data+row(1,1,1,1),row(1,1000,1,1),row(1,-1,1,1),row(0,1,1,1),row(1,1,1,'__proto__'),row(1,1,1,1)+',9','1,Town,1,1,1,113','1,Town,1.5,1,1,113,21','1,Town,1,1,01,113,21','1,<html>,1,1,1,113,21','1,Town,1,1,1,no,21']) assert.throws(()=>api.parseContinentVillages(bad));
@@ -45,7 +66,7 @@ test('streamed body rejects oversized data and is cancelled',async()=>{
  await assert.rejects(api.loadContinents({url,fetch:async()=>response('',{body:{getReader:()=>reader}})}),/large|size/i);
  assert.equal(cancelled,true);
 });
-test('cache persists only sanitized membership snapshots and isolates origins',async()=>{
+test('cache persists only sanitized memberships and packed public positions and isolates origins',async()=>{
  const cache=api.createContinentCache({indexedDB,setTimeout,clearTimeout});
  const index={...expected,url:'secret',coordinates:[1,2],players:{...expected.players}};
  const snapshot=await cache.write(url+'?village=1',index,1700000000000);
@@ -56,6 +77,25 @@ test('cache persists only sanitized membership snapshots and isolates origins',a
  await assert.rejects(cache.write(url,expected,NaN));
  assert.deepEqual(plain(await cache.read(url)),plain(snapshot));
  const controller=new AbortController();controller.abort();await assert.rejects(cache.write(url,expected,1700000000001,{signal:controller.signal}));
+});
+test('legacy memberships restore without positions and malformed positions never replace a good cache',async()=>{
+ const cache=api.createContinentCache({indexedDB,setTimeout,clearTimeout}),stamp=1700000000000;
+ await cache.write(url,legacy,stamp);
+ const old=await cache.read(url);
+ assert.deepEqual(plain(old.players),legacy.players);
+ assert.equal(old.positions,undefined);
+ assert.equal(api.nearestVillageDistances(old,99,0).size,0);
+ await cache.write(url,expected,stamp+1);
+ for(const invalid of [
+  null,[],{}, {123:[99000,499599]}, {...expected.positions,789:[0]},
+  ...[[],[0],[99000,499599,499599],[99000,400500],[99000,999999],[99000,499599,-1],
+   [99000,499599,1000000],[99000,499599,'2'],[99000,499599,1.5],[99000,499599,NaN]]
+   .map(values=>({...expected.positions,123:values}))
+ ])await assert.rejects(cache.write(url,{...expected,positions:invalid},stamp+2));
+ const saved=await cache.read(url);
+ assert.equal(saved.loadedAt,stamp+1);
+ assert.deepEqual(plain(saved.positions),expected.positions);
+ assert.equal(api.nearestVillageDistances(saved,400,500).get('456'),0);
 });
 test('cache fails closed for unavailable storage and corrupt saved snapshots',async()=>{
  await assert.rejects(api.createContinentCache({setTimeout,clearTimeout}).read(url));
@@ -82,6 +122,8 @@ test('cache validates corrupt IDs, memberships, timestamps and strips unknown st
  for(const bad of [{...valid,loadedAt:0},{...valid,loadedAt:Infinity},{...valid,schema:2},{...valid,continents:['00','99','54']},{...valid,players:{123:['00','42']}},{...valid,players:{0:['00']}}]) {
   await put(bad);assert.equal(await cache.read(url),null);
  }
+ await put({...valid,positions:{123:[99000,499599],456:[400500,1000000]}});
+ assert.equal(await cache.read(url),null);
  await put({...valid,names:['secret'],url:'secret',coordinates:[1,2]});
  assert.deepEqual(plain(await cache.read(url)),valid);
  db.close();
@@ -104,6 +146,7 @@ for(const artifact of ['../scripts/combined-records.js','../scripts/library/comb
   const cache=built.createContinentCache({indexedDB,setTimeout,clearTimeout});
   const saved=await cache.write(url,loaded,1700000000000);
   assert.deepEqual(plain(await cache.read(url)),plain(saved));
+  assert.equal(built.nearestVillageDistances(saved,403,504).get('456'),5);
  });
 }
 

@@ -24,11 +24,16 @@ function page(rows,type) {
 async function loaded(rows,player) {
  const dom=new JSDOM('<div id="content_value"></div>',{url:base,runScripts:'outside-only'});let requests=0;
  if(player)dom.window.game_data={player};
- dom.window.fetch=async url=>({ok:true,url,text:async()=>{requests++;return page(rows,new URL(url).searchParams.get('type'));}});
+ dom.window.fetch=async url=>{
+  requests++;
+  const target=new URL(url);
+  if(target.pathname.startsWith('/map/'))return {ok:false,status:503,url};
+  return {ok:true,url,text:async()=>page(rows,target.searchParams.get('type'))};
+ };
  dom.window.eval(fs.readFileSync('scripts/combined-records.js','utf8'));
- const panel=dom.window.document.getElementById('sg-combined-records');panel.querySelector('[data-action="load"]').click();
- const end=Date.now()+5000;while(!panel.textContent.includes('Complete:')&&Date.now()<end)await new Promise(r=>setTimeout(r,10));
+ const panel=dom.window.document.getElementById('sg-combined-records');await panel.querySelector('[data-action="load"]').onclick();
  assert.match(panel.textContent,/Complete:/);
+ assert.equal(requests,9,'three rankings, five player exports and a continent refresh');
  return {dom,panel,requests:()=>requests};
 }
 function change(dom,field,value) {field.value=value;field.dispatchEvent(new dom.window.Event('change'));}
@@ -37,7 +42,7 @@ test('tribe view has global tribe percentages, listed player count and no aggreg
  const {dom,panel,requests}=await loaded([row(1,1,100,50,2),row(2,1,100,50,3),row(3,2,50,50,7),row(4,null,900,900)],{id:1,ally:1});
  try {
   assert.equal(panel.querySelector('[data-field="view"]').value,'players');
-  assert.ok([...panel.querySelectorAll('button')].every(button=>button.classList.contains('btn')),'all controls use the native brown button style');
+  assert.ok([...panel.querySelectorAll('button:not([data-record-date])')].every(button=>button.classList.contains('btn')),'actions use the native brown style while record dates stay inline');
   view(dom,panel,'tribes');
   assert.deepEqual([...panel.querySelectorAll('thead th')].map(e=>e.textContent),['Rank','Tribe','Combined total','Plundered record','Villages plundered','Scavenged record','Players listed']);
   const rows=panel.querySelectorAll('tbody tr');assert.equal(rows.length,2);
@@ -51,7 +56,7 @@ test('tribe view has global tribe percentages, listed player count and no aggreg
   assert.match(panel.textContent,/1 unaffiliated player excluded/i);
   assert.ok(rows[0].classList.contains('lit2'));
   view(dom,panel,'players');assert.equal(panel.querySelectorAll('tbody tr').length,4);
-  assert.equal(requests(),3);
+  assert.equal(requests(),9,'local navigation makes no further requests');
  } finally {dom.window.close();}
 });
 test('view switching preserves size, resets page and jumps to actual tribe index across ties locally',async()=>{
@@ -66,7 +71,7 @@ test('view switching preserves size, resets page and jumps to actual tribe index
   button.click();assert.equal(panel.querySelector('[data-field="page-number"]').value,'2');
   const current=panel.querySelector('tbody tr.lit2');assert.equal(current.cells[1].textContent,'Tribe 51');assert.equal(current.cells[0].textContent,'1');assert.equal(dom.window.document.activeElement,current);
   view(dom,panel,'players');assert.equal(panel.querySelector('[data-field="page-number"]').value,'1');assert.equal(panel.querySelector('[data-action="self"]').textContent,'Go to yourself');
-  assert.equal(requests(),3);
+  assert.equal(requests(),9,'local navigation makes no further requests');
  } finally {dom.window.close();}
 });
 test('tribe jump is disabled when tribe identity or listed tribe is unavailable',async()=>{

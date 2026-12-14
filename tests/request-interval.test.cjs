@@ -6,6 +6,12 @@ const base='https://en999.tribalwars.net/game.php?village=88&screen=ranking&mode
 const row={id:'1',name:'Player',href:base,tribe:null,scavenge:10,loot:5,total:15,villages:1,rank:1,scavengeDate:'yesterday',lootDate:'yesterday',villagesDate:'yesterday'};
 const pair={scavenge:2,loot:3,total:5,villages:1,date:'2026-12-02',time:'12:00:00'};
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
+const exportsByFile={
+ 'player.txt':'1,Player,5,1,12345,1',
+ 'kill_att.txt':'1,1,12','kill_def.txt':'1,1,4','kill_sup.txt':'1,1,5','kill_all.txt':'1,1,21',
+ 'village.txt':'1,Village,500,500,1,1,0'
+};
+const mapURLs=Object.keys(exportsByFile).map(file=>new URL('/map/'+file,base).href);
 function html(type){return `<select>${['scavenge','loot_res','loot_vil'].map(t=>`<option value="${t}" ${t===type?'selected':''}>${t}</option>`).join('')}</select><p>My score today: <b>1</b></p><table id="in_a_day_ranking_table"><tr><th>Rank</th><th>Name</th><th>Tribe</th><th>Score</th><th>Date</th></tr></table><table></table><span id="serverDate">02/12/2026</span><span id="serverTime">12:00:00</span>`;}
 function setup(loader=async()=>[row],todayLoader=async()=>pair){
  const dom=new JSDOM('<div id="content_value"></div>',{url:base}),w=dom.window;
@@ -14,7 +20,11 @@ function setup(loader=async()=>[row],todayLoader=async()=>pair){
  Object.defineProperty(w.performance,'now',{value:()=>now});
  w.setTimeout=(fn,ms)=>{const key=++id;timers.set(key,fn);now+=ms;queueMicrotask(()=>{if(timers.delete(key))fn();});return key;};
  w.clearTimeout=key=>timers.delete(key);
- w.fetch=async url=>{starts.push(now);urls.push(url);return {ok:true,status:200,url,text:async()=>new URL(url).pathname==='/map/player.txt'?'1,Player,5,1,12345,1':new URL(url).pathname==='/map/village.txt'?'1,Village,500,500,1,1,0':html(new URL(url).searchParams.get('type'))};};
+ w.fetch=async url=>{
+  starts.push(now);urls.push(url);
+  const {pathname,searchParams}=new URL(url);
+  return {ok:true,status:200,url,text:async()=>pathname==='/game.php'?html(searchParams.get('type')):exportsByFile[pathname.slice(5)]};
+ };
  source.mount(w,{read:async()=>{reads++;return null;},write:async()=>{writes++;}},loader,todayLoader);
  const panel=w.document.querySelector('section'),interval=panel.querySelector('[data-field="request-interval"]');
  const select=value=>{interval.value=String(value);interval.dispatchEvent(new w.Event('change'));};
@@ -35,10 +45,12 @@ test('descending interval selection defaults to 50 ms and changes neither reques
 for(const delay of [25,50,100,300])test(`${delay} ms selection controls personal starts and main-to-Today handoff`,async()=>{
  let x; x=setup(async options=>{assert.equal(options.delay,delay);assert.equal(options.concurrency,3);await options.fetch(base+'&type=scavenge');x.advance(Math.min(50,delay/2));return [row];},options=>source.loadPersonalToday({...options,wait:x.wait}));
  try{
-  await tick();assert.ok(x.interval);x.select(delay);x.selectMaximum(3);x.panel.querySelector('[data-action="load"]').click();await tick();
+  await tick();assert.ok(x.interval);x.select(delay);x.selectMaximum(3);await x.panel.querySelector('[data-action="load"]').onclick();
   assert.match(x.panel.querySelector('[role="status"]').textContent,new RegExp(`${delay} ms interval`));
-  x.panel.querySelector('[data-action="refresh-today"]').click();await tick();
-  assert.deepEqual(x.starts,[0,delay,delay*2,delay*3,delay*4,delay*5]);assert.deepEqual(x.urls.slice(1,3),['https://en999.tribalwars.net/map/player.txt','https://en999.tribalwars.net/map/village.txt']);assert.ok(x.panel.querySelector('[data-field="continent"] option[value="55"]'));
+  await x.panel.querySelector('[data-action="refresh-today"]').onclick();
+  assert.deepEqual(x.starts,Array.from({length:1+mapURLs.length+3},(_,i)=>i*delay));
+  assert.deepEqual(x.urls.slice(1,1+mapURLs.length),mapURLs);
+  assert.ok(x.panel.querySelector('[data-field="continent"] option[value="55"]'));
   assert.equal(x.interval.disabled,false);
  }finally{x.w.close();}
 });
@@ -86,10 +98,12 @@ test('Today-to-main and resource-only village supplement both use the captured 1
   x.advance(25);return [row];
  },async options=>{todayOptions.push(options);return source.loadPersonalToday({...options,wait:x.wait});});
  try{
-  await tick();assert.ok(x.interval);x.select(100);x.panel.querySelector('[data-action="refresh-today"]').click();await tick();
+  await tick();assert.ok(x.interval);x.select(100);await x.panel.querySelector('[data-action="refresh-today"]').onclick();
   x.panel.querySelector('[data-field="include-villages"]').checked=false;
-  x.panel.querySelector('[data-action="load"]').click();await tick();
-  assert.deepEqual(x.starts,[0,100,200,300,400,500,600]);assert.equal(x.urls.at(-1),'https://en999.tribalwars.net/map/village.txt');assert.ok(x.panel.querySelector('[data-field="continent"] option[value="55"]'));assert.equal(todayOptions.length,2);
+  await x.panel.querySelector('[data-action="load"]').onclick();
+  assert.deepEqual(x.starts,Array.from({length:3+1+1+mapURLs.length},(_,i)=>i*100));
+  assert.deepEqual(x.urls.slice(5),mapURLs);
+  assert.ok(x.panel.querySelector('[data-field="continent"] option[value="55"]'));assert.equal(todayOptions.length,2);
   assert.equal(todayOptions[1].delay,100);assert.equal(todayOptions[1].initialValues.size,2);
   assert.equal(x.interval.disabled,false);assert.equal(x.counts().writes,1);
  }finally{x.w.close();}

@@ -57,6 +57,8 @@ test('partial, redirected or unavailable exports never produce an empty points m
 const {JSDOM}=require('jsdom');
 const {IDBFactory}=require('fake-indexeddb');
 const base='https://world.invalid/game.php?village=88&t=22&screen=ranking&mode=in_a_day';
+const scoreURLs=['player','kill_att','kill_def','kill_sup','kill_all'].map(file=>'https://world.invalid/map/'+file+'.txt');
+const scoresResponse=target=>target===url?response():response('1,12,4',{url:target});
 const records=()=>development.combine(['9','13','12'].map((id,i)=>({
  id,name:'Player '+id,href:development.gameURL(base,{screen:'info_player',id}),score:100-i,date:'today'
 })),[]);
@@ -77,10 +79,10 @@ function panelFixture(fetch,cache){
 
 test('points are joined once by ID, saved with their ranking and excluded from rank and tribe view',async()=>{
  const urls=[];
- const {w,panel,cache,action}=panelFixture(async url=>{urls.push(url);return response();});
+ const {w,panel,cache,action}=panelFixture(async target=>{urls.push(target);return scoresResponse(target);});
  try{
   await action('load').onclick();
-  assert.deepEqual(urls,[url]);
+  assert.deepEqual(urls,scoreURLs);
   const headers=()=>[...panel.querySelectorAll('thead th')].map(cell=>cell.textContent);
   assert.deepEqual(headers().slice(0,4),['Rank','Points','Player','Tribe']);
   assert.deepEqual([...panel.querySelectorAll('tbody tr')].map(tr=>[...tr.cells].slice(0,3).map(c=>c.textContent)),[
@@ -90,22 +92,28 @@ test('points are joined once by ID, saved with their ranking and excluded from r
   const view=panel.querySelector('[data-field="view"]');
   view.value='tribes';view.dispatchEvent(new w.Event('change'));
   assert.deepEqual(headers().slice(0,3),['Rank','Tribe','Combined total']);
-  assert.deepEqual(urls,[url]);
+  assert.deepEqual(urls,scoreURLs);
  }finally{w.close();}
 });
 
 test('a failed optional export leaves usable records without stale points, including on an older snapshot',async()=>{
- const {w,panel,cache,action}=panelFixture(async()=>response('',{status:503,ok:false}));
+ const urls=[];
+ const {w,panel,cache,action}=panelFixture(async target=>{
+  urls.push(target);
+  return target===url?response('',{status:503,ok:false}):scoresResponse(target);
+ });
  try{
   const old=records();old[0].points=99;
   await cache.write(base,old,Date.now()-4000000,{complete:true});
   await action('refresh').onclick();
   const saved=await cache.read(base);
+  assert.deepEqual(urls,scoreURLs);
+  assert.equal(saved.rows.find(r=>r.id==='12').oda,4);
   assert.equal(saved.previous.rows[0].points,99);
   assert.equal(saved.previous.rows[1].points,null);
   assert.ok(saved.rows.every(r=>r.points===null));
   assert.equal(panel.querySelector('[data-role="player-points"]').textContent,'—');
-  assert.match(panel.querySelector('[role="status"]').textContent,/Complete.*points unavailable/);
+  assert.match(panel.querySelector('[role="status"]').textContent,/Complete.*Player points unavailable\./);
  }finally{w.close();}
 });
 

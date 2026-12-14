@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.10.9
+/* Simple Geb — Combined daily records v0.10.10
  * UNAPPROVED Script Library acceptance candidate.
  * Configurable review profile: default 50 ms/32 requests; minimum 25 ms/maximum 64; not approved limits.
  * Same-origin ranking reads only. Today reads require an explicit button press.
@@ -6,7 +6,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.10.9';
+    const VERSION='0.10.10';
     const EDITION=Object.freeze({"maximumConcurrency":64,"minimumDelay":25,"defaultDelay":50,"defaultConcurrency":32,"delayOptions":[300,100,50,25],"concurrencyOptions":[64,32,18,6,3],"settingsNamespace":"sg-combined-records:library-settings:v1","automaticToday":false,"worldRefreshInterval":3600000});
     // Source: src/library/panel-controls.js
     function prepareExistingPanel(window,existing){existing.scrollIntoView?.();return false;}
@@ -62,6 +62,8 @@
         result.forEach((row,i) => {row.rank = i && row.total === result[i-1].total ? result[i-1].rank : i+1;});
         return result;
     }
+    const PLAYER_SNAPSHOT_SCORES=['points','oda','odd','ods','odTotal'];
+    const validSnapshotScore=value=>Number.isSafeInteger(value) && value>=0;
     function compareSnapshots(rows,previousRows) {
         const ranked=list=>{
             const sorted=[...list].sort((a,b)=>b.total-a.total||numericIDs.compare(String(a.id),String(b.id)));
@@ -72,7 +74,21 @@
         for(const name of ['players','tribes']){
             const current=ranked(name==='players'?rows:aggregateTribes(rows)),previous=ranked(name==='players'?previousRows:aggregateTribes(previousRows));
             const old=new Map(previous.map(row=>[String(row.id),row]));
-            result[name]=new Map(current.map(row=>{const before=old.get(String(row.id));return [String(row.id),before?{isNew:false,totalDelta:row.total-before.total,lootDelta:row.loot-before.loot,scavengeDelta:row.scavenge-before.scavenge,villagesDelta:row.villages-before.villages,rankDelta:before.rank-row.rank}:{isNew:true}];}));
+            result[name]=new Map(current.map(row=>{
+                const id=String(row.id),before=old.get(id);
+                if(!before) return [id,{isNew:true}];
+                const changes={
+                    isNew:false,totalDelta:row.total-before.total,lootDelta:row.loot-before.loot,
+                    scavengeDelta:row.scavenge-before.scavenge,villagesDelta:row.villages-before.villages,
+                    rankDelta:before.rank-row.rank
+                };
+                if(name==='players') {
+                    for(const key of PLAYER_SNAPSHOT_SCORES) {
+                        if(validSnapshotScore(row[key]) && validSnapshotScore(before[key])) changes[key+'Delta']=row[key]-before[key];
+                    }
+                }
+                return [id,changes];
+            }));
         }
         return result;
     }
@@ -474,6 +490,15 @@
         };
         const validText=(value,maximum)=>typeof value==='string' && value.trim().length>0 && value.length<=maximum;
         const validId=value=>typeof value==='string' && /^[1-9]\d{0,29}$/.test(value);
+        // Legacy snapshots and unavailable exports may lack individual scores. Zero is a valid observation.
+        function playerScores(row) {
+            const scores={};
+            for(const key of PLAYER_SNAPSHOT_SCORES) {
+                const value=row[key];
+                scores[key]=validSnapshotScore(value) ? value : null;
+            }
+            return scores;
+        }
         function normalizeRows(rows,base) {
             if(!Array.isArray(rows) || rows.length>500000) throw new Error('Invalid ranking cache rows.');
             const ids=new Set();
@@ -482,8 +507,6 @@
                 ids.add(row.id);
                 if(row.pending && Object.values(row.pending).some(Boolean)) throw new Error('Incomplete preview cannot be cached.');
                 for(const key of ['scavenge','loot','villages']) if(!Number.isSafeInteger(row[key]) || row[key]<0) throw new Error('Invalid ranking cache value.');
-                // Pre-v0.10.9 snapshots have no points. Only persist validated public numbers.
-                const points=Number.isSafeInteger(row.points)&&row.points>=0?row.points:null;
                 const total=row.scavenge+row.loot;
                 if(!Number.isSafeInteger(total) || row.total!==total) throw new Error('Invalid ranking cache total.');
                 for(const key of ['scavengeDate','lootDate','villagesDate']) if(!validText(row[key],128)) throw new Error('Invalid ranking cache record date.');
@@ -494,13 +517,13 @@
                     if(!validId(row.tribe.id) || !validText(row.tribe.name,256)) throw new Error('Invalid ranking cache tribe.');
                     tribe={id:row.tribe.id,name:row.tribe.name,href:gameURL(base,{screen:'info_ally',id:row.tribe.id})};
                 }
-                return {id:row.id,name:row.name,points,classes,tribe,href:gameURL(base,{screen:'info_player',id:row.id}),scavenge:row.scavenge,loot:row.loot,villages:row.villages,total,scavengeDate:row.scavengeDate,lootDate:row.lootDate,villagesDate:row.villagesDate};
+                return {id:row.id,name:row.name,...playerScores(row),classes,tribe,href:gameURL(base,{screen:'info_player',id:row.id}),scavenge:row.scavenge,loot:row.loot,villages:row.villages,total,scavengeDate:row.scavengeDate,lootDate:row.lootDate,villagesDate:row.villagesDate};
             }).sort((a,b)=>b.total-a.total || numericIDs.compare(a.id,b.id));
             result.forEach((row,index)=>{row.rank=index && row.total===result[index-1].total ? result[index-1].rank : index+1;});
             return result;
         }
         const validTime=value=>Number.isSafeInteger(value) && value>0 && !Number.isNaN(new Date(value).getTime());
-        const publicRecords=rows=>rows.map(row=>({id:row.id,name:row.name,points:row.points,classes:row.classes,tribe:row.tribe ? {id:row.tribe.id,name:row.tribe.name} : null,scavenge:row.scavenge,loot:row.loot,villages:row.villages,total:row.total,scavengeDate:row.scavengeDate,lootDate:row.lootDate,villagesDate:row.villagesDate}));
+        const publicRecords=rows=>rows.map(row=>({id:row.id,name:row.name,...playerScores(row),classes:row.classes,tribe:row.tribe ? {id:row.tribe.id,name:row.tribe.name} : null,scavenge:row.scavenge,loot:row.loot,villages:row.villages,total:row.total,scavengeDate:row.scavengeDate,lootDate:row.lootDate,villagesDate:row.villagesDate}));
         function normalizedSnapshot(snapshot,base,world,includeVillages) {
             if(!snapshot || snapshot.schema!==schema || snapshot.complete!==true || snapshot.world!==world || !validTime(snapshot.loadedAt))return undefined;
             if((snapshot.includeVillages===undefined?true:snapshot.includeVillages)!==includeVillages)return undefined;
@@ -723,12 +746,15 @@
         if(!['https:','http:'].includes(url.protocol) || url.username || url.password) throw new Error('Invalid continent world.');
         return url.origin;
     }
+    const villageContinent=(x,y)=>String(10*Math.floor(y/100)+Math.floor(x/100)).padStart(2,'0');
+    const validPosition=value=>Number.isInteger(value) && value>=0 && value<1000000;
     function parseContinentVillages(text) {
         if(typeof text!=='string' || !text.length || text.length>continentMaximumBytes || /[<>\u0000]/.test(text)) throw new Error('Invalid or oversized village export.');
         const rows=text.replace(/\r\n/g,'\n').split('\n');
         if(rows[rows.length-1]==='') rows.pop();
         if(!rows.length || rows.length>continentMaximumRows) throw new Error('Invalid village export size.');
-        const villages=new Set(),continents=new Set(),players=Object.create(null);
+        const villages=new Set(),continents=new Set(),players=Object.create(null),positions=Object.create(null);
+        const occupied=new Uint8Array(1000000);
         for(const row of rows) {
             if(row.length>8192) throw new Error('Village export row is too large.');
             const fields=row.split(',');
@@ -741,13 +767,39 @@
                 !/^(?:0|[1-9]\d*)$/.test(rank) || !Number.isSafeInteger(Number(rank)) ||
                 /[\r\n\t]/.test(name)) throw new Error('Invalid or duplicate village export row.');
             villages.add(id);
-            const continent=String(10*Math.floor(Number(y)/100)+Math.floor(Number(x)/100)).padStart(2,'0');
+            // Both axes are in [0,999]. Store only the packed position for each owned village.
+            const position=Number(x)*1000+Number(y);
+            if(occupied[position]) throw new Error('Duplicate village position.');
+            occupied[position]=1;
+            const continent=villageContinent(Number(x),Number(y));
             continents.add(continent);
-            if(player!=='0') (players[player] || (players[player]=new Set())).add(continent);
+            if(player!=='0') {
+                (players[player] ??= new Set()).add(continent);
+                (positions[player] ??= []).push(position);
+            }
         }
         const memberships=Object.create(null);
         for(const player of Object.keys(players)) memberships[player]=[...players[player]].sort();
-        return {continents:[...continents].sort(),players:memberships};
+        return {continents:[...continents].sort(),players:memberships,positions};
+    }
+    function nearestVillageDistances(index,x,y) {
+        const distances=new Map();
+        const axis=value=>typeof value==='string' && /^\d{1,3}$/.test(value) ? Number(value) : value;
+        const originX=axis(x),originY=axis(y);
+        if(!index?.positions || !Number.isInteger(originX) || originX<0 || originX>999 ||
+            !Number.isInteger(originY) || originY<0 || originY>999) return distances;
+        for(const id of Object.keys(index.positions)) {
+            const villages=index.positions[id];
+            if(!continentId(id) || !Array.isArray(villages)) continue;
+            let nearest=Infinity;
+            for(const position of villages) {
+                if(!validPosition(position)) {nearest=Infinity;break;}
+                const dx=Math.floor(position/1000)-originX,dy=position%1000-originY;
+                nearest=Math.min(nearest,dx*dx+dy*dy);
+            }
+            if(nearest!==Infinity) distances.set(id,Math.sqrt(nearest));
+        }
+        return distances;
     }
     function loadContinents(options) {
         return loadMapExport(options,'/map/village.txt',parseContinentVillages);
@@ -822,7 +874,29 @@
             if(!continentId(id)) throw new Error('Invalid continent player ID.');
             players[id]=list(index.players[id],allowed);
         }
-        return {continents,players};
+        // Existing membership-only snapshots still provide filters until a fresh map is loaded.
+        if(index.positions===undefined) return {continents,players};
+        if(!index.positions || typeof index.positions!=='object' || Array.isArray(index.positions) ||
+            Object.keys(index.positions).length!==ids.length) throw new Error('Invalid village positions.');
+        const positions=Object.create(null),occupied=new Uint8Array(1000000);
+        let count=0;
+        for(const id of ids) {
+            const values=index.positions[id];
+            if(!Object.hasOwn(index.positions,id) || !Array.isArray(values) || !values.length ||
+                count+values.length>continentMaximumRows) throw new Error('Invalid player village positions.');
+            count+=values.length;
+            const memberships=new Set();
+            positions[id]=Array.from(values,position=>{
+                if(!validPosition(position) || occupied[position]) throw new Error('Invalid or duplicate village position.');
+                occupied[position]=1;
+                memberships.add(villageContinent(Math.floor(position/1000),position%1000));
+                return position;
+            });
+            if(memberships.size!==players[id].length || players[id].some(value=>!memberships.has(value))) {
+                throw new Error('Village positions disagree with continent memberships.');
+            }
+        }
+        return {continents,players,positions};
     }
     function createContinentCache(window) {
         const databaseName='sg-combined-continent-cache',storeName='snapshots';
@@ -891,7 +965,8 @@
             },
             async write(base,index,loadedAt,{signal}={}) {
                 continentAborted(signal);
-                const world=continentWorld(base),snapshot=snapshotFor({schema:1,world,loadedAt,...normalizeContinentIndex(index)},world);
+                const world=continentWorld(base),{continents,players,positions}=index;
+                const snapshot=snapshotFor({schema:1,world,loadedAt,continents,players,positions},world);
                 return transaction('readwrite',world,snapshot,signal);
             }
         };
@@ -921,6 +996,103 @@
     }
     function loadPlayerPoints(options) {
         return loadMapExport(options,'/map/player.txt',parsePlayerPoints);
+    }
+    // Source: src/shared/defeated.js
+    // Each public player ranking publishes its own cumulative score, including the total.
+    const DEFEATED_PATHS=Object.freeze({
+        oda:'/map/kill_att.txt',
+        odd:'/map/kill_def.txt',
+        ods:'/map/kill_sup.txt',
+        odTotal:'/map/kill_all.txt'
+    });
+    function parseDefeated(text) {
+        if(typeof text!=='string' || !text.length || text.length>continentMaximumBytes) throw new Error('Invalid or oversized opponents defeated export.');
+        const rows=text.replace(/\r\n/g,'\n').split('\n');
+        if(rows[rows.length-1]==='') rows.pop();
+        if(!rows.length || rows.length>continentMaximumRows) throw new Error('Invalid opponents defeated export size.');
+        const scores=new Map();
+        for(const row of rows) {
+            // Fields are rank, player ID and score. Only the player ID joins the resource ranking.
+            const match=/^([1-9]\d{0,15}),([1-9]\d{0,29}),(0|[1-9]\d{0,15})$/.exec(row);
+            if(!match || !Number.isSafeInteger(Number(match[1])) || !Number.isSafeInteger(Number(match[3])) || scores.has(match[2])) {
+                throw new Error('Invalid or duplicate opponents defeated export row.');
+            }
+            scores.set(match[2],Number(match[3]));
+        }
+        return scores;
+    }
+    async function loadDefeated(options) {
+        const {field}=options;
+        if(typeof field!=='string' || !Object.hasOwn(DEFEATED_PATHS,field)) throw new Error('Unknown opponents defeated category.');
+        return loadMapExport(options,DEFEATED_PATHS[field],parseDefeated);
+    }
+    // Source: src/shared/details.js
+    // The value belongs to the currently visible game page, never to a stored snapshot.
+    function showPagePoints(window,panel,element) {
+        const document=window.document;
+        const native=document.getElementById('rank_points');
+        const update=()=>{
+            let value;
+            try {
+                value=native?parseScore(native.textContent):window.game_data?.player?.points;
+            } catch {value=null;}
+            element.hidden=!validSnapshotScore(value);
+            element.textContent=element.hidden?'':'Your points on this page · '+value.toLocaleString();
+        };
+        update();
+        if(!native||!window.MutationObserver)return;
+        // Observe only the game's points label and this panel's lifetime. No polling.
+        const observer=new window.MutationObserver(()=>{
+            if(!panel.isConnected||!native.isConnected){observer.disconnect();element.hidden=true;return;}
+            update();
+        });
+        observer.observe(native,{subtree:true,characterData:true,childList:true});
+        observer.observe(panel.parentNode,{childList:true});
+    }
+
+    // One text-only tooltip outside the horizontally scrolling table serves all record values.
+    function createRecordDates(window,panel) {
+        const document=window.document,tip=document.createElement('span');
+        tip.dataset.role='record-date';tip.id='sg-record-date';tip.setAttribute('role','tooltip');
+        tip.style.cssText='position:fixed;z-index:100000;max-width:min(24em,90vw);box-sizing:border-box;padding:5px 8px;background:#3a2617;color:#fff4d6;border:1px solid #816441;border-radius:4px;box-shadow:0 2px 6px #0004;pointer-events:none;overflow-wrap:anywhere;';
+        tip.hidden=true;panel.append(tip);
+        let target=null;
+        const dismiss=event=>{if(!target?.contains(event.target))hide();};
+        const escape=event=>{if(event.key==='Escape')hide();};
+        function hide(){
+            if(!target)return;
+            target.removeAttribute('aria-describedby');target=null;tip.hidden=true;tip.textContent='';
+            document.removeEventListener('pointerdown',dismiss,true);
+            document.removeEventListener('keydown',escape,true);
+            window.removeEventListener('scroll',hide,true);
+            window.removeEventListener('resize',hide);
+        }
+        function show(button){
+            if(target===button)return;
+            hide();target=button;
+            tip.textContent=button.dataset.recordDate;tip.hidden=false;
+            button.setAttribute('aria-describedby',tip.id);
+            const rect=button.getBoundingClientRect();
+            const left=Math.max(4,Math.min(rect.left+(rect.width-tip.offsetWidth)/2,window.innerWidth-tip.offsetWidth-4));
+            const top=rect.top>=tip.offsetHeight+6?rect.top-tip.offsetHeight-5:rect.bottom+5;
+            tip.style.left=left+'px';tip.style.top=Math.max(4,Math.min(top,window.innerHeight-tip.offsetHeight-4))+'px';
+            document.addEventListener('pointerdown',dismiss,true);
+            document.addEventListener('keydown',escape,true);
+            window.addEventListener('scroll',hide,true);
+            window.addEventListener('resize',hide);
+        }
+        function attach(cell,label,date){
+            if(!date||date==='—')return;
+            const button=document.createElement('button');
+            button.type='button';button.dataset.recordDate=label+' · '+date;
+            button.textContent=cell.textContent;
+            button.setAttribute('aria-label',label+' '+cell.textContent+' · '+date);
+            button.style.cssText='background:none;border:0;padding:0;margin:0;color:inherit;font:inherit;text-decoration:underline dotted;text-underline-offset:3px;cursor:help;';
+            button.onmouseenter=button.onfocus=button.onclick=()=>show(button);
+            button.onmouseleave=button.onblur=()=>{if(target===button)hide();};
+            cell.replaceChildren(button);
+        }
+        return {attach,hide};
     }
     // Source: src/shared/world-refresh.js
     // Admission is shared by every Library world collection on this game origin.
@@ -989,6 +1161,8 @@
         const worldStatus=add('span',undefined,summary);worldStatus.dataset.role='world-refresh';worldStatus.style.cssText=`display:${EDITION.worldRefreshInterval?'block':'none'};font-size:90%;`;worldStatus.hidden=!EDITION.worldRefreshInterval;
         const snapshotInfo=add('span',undefined,summary);snapshotInfo.dataset.role='snapshot';snapshotInfo.hidden=true;snapshotInfo.style.display='none';
         const recordInfo=add('details',undefined,summary);recordInfo.dataset.role='record-info';recordInfo.hidden=true;recordInfo.style.cssText='display:none;margin-left:6px;vertical-align:top;max-width:100%;';add('summary','Record information',recordInfo).style.cursor='pointer';const recordInfoText=add('p',undefined,recordInfo);recordInfoText.style.margin='4px 0';
+        const pagePoints=add('span',undefined,summary);pagePoints.dataset.role='page-points';pagePoints.style.marginLeft='10px';pagePoints.hidden=true;
+        const dates=createRecordDates(window,panel);
         const cacheNotice=add('p');cacheNotice.dataset.role='cache-notice';cacheNotice.hidden=true;cacheNotice.style.display='none';
         const settings=add('details');settings.dataset.role='settings';settings.style.cssText='margin:6px 0;';add('summary','Settings',settings).style.cursor='pointer';
         const settingsFields=add('div',undefined,settings);settingsFields.style.cssText='display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px;';
@@ -1009,9 +1183,15 @@
         const tribeSelect=add('select',undefined,tribeFilter);tribeSelect.dataset.field='tribe';tribeSelect.name='sg-filter-tribe';tribeSelect.setAttribute('aria-label','Filter tribe');tribeSelect.style.cssText='max-width:100%;min-width:0;';
         const continentFilter=add('div',undefined,filterRow);continentFilter.dataset.role='continent-filter';continentFilter.style.cssText='display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;max-width:100%;min-width:0;';
         const continentLabel=add('label','Continent ',continentFilter),continentSelect=add('select',undefined,continentLabel);continentSelect.dataset.field='continent';continentSelect.name='sg-filter-continent';continentSelect.setAttribute('aria-label','Continent');
+        const radiusLabel=add('label','Within ',continentFilter),radius=add('input',undefined,radiusLabel);
+        radiusLabel.hidden=true;
+        radius.type='number';radius.name='sg-distance';radius.dataset.field='distance';radius.min='0';radius.max='1413';radius.step='any';radius.value='10';
+        radius.setAttribute('aria-label','Maximum distance in fields');radius.style.width='5.5em';
+        const originText=add('span',undefined,radiusLabel);
         const continentRefresh=add('button','Load continents',continentFilter);continentRefresh.type='button';continentRefresh.dataset.action='refresh-continents';
         const continentStatus=add('span','Not loaded.',continentFilter);continentStatus.dataset.role='continent-status';continentStatus.setAttribute('aria-live','polite');continentStatus.style.fontSize='90%';
         const continentInfo=add('details',undefined,continentFilter);continentInfo.dataset.role='continent-info';continentInfo.style.cssText='max-width:100%;overflow-wrap:anywhere;';add('summary','Map data',continentInfo).style.cursor='pointer';add('p','Current public village export presence: a player matches when they own at least one village on the selected continent at download time. Records remain player-wide; this does not measure resources earned there or historical ownership.',continentInfo);
+        const distanceHelp=add('p',undefined,continentInfo);
         const continentTimestamp=add('span',undefined,continentInfo);continentTimestamp.dataset.role='continent-timestamp';continentTimestamp.style.cssText='display:block;font-size:90%;margin:4px 0;';
         const villageLabel=add('label',undefined,settingsFields),includeVillages=add('input',undefined,villageLabel);includeVillages.type='checkbox';includeVillages.name='sg-include-villages';includeVillages.dataset.field='include-villages';includeVillages.checked=true;villageLabel.append(document.createTextNode('Villages'));
         const intervalLabel=add('label','Interval ',settingsFields),requestInterval=add('select',undefined,intervalLabel);requestInterval.name='sg-request-interval';requestInterval.dataset.field='request-interval';
@@ -1028,15 +1208,33 @@
         let continentCache=continentServices.cache;
         try{if(continentCache===undefined)continentCache=createContinentCache(window);}catch(error){continentCache={read:async()=>{throw error;},write:async()=>{throw error;}};}
         const continentLoader=continentServices.loader||loadContinents;
-        let renderedContinentIndex;
+        let renderedContinentIndex,renderedOrigin,distances=null;
+        const coordinate=value=>/^([0-9]{1,3})$/.test(String(value))?Number(value):NaN;
+        const validRadius=()=>Number.isFinite(radius.valueAsNumber)&&radius.validity.valid;
         const updateContinents=()=>{
-            if(renderedContinentIndex!==continentIndex){
+            const village=window.game_data?.village,x=coordinate(village?.x),y=coordinate(village?.y);
+            const origin=Number.isInteger(x)&&Number.isInteger(y)?x+'|'+y:'';
+            const distanceAvailable=Boolean(origin&&continentIndex?.positions);
+            if(renderedContinentIndex!==continentIndex||origin!==renderedOrigin){
+                renderedOrigin=origin;distances=null;
                 continentSelect.replaceChildren();const all=add('option','All continents',continentSelect);all.value='';
+                const distanceOption=add('option','Within distance…',continentSelect);
+                distanceOption.value='distance';distanceOption.disabled=!distanceAvailable;
+                distanceHelp.textContent=!origin?'Distance needs active village coordinates.':!continentIndex?.positions?
+                    'Distance needs a fresh village map. Load or refresh continents when available.':
+                    'Distance is measured in fields from '+origin+' to each listed player’s nearest village. Equal distances share a rank. Resource percentages still use world leaders.';
+                if(!distanceAvailable)distanceOption.title=distanceHelp.textContent;
+                originText.textContent=' fields of '+origin;
                 const ownContinents=new Set(viewer?.id!=null?continentIndex?.players?.[String(viewer.id)]||[]:[]);
                 for(const value of continentIndex?.continents||[]){const own=ownContinents.has(value),option=add('option','K'+value+(own?' (you)':''),continentSelect);option.value=value;if(own)option.style.fontWeight='bold';}
-                if(selectedContinent&&!continentIndex?.continents.includes(selectedContinent)){selectedContinent='';continentError='Selected continent is no longer populated; showing all continents.';}
+                if(selectedContinent==='distance'){
+                    if(!distanceAvailable){selectedContinent='';continentError=distanceHelp.textContent;}
+                }else if(selectedContinent&&!continentIndex?.continents.includes(selectedContinent)){selectedContinent='';continentError='Selected continent is no longer populated; showing all continents.';}
                 renderedContinentIndex=continentIndex;
             }
+            const distanceActive=selectedContinent==='distance'&&viewName==='players';
+            radiusLabel.hidden=!distanceActive;radiusLabel.style.display=distanceActive?'inline':'none';
+            if(distanceActive&&!distances)distances=nearestVillageDistances(continentIndex,x,y);
             continentSelect.value=selectedContinent;continentSelect.disabled=!continentIndex;
             continentRefresh.textContent=continentIndex?'Refresh continents':'Load continents';
             if(continentRefresh.parentElement!==(continentIndex?continentInfo:continentFilter))(continentIndex?continentInfo:continentFilter).append(continentRefresh);
@@ -1152,7 +1350,7 @@
             aborted(signal);
         };
         const updateSnapshotInfo=()=>{
-            recordInfo.hidden=!model;recordInfo.style.display=model?'inline-block':'none';recordInfoText.textContent=model?(model.complete?`${model.saved?'Saved in this browser.':'Not saved in this browser.'} Only players with listed resource records count. Relative dates use the snapshot load time shown above. Records may change during loading. Village records may be from different dates than resource records. Points come from the public player export at refresh time and can lag the game. A dash means unavailable. Points do not affect rank.`:'Incomplete preview: missing records are pending, world ranks are not final, and no complete snapshot has been saved.'):'';
+            recordInfo.hidden=!model;recordInfo.style.display=model?'inline-block':'none';recordInfoText.textContent=model?(model.complete?`${model.saved?'Saved in this browser.':'Not saved in this browser.'} Only players with listed resource records count. Relative dates use the snapshot load time shown above. Records may change during loading. Village records may be from different dates than resource records. Hover over, focus or tap an underlined record for its date. Points and opponents defeated (ODA attacking, ODD defending, ODS supporting and OD total) come from public exports, which may lag the game. A dash means unavailable. Changes need two recorded values. These scores do not affect resource rank.`:'Incomplete preview: missing records are pending, world ranks are not final, and no complete snapshot has been saved.'):'';
             snapshotInfo.hidden=!model;snapshotInfo.style.display=model?'':'none';
             if(!model)return;
             const mode=model.includeVillages?'Villages on':'Villages off';
@@ -1185,12 +1383,22 @@
             const previousSearch=search;
             const restoreSearchFocus=previousSearch===document.activeElement;
             const caret=restoreSearchFocus?[previousSearch.selectionStart,previousSearch.selectionEnd]:null;
-            output.replaceChildren();updateTribeFilter();updateContinents();
+            dates.hide();output.replaceChildren();updateTribeFilter();updateContinents();
             searchRow.hidden=!model;searchRow.style.display=model?'flex':'none';
             if(!model){view.disabled=true;refreshPanelTooltips();return null;}
             const isTribe=viewName==='tribes',allEntries=model.datasets[viewName],max=model.maxima[viewName],preview=!model.complete;
             const query=queries[viewName].toLowerCase();
-            const entries=allEntries.filter(row=>(isTribe||!selectedContinent||!continentIndex||continentIndex.players[row.id]?.includes(selectedContinent))&&(isTribe||!tribeOnly||!selectedTribe||row.tribe?.id===selectedTribe)&&(!query||row.name.toLowerCase().includes(query)||(!isTribe&&row.tribe?.name.toLowerCase().includes(query))));
+            const byDistance=!isTribe&&selectedContinent==='distance';
+            const maxDistance=validRadius()?radius.valueAsNumber:-1;
+            const inArea=row=>byDistance?distances.get(row.id)<=maxDistance:
+                isTribe||!selectedContinent||!continentIndex||continentIndex.players[row.id]?.includes(selectedContinent);
+            let entries=allEntries.filter(row=>inArea(row)&&(isTribe||!tribeOnly||!selectedTribe||row.tribe?.id===selectedTribe)&&(!query||row.name.toLowerCase().includes(query)||(!isTribe&&row.tribe?.name.toLowerCase().includes(query))));
+            if(byDistance){
+                // Local order and ranks never mutate the world snapshot or its comparison.
+                entries=entries.map(row=>({...row,distance:distances.get(row.id)}))
+                    .sort((a,b)=>a.distance-b.distance||numericIDs.compare(a.id,b.id));
+                entries.forEach((row,i)=>{row.rank=i&&row.distance===entries[i-1].distance?entries[i-1].rank:i+1;});
+            }
             const viewerId=isTribe?viewer?.ally:viewer?.id;
             const identified=viewerId!=null&&String(viewerId)!=='0';
             const viewerIndex=identified?entries.findIndex(row=>row.id===String(viewerId)):-1;
@@ -1201,15 +1409,17 @@
                 add('p',`Totals sum listed contributors' records, not the full tribe roster; dates may differ. ${model.unaffiliated} unaffiliated player${model.unaffiliated===1?'':'s'} excluded.${preview?' Tribe sums and player counts are provisional.':''}`,output);
             }
             if(query||(!isTribe&&(selectedContinent||tribeOnly&&selectedTribe))) {
-                const summary=add('p',`${entries.length}/${allEntries.length} ${isTribe?'tribes':'players'} shown · ${preview?'Provisional results':'World ranks/% unchanged'}.`,output);summary.dataset.role='search-results';
+                const summary=add('p',`${entries.length}/${allEntries.length} ${isTribe?'tribes':'players'} shown · ${preview?'Provisional results':byDistance?'Ranked by nearest village in fields · World percentages unchanged':'World ranks/% unchanged'}.`,output);summary.dataset.role='search-results';
             }
-            if(!entries.length)add('p',`No matching ${isTribe?'tribes':'players'}. Clear the search or adjust the filters.`,output);
+            if(byDistance&&maxDistance<0)add('p','Enter a distance from 0 to 1413 fields.',output);
+            else if(!entries.length)add('p',`No matching ${isTribe?'tribes':'players'}. Clear the search or adjust the filters.`,output);
             const comparison=add('div',preview?'Changes: — · Incomplete preview':model.previous?`Changes since ${new Date(model.previous.loadedAt).toLocaleString()}${model.previous.saved===false?' (previous snapshot not saved in this browser)':''}.${isTribe?' Includes membership changes.':''}`:'Changes: — · No matching previous snapshot',output);comparison.dataset.role='snapshot-comparison';comparison.style.cssText='font-size:90%;margin:4px 0;';
             const controls=add('div',undefined,output);controls.dataset.role='pagination';controls.style.cssText='display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-bottom:6px;';
             const tableScroll=add('div',undefined,output);tableScroll.dataset.role='ranking-scroll';tableScroll.style.cssText='overflow-x:auto;max-width:100%;';
             const table=add('table',undefined,tableScroll);table.dataset.role='ranking-table';table.className='vis';table.style.width='100%';
             const head=add('thead',undefined,table),hr=add('tr',undefined,head);
-            const headers=isTribe?['Rank','Tribe','Combined total','Plundered record','Villages plundered','Scavenged record',preview?'Players loaded':'Players listed']:['Rank','Points','Player','Tribe','Combined total','Plundered record','Villages plundered','Resource date','Scavenged record','Date'];
+            const headers=isTribe?['Rank','Tribe','Combined total','Plundered record','Villages plundered','Scavenged record',preview?'Players loaded':'Players listed']:['Rank','Points','Player','Tribe','Combined total','Plundered record','Villages plundered','Scavenged record','ODA','ODD','ODS','OD total'];
+            if(byDistance)headers.splice(3,0,'Distance');
             for(const title of headers)add('th',title,hr);
             const body=add('tbody',undefined,table);let selfRow=null;
             const link=(cell,record)=>{cell.classList.add('nowrap');if(record?.href){const a=add('a',record.name,cell);a.href=record.href;a.classList.add(...(record.classes||[]));}else cell.textContent='—';};
@@ -1219,41 +1429,56 @@
                 if(key!=='total'&&row.pending?.[key])return '…';
                 return (key==='total'&&row.pending?.total?'≥ ':'')+row[key].toLocaleString();
             };
-            const dateCell=(row,key,pending,tr)=>add('td',preview&&row.pending?.[pending]?'…':row[key],tr);
+            const metric={total:'Total resources',loot:'Plundered resources',scavenge:'Scavenged resources',villages:'Villages plundered',
+                points:'Player points',oda:'Opponents defeated attacking',odd:'Opponents defeated defending',ods:'Opponents defeated supporting',odTotal:'Total opponents defeated'};
             const change=(cell,row,kind)=>{
                 const delta=model.changes?.[viewName].get(String(row.id));if(!delta)return;
                 const value=delta[kind==='rank'?'rankDelta':kind+'Delta'];
+                const score=PLAYER_SNAPSHOT_SCORES.includes(kind);
+                if(score&&!Number.isSafeInteger(value))return;
                 const text=delta.isNew?'New':kind==='rank'?(value>0?'↑'+value.toLocaleString():value<0?'↓'+(-value).toLocaleString():'='):(value>0?'+':'')+value.toLocaleString();
-                const metric={total:'Total resources',loot:'Plundered resources',scavenge:'Scavenged resources',villages:'Villages plundered'};
                 const label=delta.isNew?'New entry since the previous complete snapshot':kind==='rank'?(value>0?`Rank improved by ${value}`:value<0?`Rank fell by ${-value}`:'Rank unchanged'):`${metric[kind]} changed by ${value>0?'+':''}${value.toLocaleString()}`;
                 const indicator=add('small',' '+text,cell);indicator.dataset.role=kind+'-change';indicator.setAttribute('aria-label',label);indicator.style.cssText='display:block;font-weight:normal;white-space:nowrap;';
-                if(kind==='rank'&&!delta.isNew&&value!==0)indicator.style.color=value>0?'#006400':'#b00020';
+                if((kind==='rank'||score)&&!delta.isNew&&value!==0)indicator.style.color=value>0?'#006400':'#b00020';
+            };
+            const scoreCell=(row,key,tr)=>{
+                const available=validSnapshotScore(row[key]);
+                const cell=add('td',preview&&!model.stopped?'…':available?row[key].toLocaleString():'—',tr);
+                cell.dataset.role=key==='points'?'player-points':key;
+                cell.classList.add('nowrap');
+                cell.style.cssText='text-align:right;font-variant-numeric:tabular-nums;';
+                if(!preview&&!available)cell.setAttribute('aria-label',metric[key]+' unavailable');
+                if(available)change(cell,row,key);
             };
             for(const row of entries.slice(page*pageSize,(page+1)*pageSize)){
                 const tr=add('tr',undefined,body);
                 if(isTribe&&viewer?.ally&&String(viewer.ally)!=='0'&&row.id===String(viewer.ally)){tr.className='lit2';tr.setAttribute('aria-label','Your tribe');tr.tabIndex=-1;selfRow=tr;}
                 else if(!isTribe&&viewer&&row.id===String(viewer.id)){tr.className='lit';tr.setAttribute('aria-label','Your player');tr.tabIndex=-1;selfRow=tr;}
                 else if(!isTribe&&viewer?.ally&&String(viewer.ally)!=='0'&&row.tribe?.id===String(viewer.ally)){tr.className='lit2';tr.setAttribute('aria-label','Your tribe');}
-                const rankCell=add('td',preview?'—':String(row.rank),tr);change(rankCell,row,'rank');
-                if(!isTribe){
-                    const points=add('td',preview&&!model.stopped?'…':row.points?.toLocaleString()??'—',tr);
-                    points.dataset.role='player-points';
-                    points.classList.add('nowrap');
-                    points.style.cssText='text-align:right;font-variant-numeric:tabular-nums;';
-                    if(!preview&&row.points==null)points.setAttribute('aria-label','Player points unavailable');
+                const rankCell=add('td',preview?'—':String(row.rank),tr);if(!byDistance)change(rankCell,row,'rank');
+                if(!isTribe)scoreCell(row,'points',tr);
+                link(add('td',undefined,tr),row);
+                if(byDistance){
+                    const distance=add('td',row.distance.toFixed(2),tr);
+                    distance.dataset.role='distance';distance.style.textAlign='right';
                 }
-                link(add('td',undefined,tr),row);if(!isTribe)link(add('td',undefined,tr),row.tribe);
+                if(!isTribe)link(add('td',undefined,tr),row.tribe);
                 const total=add('td',undefined,tr);total.classList.add('nowrap');add('strong',number(row,'total'),total);
                 change(total,row,'total');
-                const loot=add('td',number(row,'loot'),tr);loot.classList.add('nowrap');change(loot,row,'loot');
+                const loot=add('td',number(row,'loot'),tr);loot.classList.add('nowrap');
+                if(!isTribe&&!row.pending?.loot)dates.attach(loot,'Plundered',row.lootDate);
+                change(loot,row,'loot');
                 const villagePending=preview&&!isTribe&&row.pending?.villages;
                 const villageText=!model.includeVillages?'Not loaded':villagePending?'…':(preview&&isTribe?'≥ ':'')+row.villages.toLocaleString();
                 const villageDetail=!model.includeVillages?'Village counts not loaded.':villagePending?'Village record pending.':isTribe?`Members' village records: ${row.villages.toLocaleString()} · Mixed dates.`:`Village record: ${row.villages.toLocaleString()} · ${row.villagesDate}`;
                 const villages=add('td',villageText,tr);villages.classList.add('nowrap');villages.setAttribute('aria-label',villageDetail);
+                if(!isTribe&&model.includeVillages&&!villagePending)dates.attach(villages,'Villages plundered',row.villagesDate);
                 if(model.includeVillages)change(villages,row,'villages');
-                if(!isTribe)dateCell(row,'lootDate','loot',tr);
-                const scavenge=add('td',number(row,'scavenge'),tr);scavenge.classList.add('nowrap');change(scavenge,row,'scavenge');
-                if(isTribe)add('td',String(row.members),tr);else dateCell(row,'scavengeDate','scavenge',tr);
+                const scavenge=add('td',number(row,'scavenge'),tr);scavenge.classList.add('nowrap');
+                if(!isTribe&&!row.pending?.scavenge)dates.attach(scavenge,'Scavenged',row.scavengeDate);
+                change(scavenge,row,'scavenge');
+                if(isTribe)add('td',String(row.members),tr);
+                else for(const key of Object.keys(DEFEATED_PATHS))scoreCell(row,key,tr);
             }
             const prev=add('button','Previous',controls);prev.type='button';prev.dataset.action='previous';prev.disabled=page===0;prev.onclick=()=>{page--;render();};
             add('span',` ${preview?'Preview page':'Page'} ${page+1} of ${pages} `,controls);
@@ -1275,11 +1500,15 @@
             refreshPanelTooltips();return selfRow;
         };
         only.onchange=()=>{tribeOnly=only.checked;page=0;saveSettings();render();};
-        continentSelect.onchange=()=>{selectedContinent=continentSelect.value;page=0;render();};
+        continentSelect.onchange=()=>{
+            selectedContinent=continentSelect.value;page=0;render();
+            if(selectedContinent==='distance'){radius.focus();radius.select();}
+        };
+        radius.oninput=()=>{page=0;radius.setAttribute('aria-invalid',String(!validRadius()));render();};
         tribeSelect.onchange=()=>{selectedTribe=tribeSelect.value;page=0;saveSettings();render();};
         view.onchange=()=>{if(model&&model.datasets[view.value]){viewName=view.value;page=0;saveSettings();render();}};
         const install=prepared=>{model=prepared;if(model.complete)lastComplete=model;updateSnapshotInfo();updateToday();render();updateActions();};
-        const stop=()=>{clearTicker();controller?.abort();todayController?.abort();continentController?.abort();editionControls.abort();if(todayPhase==='loading')setToday('unavailable',null,'Today loading was cancelled.');};cancel.onclick=stop;close.onclick=()=>{editionControls.close();epoch++;todayEpoch++;stop();if(worldTimer!==null)window.clearTimeout(worldTimer);worldTimer=null;panel.remove();};
+        const stop=()=>{clearTicker();controller?.abort();todayController?.abort();continentController?.abort();editionControls.abort();if(todayPhase==='loading')setToday('unavailable',null,'Today loading was cancelled.');};cancel.onclick=stop;close.onclick=()=>{dates.hide();editionControls.close();epoch++;todayEpoch++;stop();if(worldTimer!==null)window.clearTimeout(worldTimer);worldTimer=null;panel.remove();};
         const refreshContinents=async(runController,active)=>{
             ++continentVersion;continentPhase='loading';continentError='';updateContinents();
             try{
@@ -1354,22 +1583,28 @@
                     }catch(error){if(runController.signal.aborted)throw error;todayFailed=true;if(active()&&todayEpoch===todayToken)setToday('unavailable',null,error.message);}
                 }
                 aborted(runController.signal);if(!active())return;
-                // One optional public export per world load, under the same hourly admission.
-                // Keep a failed export distinct from zero points and never reuse stale values.
-                let pointsUnavailable=false;
+                // Serialize the optional map reads under the same world admission and start gate.
+                // Keep failures isolated to their own column and missing observations distinct from zero.
+                const unavailable=[];
                 if(rows.length){
-                    progressText='Loading player points.';updateStatus();
-                    await waitForPanelPace(runController.signal,runDelay);
-                    aborted(runController.signal);
-                    let points;
-                    try{
-                        points=await loadPlayerPoints({url:new URL('/map/player.txt',currentURL).href,fetch:sharedFetch,signal:runController.signal});
-                    }catch(error){
-                        if(runController.signal.aborted)throw error;
-                        pointsUnavailable=true;
+                    rows=rows.map(row=>({...row}));
+                    const labels={points:'Player points',oda:'ODA',odd:'ODD',ods:'ODS',odTotal:'OD total'};
+                    for(const field of PLAYER_SNAPSHOT_SCORES){
+                        progressText='Loading '+labels[field]+'.';updateStatus();
+                        await waitForPanelPace(runController.signal,runDelay);
+                        aborted(runController.signal);if(!active())return;
+                        const path=field==='points'?'/map/player.txt':DEFEATED_PATHS[field];
+                        const request={field,url:new URL(path,currentURL).href,fetch:sharedFetch,signal:runController.signal};
+                        let scores;
+                        try{
+                            scores=await (field==='points'?loadPlayerPoints(request):loadDefeated(request));
+                        }catch(error){
+                            if(runController.signal.aborted)throw error;
+                            unavailable.push(labels[field]+' unavailable.');
+                        }
+                        aborted(runController.signal);if(!active())return;
+                        for(const row of rows)row[field]=scores?.get(row.id)??null;
                     }
-                    aborted(runController.signal);if(!active())return;
-                    rows=rows.map(row=>({...row,points:points?.get(row.id)??null}));
                 }
                 const baseline=lastComplete?.complete&&lastComplete.includeVillages===runIncludeVillages?{rows:lastComplete.rows,loadedAt:lastComplete.loadedAt,includeVillages:runIncludeVillages,saved:lastComplete.saved}:null;
                 const loadedAt=Date.now();let prepared=prepare(rows,{complete:true,cached:false,loadedAt,saved:false,includeVillages:runIncludeVillages,previous:baseline});
@@ -1378,7 +1613,7 @@
                 catch(error){if(runController.signal.aborted)throw error;notice(`Cache could not be saved: ${error.message}. Fresh results are available; any previous saved snapshot remains unchanged.`);}
                 aborted(runController.signal);if(!active())return;
                 refreshing=false;install(prepared);clearTicker();
-                status.textContent=`Complete: ${rows.length.toLocaleString()} players. Loaded in ${elapsed()} (${runDelay} ms interval; max ${runMaximum} requests).${pointsUnavailable?' Player points unavailable.':''}`;
+                status.textContent=`Complete: ${rows.length.toLocaleString()} players. Loaded in ${elapsed()} (${runDelay} ms interval; max ${runMaximum} requests).${unavailable.length?' '+unavailable.join(' '):''}`;
                 await refreshContinents(runController,active);
             } catch(error) {
                 clearTicker();refreshing=false;
@@ -1387,6 +1622,7 @@
         };
         load.onclick=startLoad;refresh.onclick=startLoad;
         (document.getElementById('content_value')||document.body).prepend(panel);
+        showPagePoints(window,panel,pagePoints);
         updateActions();
         if(EDITION.worldRefreshInterval)worldGate.read().then(state=>{if(!panel.isConnected)return;worldNextAllowedAt=Math.max(worldNextAllowedAt,state.nextAllowedAt);worldGatePending=false;scheduleWorldAvailability();updateActions();},error=>{if(panel.isConnected){worldGatePending=false;worldGateError=error.message;updateActions();}});
         const restoreCached=async(startup=false)=>{
@@ -1406,7 +1642,7 @@
         editionControls.mounted();
     }
     // Source: src/shared/exports.js
-    if (typeof module !== 'undefined' && module.exports) module.exports = {parseScore, gameURL, parsePage, combine, aggregateTribes, compareSnapshots, loadRankings, createRankingCache, parsePersonalToday, loadPersonalToday, parsePlayerPoints, loadPlayerPoints, parseContinentVillages, loadContinents, createContinentCache, createWorldRefreshGate, mount};
+    if (typeof module !== 'undefined' && module.exports) module.exports = {parseScore, gameURL, parsePage, combine, aggregateTribes, compareSnapshots, loadRankings, createRankingCache, parsePersonalToday, loadPersonalToday, parsePlayerPoints, loadPlayerPoints, DEFEATED_PATHS, parseDefeated, loadDefeated, nearestVillageDistances, parseContinentVillages, loadContinents, createContinentCache, createWorldRefreshGate, mount};
     // Source: src/entries/library.js
     else mount(window);
 }());

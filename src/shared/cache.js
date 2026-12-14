@@ -8,6 +8,15 @@
         };
         const validText=(value,maximum)=>typeof value==='string' && value.trim().length>0 && value.length<=maximum;
         const validId=value=>typeof value==='string' && /^[1-9]\d{0,29}$/.test(value);
+        // Legacy snapshots and unavailable exports may lack individual scores. Zero is a valid observation.
+        function playerScores(row) {
+            const scores={};
+            for(const key of PLAYER_SNAPSHOT_SCORES) {
+                const value=row[key];
+                scores[key]=validSnapshotScore(value) ? value : null;
+            }
+            return scores;
+        }
         function normalizeRows(rows,base) {
             if(!Array.isArray(rows) || rows.length>500000) throw new Error('Invalid ranking cache rows.');
             const ids=new Set();
@@ -16,8 +25,6 @@
                 ids.add(row.id);
                 if(row.pending && Object.values(row.pending).some(Boolean)) throw new Error('Incomplete preview cannot be cached.');
                 for(const key of ['scavenge','loot','villages']) if(!Number.isSafeInteger(row[key]) || row[key]<0) throw new Error('Invalid ranking cache value.');
-                // Pre-v0.10.9 snapshots have no points. Only persist validated public numbers.
-                const points=Number.isSafeInteger(row.points)&&row.points>=0?row.points:null;
                 const total=row.scavenge+row.loot;
                 if(!Number.isSafeInteger(total) || row.total!==total) throw new Error('Invalid ranking cache total.');
                 for(const key of ['scavengeDate','lootDate','villagesDate']) if(!validText(row[key],128)) throw new Error('Invalid ranking cache record date.');
@@ -28,13 +35,13 @@
                     if(!validId(row.tribe.id) || !validText(row.tribe.name,256)) throw new Error('Invalid ranking cache tribe.');
                     tribe={id:row.tribe.id,name:row.tribe.name,href:gameURL(base,{screen:'info_ally',id:row.tribe.id})};
                 }
-                return {id:row.id,name:row.name,points,classes,tribe,href:gameURL(base,{screen:'info_player',id:row.id}),scavenge:row.scavenge,loot:row.loot,villages:row.villages,total,scavengeDate:row.scavengeDate,lootDate:row.lootDate,villagesDate:row.villagesDate};
+                return {id:row.id,name:row.name,...playerScores(row),classes,tribe,href:gameURL(base,{screen:'info_player',id:row.id}),scavenge:row.scavenge,loot:row.loot,villages:row.villages,total,scavengeDate:row.scavengeDate,lootDate:row.lootDate,villagesDate:row.villagesDate};
             }).sort((a,b)=>b.total-a.total || numericIDs.compare(a.id,b.id));
             result.forEach((row,index)=>{row.rank=index && row.total===result[index-1].total ? result[index-1].rank : index+1;});
             return result;
         }
         const validTime=value=>Number.isSafeInteger(value) && value>0 && !Number.isNaN(new Date(value).getTime());
-        const publicRecords=rows=>rows.map(row=>({id:row.id,name:row.name,points:row.points,classes:row.classes,tribe:row.tribe ? {id:row.tribe.id,name:row.tribe.name} : null,scavenge:row.scavenge,loot:row.loot,villages:row.villages,total:row.total,scavengeDate:row.scavengeDate,lootDate:row.lootDate,villagesDate:row.villagesDate}));
+        const publicRecords=rows=>rows.map(row=>({id:row.id,name:row.name,...playerScores(row),classes:row.classes,tribe:row.tribe ? {id:row.tribe.id,name:row.tribe.name} : null,scavenge:row.scavenge,loot:row.loot,villages:row.villages,total:row.total,scavengeDate:row.scavengeDate,lootDate:row.lootDate,villagesDate:row.villagesDate}));
         function normalizedSnapshot(snapshot,base,world,includeVillages) {
             if(!snapshot || snapshot.schema!==schema || snapshot.complete!==true || snapshot.world!==world || !validTime(snapshot.loadedAt))return undefined;
             if((snapshot.includeVillages===undefined?true:snapshot.includeVillages)!==includeVillages)return undefined;

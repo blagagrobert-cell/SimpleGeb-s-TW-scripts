@@ -284,3 +284,9 @@ Scoped build/hourly/settings checks passed 17 tests. Actual Library artifact/hou
 Offline regressions exercise premature ends with later occupied pages, delayed prefetches, unexpected table notices, malformed offsets, numeric rank gaps and preservation of the prior snapshot. Legitimate empty pages, ties and unknown rank labels remain covered. Unknown localized empty messages stop the load until their format can be verified.
 
 Point tests cover the public six-field player export, ID joins, zero and missing values, optional export failures, cancellation, cache restoration and the player-only column. The request pacing tests include both public exports. The frozen review packet records separate validation of the exact standalone Library file. No in-game testing or review decision is claimed.
+
+## v0.10.10 player history, record dates and distance
+
+The offline tests cover player points and four independent opponents defeated scores, signed changes, reported zeroes, missing or malformed values, earlier snapshots and paced export reads. Public W159 export format checks on 14 December 2026 confirmed three integer fields per row in all four plain-text OD files. Their modification times differed. No live account or game session was used.
+
+Synthetic panel tests cover hover, keyboard focus, tap, dismissal, the page points observer and independent record dates. Distance tests cover multiple villages, ties, precise boundaries, search and tribe filters, unavailable coordinates and legacy caches. The current review packet records separate verification of the frozen Library bytes.
