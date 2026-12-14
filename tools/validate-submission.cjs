@@ -97,10 +97,8 @@ async function checkPlayerScores(source,worldExports){
     assert.equal(panel.querySelector('[data-action="refresh"]').disabled,true);
    }
    assert.equal(requests.length,types.length+worldExports.length,'one request per category and export, none on reopening');
-   const pagePoints=panel.querySelector('[data-role="page-points"]');
-   assert.equal(pagePoints.textContent,'Points · '+(4321).toLocaleString());
-   win.document.getElementById('rank_points').textContent='4389';
-   await until(()=>pagePoints.textContent==='Points · '+(4389).toLocaleString());
+   assert.equal(panel.querySelector('[data-role="header"] [data-role="signature"]').textContent,'Made by Simple Geb');
+   assert.equal(panel.querySelector('[data-role="page-points"]'),null);
    const table=panel.querySelector('[data-role="ranking-table"]');
    const headers=[...table.tHead.rows[0].cells].map(cell=>cell.querySelector('button[data-sort]').textContent.trim());
    assert.deepEqual(headers,['Rank','Points','Player','Tribe','Combined total','Plundered record','Villages plundered','Scavenged record','ODA','ODD','ODS','OD total']);
@@ -159,7 +157,7 @@ async function checkPlayerScores(source,worldExports){
    assert.equal(panel.querySelectorAll('[data-role="ranking-table"] tbody tr').length,1);
    change(dom,area,'');
    assert.equal(panel.querySelectorAll('[data-role="ranking-table"] tbody tr').length,3);
-   assert.equal(requests.length,types.length+worldExports.length,'page points, dates and distance filters stay local');
+   assert.equal(requests.length,types.length+worldExports.length,'dates and distance filters stay local');
   }finally{win.close();}
  }
  for(const req of requests){assert.equal(new URL(req.url).origin,new URL(base).origin);assert.equal(req.credentials,'same-origin');}
@@ -202,7 +200,7 @@ async function checkPlayerScores(source,worldExports){
   quickRefreshExports:quickPaths.length,quickPreservesFullSnapshot:true,quickBlocksAllWorldActions:true,localHistoryPeriods:['24h','7d','30d','full'],
   pointsSortBothDirections:true,missingPointsLast:true,rankOrderRestored:true,sortRequests:0,
   independentODTotal:true,zeroDistinctFromMissing:true,olderSnapshotWithoutOD:true,recordDatesPreserved:true,recordDatesOnFocus:3,
-  pagePointsUpdateWithoutRequests:true,cachedDistanceFilterVerified:true,independentDistanceCheckbox:true,resourceTotalsUnchanged:true,hourlyGuardActive:true};
+  headerSignatureVerified:true,cachedDistanceFilterVerified:true,independentDistanceCheckbox:true,resourceTotalsUnchanged:true,hourlyGuardActive:true};
 }
 async function main(){
  const candidate=JSON.parse(fs.readFileSync(manifestPath,'utf8'));expected=candidate.artifact.sha256;assert.match(expected,/^[a-f0-9]{64}$/);assert.match(candidate.sourceCommit,/^[a-f0-9]{40}$/);report.version=candidate.version;report.sourceCommit=candidate.sourceCommit;
@@ -259,7 +257,36 @@ async function main(){
   let now=0;const starts=[];const result=await source.loadPersonalToday({url:base,delay:25,clock:()=>now,wait:async ms=>{now+=ms;},parseHTML,fetch:async(url,options)=>{assert.equal(new URL(url).origin,new URL(base).origin);assert.equal(options.credentials,'same-origin');starts.push(now);return {ok:true,url,text:async()=>ownHTML(new URL(url).searchParams.get('type'))};}});
   assert.equal(result.time,'00:08:43');assert.equal(result.date,'2026-12-03');assert.equal(result.scavenge,123);assert.equal(result.loot,456);assert.equal(result.villages,7);assert.equal(result.total,579);assert.deepEqual(starts,[0,25,50]);
   await assert.rejects(source.loadPersonalToday({url:base,parseHTML,clock:()=>now,wait:async ms=>{now+=ms;},fetch:async url=>({ok:true,url,text:async()=>ownHTML(new URL(url).searchParams.get('type'),'0:08:43',new URL(url).searchParams.get('type')==='loot_vil'?'04/12/2026':'03/12/2026')})}),/server day changed/);
-  return {date:result.date,time:result.time,total:579,ownValues:{scavenge:123,loot:456,villages:7},sameDayRequired:true,startTimesMs:starts};
+  const personal=new JSDOM('<div id="content_value">'+ownHTML('scavenge')+'</div>',{url:base});
+  const w=personal.window;w.indexedDB=new IDBFactory();w.game_data={world:'synthetic',player:{id:42}};
+  let personalRequests=0;
+  try{
+   w.fetch=async url=>{
+    personalRequests++;
+    const type=new URL(url).searchParams.get('type');
+    return {ok:true,status:200,url,text:async()=>ownHTML(type)};
+   };
+   const open=()=>{source.mount(w);return w.document.getElementById('sg-combined-records');};
+   const close=p=>p.querySelector('[data-action="close"]').click();
+   const row=p=>Array.from(p.querySelectorAll('[data-role="personal-today"] tbody td')).slice(1).map(cell=>cell.firstChild.textContent);
+   const first=open();
+   assert.equal(personalRequests,0);
+   await first.querySelector('[data-action="refresh-today"]').onclick();
+   assert.equal(personalRequests,3);close(first);
+   const restored=open();await tick();
+   assert.deepEqual(row(restored),['579','456','7','123']);
+   assert.match(restored.querySelector('[data-role="today-status"]').textContent,/Cached.*00:08:43/);
+   assert.equal(await source.createRankingCache(w).read(base),null);
+   close(restored);
+   w.game_data.player.id=43;
+   const other=open();assert.equal(row(other)[0],'—');close(other);
+   w.game_data.player.id=42;
+   w.document.getElementById('serverDate').textContent='04/12/2026';
+   const tomorrow=open();assert.equal(row(tomorrow)[0],'—');close(tomorrow);
+   assert.equal(personalRequests,3);
+  }finally{w.close();}
+  return {date:result.date,time:result.time,total:579,ownValues:{scavenge:123,loot:456,villages:7},sameDayRequired:true,startTimesMs:starts,
+   restoredTodayWithoutRequests:true,playerIsolated:true,serverDayRollover:true,publicCacheUnchanged:true};
  });
  const dom=new JSDOM('<div id="content_value"></div>',{url:base});dom.window.indexedDB=new IDBFactory();dom.window.game_data={world:'synthetic',player:{id:1,ally:5}};dom.window.fetch=()=>{blockedNetwork++;throw Error('Panel opening must be local-only');};
  try {

@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.10.14
+/* Simple Geb — Combined daily records v0.10.15
  * Script Library review candidate. Standalone ranking reads stay on the game origin.
  * The optional hosted entry resolves a public GitHub release and loads it through jsDelivr.
  * No automatic game actions.
@@ -7,7 +7,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.10.14';
+    const VERSION='0.10.15';
     const EDITION=Object.freeze({"maximumConcurrency":64,"minimumDelay":null,"defaultDelay":50,"defaultConcurrency":32,"delayOptions":[300,100,50,25],"concurrencyOptions":[64,32,18,6,3],"settingsNamespace":"sg-combined-records:settings:v1","worldRefreshInterval":3600000});
     // Source: src/development/bootstrap.js
     const UPDATE_LAUNCH_KEY='__sgCombinedRecordsUpdateV1';
@@ -922,6 +922,61 @@
     function parsePersonalToday(document,type) {
         return readPersonalToday(document,type).part;
     }
+    // Both the native panel and fetched category pages use the game's calendar.
+    // The local computer can be on a different day from the current world.
+    function serverDay(document) {
+        const text=document.getElementById('serverDate')?.textContent.trim();
+        const parts=/^(\d{1,2})([./])(\d{1,2})\2(\d{4})$/.exec(text||'');
+        if(!parts)return null;
+        const day=Number(parts[1]),month=Number(parts[3]),year=Number(parts[4]);
+        const date=new Date(Date.UTC(year,month-1,day));
+        if(year<1970||date.getUTCFullYear()!==year||date.getUTCMonth()!==month-1||date.getUTCDate()!==day)return null;
+        return date.toISOString().slice(0,10);
+    }
+
+    // One personal row per player and world. Never store names, navigation
+    // context, computed percentages or the values observed on a single page.
+    function createTodayCache(window,world) {
+        const id=String(window.game_data?.player?.id??'');
+        const key='sg-combined-records:today:v1:'+world+':'+id;
+        const eligible=()=>/^[1-9]\d{0,29}$/.test(id)&&String(window.game_data?.player?.id)===id&&
+            !new URL(window.location.href).searchParams.has('t');
+        function normalize(value,day){
+            if(!day||value?.date!==day||typeof value.time!=='string')return null;
+            const {date,time,scavenge,loot,villages,readAt}=value;
+            const times=time.split('–');
+            if(times.length>2||times.some(t=>!/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(t))||times[0]>times.at(-1))return null;
+            const total=scavenge+loot;
+            if(![scavenge,loot,villages,total].every(validSnapshotScore)||
+                !Number.isSafeInteger(readAt)||readAt<=0||readAt>Date.now())return null;
+            return {date,time,scavenge,loot,villages,total,readAt};
+        }
+        function read(){
+            try{
+                if(!eligible())return null;
+                const day=serverDay(window.document);
+                if(!day)return null;
+                const raw=window.localStorage.getItem(key);
+                if(!raw||raw.length>512)return null;
+                const saved=JSON.parse(raw);
+                if(typeof saved?.date==='string'&&saved.date<day)window.localStorage.removeItem(key);
+                return normalize(saved,day);
+            }catch{return null;}
+        }
+        function save(data,readAt){
+            try{
+                if(!eligible())return false;
+                const reading=normalize({...data,readAt},serverDay(window.document));
+                if(!reading||data.total!==reading.total)return false;
+                const previous=read();
+                if(previous&&previous.time.slice(-8)>reading.time.slice(-8))return false;
+                const {date,time,scavenge,loot,villages}=reading;
+                window.localStorage.setItem(key,JSON.stringify({date,time,scavenge,loot,villages,readAt}));
+                return true;
+            }catch{return false;}
+        }
+        return {read,save};
+    }
     function readPersonalToday(document,type) {
         if(!TYPES.includes(type))throw new Error('Unsupported personal category.');
         if(document.querySelector('#bot_check, #bot_protection, .g-recaptcha, iframe[src*="captcha"], #login_form, input[type="password"], .error_box'))throw new Error('Today values unavailable: game returned a login, verification or error page.');
@@ -958,9 +1013,9 @@
             throw new Error(`Today values unavailable: unsupported server date or time (date="${diagnostic(dateText)}", time="${diagnostic(timeText)}").`);
         }
         const time=timeMatch[1].padStart(2,'0')+':'+timeMatch[2]+':'+timeMatch[3];
-        const day=Number(match[1]),month=Number(match[3]),year=Number(match[4]),date=new Date(Date.UTC(year,month-1,day));
-        if(year<1970||date.getUTCFullYear()!==year||date.getUTCMonth()!==month-1||date.getUTCDate()!==day)throw new Error('Today values unavailable: invalid server date.');
-        const part={type,value:parseScore(score.textContent),date:`${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`,time};
+        const date=serverDay(document);
+        if(!date)throw new Error('Today values unavailable: invalid server date.');
+        const part={type,value:parseScore(score.textContent),date,time};
         return {part,score};
     }
     function observePageToday(window,panel,callback) {
@@ -1369,30 +1424,6 @@
         return ()=>observer.disconnect();
     }
 
-    // The value belongs to the currently visible game page, never to a stored snapshot.
-    function showPagePoints(window,panel,element) {
-        const document=window.document;
-        let hasNative=false;
-        return observeNativeLabel(window,panel,()=>{
-            const native=document.getElementById('rank_points');
-            if(native&&panel.contains(native))return null;
-            if(native)hasNative=true;
-            let value;
-            try {
-                if(native)value=parseScore(native.textContent);
-                else if(!hasNative)value=window.game_data?.player?.points;
-            } catch {value=null;}
-            element.hidden=!validSnapshotScore(value);
-            element.replaceChildren();
-            if(element.hidden){element.removeAttribute('aria-label');return native;}
-            const label=document.createElement('span');
-            label.textContent='Points · ';
-            element.setAttribute('aria-label','Your points on the current page: '+value.toLocaleString());
-            element.append(label,value.toLocaleString());
-            return native;
-        });
-    }
-
     // One text-only tooltip outside the horizontally scrolling table serves all record values.
     function createRecordDates(window,panel) {
         const document=window.document,tip=document.createElement('span');
@@ -1448,8 +1479,7 @@
 #sg-combined-records [data-role="header"] { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; }
 #sg-combined-records [data-role="header"] h2 { font-size:1.42em; line-height:1.2; color:#37230f; padding:0; }
 #sg-combined-records [data-role="version"] { color:#745735; }
-#sg-combined-records [data-role="page-points"] { padding-left:12px; border-left:var(--sg-rule); font-weight:bold; }
-#sg-combined-records [data-role="page-points"] > span { font-weight:normal; }
+#sg-combined-records [data-role="signature"] { padding-left:10px; border-left:var(--sg-rule); color:#704824; font-size:90%; white-space:nowrap; }
 #sg-combined-records [data-role="settings"] label { display:inline-flex; align-items:center; gap:4px; }
 #sg-combined-records [data-role="status-line"],
 #sg-combined-records [data-role="today-heading"] { display:flex; align-items:center; gap:3px 12px; flex-wrap:wrap; }
@@ -1561,10 +1591,10 @@
     #sg-combined-records [data-role="header-actions"] { display:contents !important; }
     #sg-combined-records [data-role="header"] { column-gap:4px; }
     #sg-combined-records [data-role="world-refresh"] { order:-1; margin-left:auto; }
-    #sg-combined-records [data-role="header"] :is(h2,[data-role="page-points"]) { order:-2; }
+    #sg-combined-records [data-role="header"] :is(h2,[data-role="signature"]) { order:-2; }
     #sg-combined-records [data-role="header"]::after { content:""; flex-basis:100%; order:-1; height:0; }
     #sg-combined-records [data-role="header"] .btn { flex:1; margin-left:0 !important; }
-    #sg-combined-records [data-role="page-points"] { border:0; padding:0; }
+    #sg-combined-records [data-role="signature"] { border:0; padding:0; }
 }
 @container sg-mast (max-width: 700px) {
     #sg-combined-records [data-role="status-copy"] { flex-basis:100%; }
@@ -1950,7 +1980,7 @@
         const header=add('div',undefined,mast);header.dataset.role='header';
         const heading=add('h2','Combined daily records',header);heading.style.cssText='display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0;';heading.append(document.createTextNode(' '));
         const version=add('small',`v${VERSION}`,heading);version.dataset.role='version';version.setAttribute('aria-label',`Script version ${VERSION}`);version.style.cssText='font-size:60%;font-weight:normal;white-space:nowrap;';
-        const pagePoints=add('span',undefined,header);pagePoints.dataset.role='page-points';pagePoints.hidden=true;
+        const signature=add('small','Made by Simple Geb',header);signature.dataset.role='signature';
         const buttons=add('div',undefined,header);buttons.dataset.role='header-actions';
         buttons.style.cssText='display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-left:auto;';
         const headingControls=addEditionHeading(add,buttons,launchContext);
@@ -2103,6 +2133,7 @@
         const comparisonInfo=add('details',undefined,todayHeading);comparisonInfo.dataset.role='today-comparison-info';comparisonInfo.hidden=true;comparisonInfo.style.cssText='display:none;max-width:100%;';
         add('summary','Comparison info',comparisonInfo).style.cursor='pointer';const comparisonText=add('p',undefined,comparisonInfo);comparisonText.style.margin='4px 0';
         todayHeading.append(todayRefresh);
+        const todayCache=createTodayCache(window,settingsWorld);
         let todayReadAt=null,todayEnabled=nativeTodayContext,todayData=null,todayPhase='idle',todayReason='',todayCells=null;
         const updateToday=()=>{
             if(todayEnabled&&!todayCells){
@@ -2131,14 +2162,26 @@
             }
             comparisonInfo.hidden=todayPhase!=='ready';comparisonInfo.style.display=comparisonInfo.hidden?'none':'';
             comparisonText.textContent=todayPhase==='ready'?`% of your own best records${model?.complete?' (snapshot '+model.loadedTimeText+')':''}. Total = best scavenged + best plundered; percentages may exceed 100%. ${[...new Set(comparisons)].join(' ')}`:'';
-            todayStatus.textContent=todayPhase==='ready'?`${todayData.pageOnly?'On page':todayData.mixed?'Server + page':'Server'} ${todayData.date} ${todayData.time}`:todayPhase==='loading'?'Updating…':todayPhase==='idle'?'Not loaded.':'Unavailable'+(todayReason?': '+todayReason.replace(/^Today values unavailable:\s*/i,''):'');
+            const origin=todayData?.pageOnly?'On page':todayData?.cached?'Cached':'Server';
+            todayStatus.textContent=todayPhase==='ready'?
+                origin+(todayData.mixed?' + page':'')+' '+todayData.date+' '+todayData.time+(todayReason?' · '+todayReason:''):
+                todayPhase==='loading'?'Updating…':todayPhase==='idle'?'Not loaded.':'Unavailable'+(todayReason?': '+todayReason.replace(/^Today values unavailable:\s*/i,''):'');
             refreshPanelTooltips();
         };
         const setToday=(phase,data=null,reason='')=>{
+            const now=Date.now();
+            if(phase==='unavailable'){
+                const saved=todayCache.read();
+                if(saved){phase='ready';data={...saved,cached:true};}
+            }
+            if(phase==='ready'){
+                todayEnabled=true;
+                if(!data.cached&&!data.pageOnly&&!todayCache.save(data,now))reason='not saved';
+            }
             todayPhase=phase;todayData=data;todayReason=reason;
-            todayReadAt=phase==='ready'&&!data.pageOnly?Date.now():null;
+            todayReadAt=phase==='ready'&&!data.pageOnly?(data.cached?data.readAt:now):null;
             todayAge.hidden=!todayReadAt;
-            if(todayReadAt)updateAge(todayAge,'',todayReadAt,todayReadAt);
+            if(todayReadAt)updateAge(todayAge,'',todayReadAt,now);
             updateToday();
         };
         const acceptPageScore=part=>{
@@ -2221,8 +2264,8 @@
             }
             if(todayReadAt)updateAge(todayAge,'',todayReadAt,now);
             if(todayPhase==='ready'){
-                const date=document.getElementById('serverDate')?.textContent.trim().match(/^(\d{1,2})[./](\d{1,2})[./](\d{4})$/);
-                if(date&&[date[3],date[2].padStart(2,'0'),date[1].padStart(2,'0')].join('-')>todayData.date){
+                const day=serverDay(document);
+                if(day&&day>todayData.date){
                     setToday('unavailable',null,'New server day. Use Refresh today.');
                 }
             }
@@ -2666,8 +2709,15 @@
         };
         load.onclick=startLoad;refresh.onclick=startLoad;
         (document.getElementById('content_value')||document.body).prepend(panel);
-        const stopPoints=showPagePoints(window,panel,pagePoints);
-        const stopToday=observePageToday(window,panel,acceptPageScore);
+        const savedToday=todayCache.read();
+        if(savedToday)setToday('ready',{...savedToday,cached:true});
+        // The game clock keeps advancing even on an old ranking page. Only
+        // subsequent changes to its native score can update a restored row.
+        let opening=true;
+        const stopToday=observePageToday(window,panel,part=>{
+            if(!opening||!savedToday)acceptPageScore(part);
+        });
+        opening=false;
         updateActions();
         const restoreCached=async(startup=false,fromTab=false)=>{
             const hydrationEpoch=epoch,requested=fromTab&&lastComplete?lastComplete.includeVillages:includeVillages.checked;
@@ -2718,7 +2768,7 @@
             if(disposed)return;
             disposed=true;
             if(worldTimer!==null)window.clearTimeout(worldTimer);
-            worldTimer=null;tabs.close();tableFit.close();stopPoints?.();stopToday?.();
+            worldTimer=null;tabs.close();tableFit.close();stopToday?.();
             window.removeEventListener('focus',onFocus);
             lifetime?.disconnect();
         };
@@ -2730,7 +2780,7 @@
         editionControls.mounted();
     }
     // Source: src/shared/exports.js
-    if (typeof module !== 'undefined' && module.exports) module.exports = {observePageToday, showPagePoints, sortRankingRows, defaultSortDirection, parseScore, gameURL, parsePage, combine, aggregateTribes, compareSnapshots, loadRankings, createRankingCache, parsePersonalToday, loadPersonalToday, parsePlayerPoints, loadPlayerPoints, DEFEATED_PATHS, parseDefeated, loadDefeated, nearestVillageDistances, parseContinentVillages, loadContinents, createContinentCache, createWorldRefreshGate, mount};
+    if (typeof module !== 'undefined' && module.exports) module.exports = {observePageToday, sortRankingRows, defaultSortDirection, parseScore, gameURL, parsePage, combine, aggregateTribes, compareSnapshots, loadRankings, createRankingCache, parsePersonalToday, loadPersonalToday, parsePlayerPoints, loadPlayerPoints, DEFEATED_PATHS, parseDefeated, loadDefeated, nearestVillageDistances, parseContinentVillages, loadContinents, createContinentCache, createWorldRefreshGate, mount};
     // Source: src/entries/development.js
     else mount(window,undefined,undefined,undefined,entryUpdate);
 }());

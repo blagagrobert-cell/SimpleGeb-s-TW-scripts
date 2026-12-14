@@ -19,30 +19,6 @@
         return ()=>observer.disconnect();
     }
 
-    // The value belongs to the currently visible game page, never to a stored snapshot.
-    function showPagePoints(window,panel,element) {
-        const document=window.document;
-        let hasNative=false;
-        return observeNativeLabel(window,panel,()=>{
-            const native=document.getElementById('rank_points');
-            if(native&&panel.contains(native))return null;
-            if(native)hasNative=true;
-            let value;
-            try {
-                if(native)value=parseScore(native.textContent);
-                else if(!hasNative)value=window.game_data?.player?.points;
-            } catch {value=null;}
-            element.hidden=!validSnapshotScore(value);
-            element.replaceChildren();
-            if(element.hidden){element.removeAttribute('aria-label');return native;}
-            const label=document.createElement('span');
-            label.textContent='Points · ';
-            element.setAttribute('aria-label','Your points on the current page: '+value.toLocaleString());
-            element.append(label,value.toLocaleString());
-            return native;
-        });
-    }
-
     // One text-only tooltip outside the horizontally scrolling table serves all record values.
     function createRecordDates(window,panel) {
         const document=window.document,tip=document.createElement('span');

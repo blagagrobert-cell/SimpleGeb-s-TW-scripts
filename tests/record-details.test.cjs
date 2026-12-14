@@ -58,7 +58,7 @@ test('each independent record date works with hover, keyboard or tap and dismiss
  assert.equal(scavenge.hasAttribute('aria-describedby'),false);
 });
 
-test('native page points follow changes without fetching or rewriting saved player data',async t=>{
+test('the author credit replaces the native points label and preserves saved player points',async t=>{
  const {window:w}=new JSDOM('<span id="rank_points">5.000</span><div id="content_value"></div>',{url:base});
  t.after(()=>w.close());
  let reads=0;
@@ -66,13 +66,11 @@ test('native page points follow changes without fetching or rewriting saved play
  mount(w,{read:async()=>({rows:[{...row,points:100}],loadedAt:Date.now()})});
  await tick();
  const panel=w.document.querySelector('section'),native=w.document.getElementById('rank_points');
- const display=panel.querySelector('[data-role="page-points"]');
- assert.ok(display.textContent.includes((5000).toLocaleString()));
+ const credit=panel.querySelector('[data-role="header"] [data-role="signature"]');
+ assert.equal(credit.textContent,'Made by Simple Geb');
+ assert.equal(panel.querySelector('[data-role="page-points"]'),null);
  native.textContent='0';await tick();
- assert.match(display.textContent,/· 0$/);
+ assert.equal(credit.textContent,'Made by Simple Geb');
  assert.equal(panel.querySelector('[data-role="player-points"]').textContent,'100');
- native.textContent='?';await tick();assert.ok(display.hidden);
- panel.querySelector('[data-action="close"]').click();
- native.textContent='7000';await tick();
- assert.ok(display.hidden);assert.equal(reads,0);
+ assert.equal(reads,0);
 });

@@ -314,3 +314,9 @@ Scoped checks exercised both generated editions with synthetic responses and Ind
 An offline Chromium preview used a synthetic roster of 3,996 players and approximate styles. At viewport widths of 360, 395, 675, 751, 838, 938 and 945 pixels, the document and ranking wrapper had no horizontal overflow in either view. The 838-pixel viewport included a ranking width of 804 pixels with distance active. An additional resize sequence reached 1,080 pixels, reduced the panel to phone width, used the ODA sort and filter controls and returned to the wider table with OD total visible. No game connection was used. Actual game styles and localized number formats can differ.
 
 The review packet verifies the frozen Library file separately. These checks do not establish in-game approval or resolve the review questions about personal reads and batching.
+
+## v0.10.15 personal cache and signature
+
+The 66 focused tests covered same-day restoration after closing and reopening the panel, original collection age, zero values, later page changes, failed refreshes, identity and server-day boundaries, invalid local storage, the author credit and unchanged table points. These tests included both generated editions. The personal cache stays separate from the public ranking cache.
+
+A synthetic offline Chromium preview refreshed the personal row, closed the panel and reopened it at viewport widths of 838 and 395 pixels. It checked the **Cached** timestamp and **Made by Simple Geb** credit with no opening requests or horizontal overflow in either view. No live game session was used.

@@ -16,7 +16,7 @@ The column controls in `src/shared/columns.js` keep sorting and filters separate
 
 The panel's responsive rules live in `src/shared/layout.js` and are scoped to `#sg-combined-records`. The Today table and filter rows respond to their available width, independent of the surrounding game layout. A ResizeObserver measures the ranking wrapper. When its contents would overflow, try wrapping percentages, tighter spacing and then labelled rows with a Sort & filter control. The wrapper keeps a scroll fallback for unusual browser or game styles. Keep search, filters and disclosures mounted while changing pages.
 
-`src/shared/details.js` supplies the text-only record date tooltip and mirrors the game's own points label. These controls do not request data or modify snapshots.
+`src/shared/details.js` supplies the text-only record date tooltip without requesting data or modifying snapshots. Both editions display **Made by Simple Geb** beside the version in the panel header.
 
 `src/development/` contains the external bootstrap and panel updater. The Library entry does not include them. `src/editions/` explicitly selects each edition's modules and settings; changing edition behavior belongs there rather than in source-text replacements.
 
@@ -24,7 +24,13 @@ Both profiles offer trial intervals of 300/100/50/25 ms and caps of 64/32/18/6/3
 
 ## Refresh, storage and comparisons
 
-Both editions open without requesting game data. `src/shared/today.js` can observe the current native ranking’s personal score locally when available. Fetch the personal categories only on **Refresh today** or as part of a user-initiated full collection. Keep personal values out of public history and tab notifications.
+Both editions open without requesting game data. `src/shared/today.js` can observe the current native ranking’s personal score locally when available. Fetch the personal categories only on **Refresh today** or as part of a user-initiated full collection.
+
+Both editions share one `localStorage` entry for the last successful complete Today reading per game origin, world and player. Skip both storage and restoration on account-sitting URLs with a `t` parameter or when player identity is unavailable. Verify the current server day before restoring the row. Never substitute the browser date or combine readings across days.
+
+Do not merge the initial native page value into a restored row. A subsequent same-day change in the native score may update that category in the display only. Preserve the saved complete reading after a partial or failed read. Handle unavailable or invalid storage without requesting replacement data on opening.
+
+The personal entry contains no player names, page or session URLs, credentials or sitter details. Exclude Today values from IndexedDB world history and BroadcastChannel messages. Restoring personal values must not advance any world collection timestamps or consume the hourly allowance.
 
 `src/shared/world-refresh.js` uses IndexedDB to admit one world collection per origin per hour. Both editions, both village-count modes and all tabs share that allowance. Claim it before launching any world network request. A committed start counts even if the operation fails or is cancelled. Missing or invalid gate storage blocks world collection.
 

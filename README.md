@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.10.14 submission packet](docs/submissions/combined-daily-records-v0.10.14/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
+The [v0.10.15 submission packet](docs/submissions/combined-daily-records-v0.10.15/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
 
 ## Combined daily records
 
@@ -28,7 +28,7 @@ The script is designed for worlds using the standard Tribal Wars in-a-day rankin
 
 The development script is `scripts/combined-records.js`. The standalone Library candidate is `scripts/library/combined-records.js`. The Library uses separate preferences and excludes the development launcher and updater. Both editions offer the same trial request settings of **50 ms / 32 requests by default**, with intervals **300/100/50/25 ms** and caps **64/32/18/6/3**. The proposed limits still need review.
 
-In an authorized development or review environment, open **Rankings → In a day**. The panel restores local data and can show the personal category already on the page. Neither edition fetches game data on opening or polls the game. Choose **Full Refresh** for fresh world rankings or **Quick Refresh** to update public statistics and the map for a saved ranking. These actions share one hourly allowance with map-only refreshes. [Choose a refresh and comparison period](#saved-world-rankings-and-refresh).
+In an authorized development or review environment, open **Rankings → In a day**. The panel restores your saved ranking and, when available, [your latest complete Today row for the same server day](#your-resources-today). Neither edition fetches game data on opening or polls the game. Choose **Full Refresh** for fresh world rankings or **Quick Refresh** to update public statistics and the map for a saved ranking. These actions share one hourly allowance with map-only refreshes. [Choose a refresh and comparison period](#saved-world-rankings-and-refresh).
 
 The combined total is a loading-time snapshot, since records can change while pages are loaded. A player absent from a category is assigned zero only after that category has finished loading. Equal totals share a competition rank (1, 1, 3). The table retains each source record’s date.
 
@@ -46,7 +46,7 @@ javascript:(async function(){if(document.getElementById('sg-combined-records')){
 
 Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
 
-This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.10.14, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.10.15, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
 
 ### Quickbar installation and use
 
@@ -70,7 +70,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel title includes its running version, for example **Combined daily records v0.10.14**. This identifies the loaded code independently of the ranking snapshot's last-loaded date; it does not claim that a newer release is unavailable.
+The panel header shows **Made by Simple Geb** beside the running version, for example **Combined daily records v0.10.15**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
 
 Use **Update** beside the version to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -121,7 +121,7 @@ Choose the refresh that answers your question. A full collection is needed befor
 
 The panel gives separate freshness information for **records**, **statistics**, **map** and **Today**. Green means collected less than an hour ago, amber means one hour to under one day, red means at least a day, and grey indicates unavailable data. These ages describe collection times in this browser. A recent Quick Refresh does not mean someone’s resource record or tribe has been checked again. Public exports can lag the game or update at different times. Relative dates such as “yesterday” refer to the full ranking's collection time.
 
-The browser stores public snapshots in IndexedDB by world and village-count setting. Where BroadcastChannel is supported, other tabs for the same world can pick up saved updates without repeating the network requests. Returning to a tab rechecks the local hourly allowance. Personal Today values stay with the current page. Clearing site data or browser storage eviction may remove the history. World collection needs working IndexedDB for the shared hourly limit.
+The browser stores public snapshots in IndexedDB by world and village-count setting. Where BroadcastChannel is supported, other tabs for the same world can pick up saved updates without repeating the network requests. Returning to a tab rechecks the local hourly allowance. The personal Today cache is separate from public history and tab notifications. Clearing site data or browser storage eviction may remove the history. World collection needs working IndexedDB for the shared hourly limit.
 
 The saved ranking remains available while a refresh runs. If a ranking ends before records already seen farther down, or contains malformed offsets, impossible numeric ranks or unfamiliar status rows, that collection stops and preserves the last complete ranking. A header-only empty table and recognized English empty-list messages remain supported. An unfamiliar localized message may need a sanitized example.
 
@@ -149,23 +149,25 @@ With a saved snapshot, the panel keeps the complete ranking visible during a ful
 
 ### Your resources today
 
-**Your resources today** fills the available width above the ranking filters. It shows your own total, plundered resources, villages plundered and scavenged resources. In compact layouts each label sits beside its value. **Refresh today** updates this section. The total is the sum of the two resource amounts. Village counts stay separate. Each value comes from the game's personal daily score. The panel checks that all readings belong to one server day and marks missing values as unavailable.
+**Your resources today** shows your personal daily total, plundered resources, villages plundered and scavenged resources. The total adds plundered and scavenged resources. Village counts stay separate.
 
-Both editions can follow a personal score already on the current native ranking page without requesting another page. One category alone cannot establish your full daily total. Use **Refresh today** to collect the personal categories without reloading the world rankings. A full ranking load reuses its first category pages when possible. With village counts disabled, one extra personal village page may be needed. Quick Refresh and map-only refreshes do not fetch Today values. Manual personal refreshes and world collection use the selected request interval and run as separate jobs. Cancel and Close stop pending work.
+When you reopen the panel, it can restore your latest complete Today row from this browser. Both editions use the same local entry for the same game origin, world and player. The game’s current server date must match the saved day. If that date is unavailable or has changed, the saved row is skipped. **While sitting another account, or if the current player ID is unavailable, the script neither saves nor restores personal readings.**
+
+The number already on the native ranking page when the panel opens does not overwrite a restored row. If the game subsequently changes that score on the same server day, the panel can update the displayed category. For example, a new scavenging score can appear alongside the same day’s earlier plunder and village figures. This page update leaves the saved complete reading intact. No game requests are made on reopening.
+
+Use **Refresh today** for a fresh reading of all three categories without reloading the world rankings. A full ranking load reuses its first category pages when possible. With village counts disabled, one extra personal village page may be needed. Quick Refresh and map-only refreshes do not fetch Today values. Manual personal refreshes and world collection use the selected request interval and run as separate jobs. Cancel and Close stop pending work.
 
 Each today value shows its percentage of **your own best-ever record** from the displayed complete world snapshot, including the combined resource total and villages plundered. These are personal comparisons; the main ranking still compares world leaders. Percentages can exceed 100% when today beats a listed record. Missing or zero denominators show `(—)`; village comparisons also need historical village records loaded. Click **Comparison info** for the record values, snapshot time and explanations. This does not depend on hover help or fetch extra pages.
 
 The three personal reads overlap while their starts remain at least the selected interval apart, with at most three active response bodies. If a personal read fails, its reason appears directly beside **Unavailable**. Personal-best notices beside the native score are supported without treating the notice or historical rows as today's score.
 
-The row always refers to your current player, including in Per tribe view or when other players are filtered. Its values are not stored in the shared world snapshot. The world's cached timestamp and the personal row's server timestamp describe separate reads.
+The row stays tied to the current player even in Tribes or with filters applied. The personal cache uses `localStorage` and keeps only the latest successful complete reading for each eligible player on that world. A partial or failed read cannot replace it. The personal entry excludes names, URLs, credentials and sitter details. The script keeps these scores out of public rankings, historical comparisons and cross-tab messages. If local storage is unavailable or cleared, use **Refresh today** to collect the row again.
 
 ### Player and tribe views
 
 **Points** comes from the public `/map/player.txt` export. The four final columns show **ODA** (opponents defeated attacking), **ODD** (defending), **ODS** (supporting) and **OD total**. Full and quick refreshes read `kill_att.txt`, `kill_def.txt`, `kill_sup.txt` and `kill_all.txt` once each and join by player ID. The total comes directly from the published total ranking because the files can update at different times.
 
 Each statistic shows a signed change when both observations contain a value for that player. A reported zero displays as **0**. A dash means unavailable. Missing entries and older snapshots without OD scores cannot establish a change. Use [the comparison period](#compare-saved-observations) to see which observations are being compared.
-
-The short **Points** label beside the title follows changes to the game's visible points counter without making requests. Its value may differ from the last public export.
 
 Use **Players** for the existing personal-record leaderboard or **Tribes** to sum the loaded records of players listed under each tribe. Tribe totals combine members' personal daily records, which may come from different dates; they are not a tribe record achieved on one shared day. **Players listed** counts the players included in these sums, not the entire roster. Players without a tribe are excluded from the tribe view and their excluded count is shown.
 

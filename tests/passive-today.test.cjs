@@ -2,12 +2,11 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {JSDOM}=require('jsdom');
-const {observePageToday,showPagePoints}=require('../scripts/library/combined-records.js');
+const {observePageToday}=require('../scripts/library/combined-records.js');
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 
 function page(t,type='scavenge',score='<p>My score today: <b>1.200</b></p>') {
     const {window}=new JSDOM(
-        '<header><span id="rank_points">2.000</span></header>'+
         '<div id="content_value"><section id="sg-combined-records"><span></span></section>'+
         '<select>'+['scavenge','loot_res','loot_vil'].map(key=>'<option value="'+key+'"'+(key===type?' selected':'')+'>'+key+'</option>').join('')+'</select>'+
         score+'<table id="in_a_day_ranking_table"><tr>'+'<th>x</th>'.repeat(5)+'</tr><tr><td><b>777</b></td></tr></table></div>'+
@@ -82,25 +81,4 @@ test('unverified markup, category changes and detached panels cannot publish a p
     find('p b').textContent='6';
     await tick();
     assert.deepEqual(parts.map(p=>[p.type,p.value]),[['loot_vil',1200],['loot_vil',4]]);
-});
-
-test('native points follow replacement nodes and unsubscribe without reacting to the panel itself',async t=>{
-    const {window,panel,find}=page(t);
-    const display=panel.querySelector('span');
-    const stop=showPagePoints(window,panel,display);
-    assert.ok(display.textContent.endsWith((2000).toLocaleString()));
-    find('#rank_points').outerHTML='<span id="rank_points">42</span>';
-    await tick();
-    assert.ok(display.textContent.endsWith('42'));
-    const label=display.firstChild;
-    panel.append(window.document.createElement('p'));
-    await tick();
-    assert.equal(display.firstChild,label);
-    find('#rank_points').textContent='0';
-    await tick();
-    assert.ok(display.textContent.endsWith('0'));
-    stop();
-    find('#rank_points').textContent='200';
-    await tick();
-    assert.ok(display.textContent.endsWith('0'));
 });

@@ -2,7 +2,7 @@
 
 ## Identity and status
 
-Simple Geb prepared [Combined daily records v0.10.14](submissions/combined-daily-records-v0.10.14/README.md) on `codex/combined-records` for review. The packet identifies the exact `scripts/library/combined-records.js` commit and SHA-256. Preparing it leaves `acceptance` and `live` unchanged. The author has yet to submit the candidate for approval.
+Simple Geb prepared [Combined daily records v0.10.15](submissions/combined-daily-records-v0.10.15/README.md) on `codex/combined-records` for review. The panel header displays **Made by Simple Geb** beside the version. The packet identifies the exact `scripts/library/combined-records.js` commit and SHA-256. Preparing it leaves `acceptance` and `live` unchanged. The author has yet to submit the candidate for approval.
 
 Shared modules and explicit edition entries under `src/` generate both standalone scripts. Use the Library file for submission. The development file `scripts/combined-records.js` includes a hosted launcher and Update feature for testing.
 
@@ -15,8 +15,6 @@ The panel provides player and tribe views, local search and pagination, navigati
 In the player view, **Points** appears between **Rank** and **Player**. The four final columns show opponents defeated as attacker (**ODA**), defender (**ODD**), supporter (**ODS**) and the separately published **OD total**. These five statistics use comparable observations in the same world and village-count mode. Missing values display an em dash and are excluded from change calculations. A reported zero remains visible. Older snapshots may lack some of the values.
 
 These are public scores by player ID. The exports can lag the game or update at different times. The panel reads the total directly from its own export. These scores have no effect on resource totals, rank or tribe calculations.
-
-The short **Points** label in the header displays the viewer’s score from the current game page. A local observer follows changes to `#rank_points` when available. It makes no requests and leaves the saved player points and snapshot comparisons untouched.
 
 Hover, focus or tap a player's plundered resources, villages plundered or scavenged resources to see that value's own record date. The three dates remain in the snapshot. The table no longer needs separate date columns.
 
@@ -34,11 +32,11 @@ The **Within distance** checkbox starts off and uses the active village as the c
 
 **The proposed default is 50 ms between starts and up to 32 simultaneous requests.** The game team has yet to confirm any numerical per-request limits. Both editions enforce global start spacing and count each response body against the selected concurrency limit.
 
-The **Script Library Rules** observed on Beta zz1 on 3 December 2026 prohibit world-data collection more than once per hour. In v0.10.14, both editions share one persistent hourly allowance in the browser for the current origin. This covers Load rankings, Full Refresh, Quick Refresh and map-only refreshes in both village-count modes. A committed start counts even if the operation fails or is cancelled. IndexedDB serializes competing starts across tabs and reloads. Missing or invalid gate storage prevents world collection. The countdown never triggers requests. The browser rechecks the allowance locally on focus and uses BroadcastChannel where available to coordinate same-world panels.
+The **Script Library Rules** observed on Beta zz1 on 3 December 2026 prohibit world-data collection more than once per hour. Both editions share one persistent hourly allowance in the browser for the current origin. This covers Load rankings, Full Refresh, Quick Refresh and map-only refreshes in both village-count modes. A committed start counts even if the operation fails or is cancelled. IndexedDB serializes competing starts across tabs and reloads. Missing or invalid gate storage prevents world collection. The countdown never triggers requests. The browser rechecks the allowance locally on focus and uses BroadcastChannel where available to coordinate same-world panels.
 
 Library controls offer intervals of **300/100/50/25 ms** and request caps of **64/32/18/6/3**, ordered high to low and defaulting to **50 ms/32 requests**. Saved valid per-world Library preferences take precedence. The hard concurrency ceiling is 64; the job uses the selected pace and cap without changing completeness checks.
 
-- Opening restores local data and can show a personal score from the current native category. It makes no game-data requests. Personal Today values stay on the current page.
+- Opening restores local data without game-data requests. Both editions can restore a complete personal Today row for the same world, player and verified server day. An observed same-day change on the native ranking page can update that category in the display only.
 - **Load rankings** and **Full Refresh** traverse both complete resource rankings and, by default, the village ranking. The first pages also supply personal Today values where available. Omitting the village ranking may require one additional personal village page. A full collection reads up to six public exports. Failure of an optional score export leaves that statistic unavailable.
 - **Quick Refresh** needs a complete saved ranking for the current world and village-count mode. It updates five public statistics and the map through six exports, without requesting ranking pages. Only a full collection updates the record roster, tribe assignments and resource ranks.
 - The six exports are `/map/player.txt` for points, `/map/kill_att.txt`, `/map/kill_def.txt`, `/map/kill_sup.txt` and `/map/kill_all.txt` for OD scores, and `/map/village.txt` for continent membership and distances. Each is requested once per collection with the selected pacing and a body-inclusive timeout. Export requests have no automatic retry. A standalone map refresh requests only the village file.
@@ -61,7 +59,7 @@ Names and record details render as text; remaining native tooltip integration es
 
 ## Local storage and accuracy
 
-IndexedDB stores complete public snapshots and a compact history by world origin and village-count setting. The two latest full snapshots retain public player and tribe IDs, names, records, available scores and collection times. Older observations use compact numeric data for comparisons. Quick observations preserve player IDs and statistics separately from the full rankings. Profile URLs are rebuilt from the current page. Personal Today values, session context and URLs are excluded from storage.
+IndexedDB stores complete public snapshots and a compact history by world origin and village-count setting. The two latest full snapshots retain public player and tribe IDs, names, records, available scores and collection times. Older observations use compact numeric data for comparisons. Quick observations preserve player IDs and statistics separately from the full rankings. Profile URLs are rebuilt from the current page. The public history excludes personal Today values, session context and URLs.
 
 The history keeps observations for up to 31 days relative to the newest record or statistic observation, independently for each source. Older samples are compacted over time. **Since last full snapshot** compares the latest full records with the preceding full records. After Quick Refresh, statistics compare with the latest full statistics. **Last 24 hours**, **Last 7 days** and **Last 30 days** select the closest available observation at or before each source’s target time, up to 24 hours earlier. The panel displays actual dates. Missing history produces no comparison. Reusing saved data and changing periods require no requests.
 
@@ -69,14 +67,16 @@ Map metadata uses a separate IndexedDB cache with one validated snapshot per wor
 
 A full ranking is saved only after complete traversal. Failed, cancelled or incomplete ranking loads preserve the previous complete ranking. Quick Refresh checks the roster and all six downloads before saving statistics. A failed download leaves previous observations intact. If saving the separately cached map fails after the statistics commit, the panel reports the storage problem. Previews remain provisional. Tribe changes can reflect membership as well as record changes.
 
-A personal Today total requires compatible observations from one server day. A locally available category can be displayed on its own. Invalid or missing game clocks never fall back to the browser clock. Exact live behavior around midnight remains to be verified.
+The two editions share a separate `localStorage` entry for the latest successful complete Today reading per game origin, world and player. Neither edition saves or restores personal readings if the URL has the account-sitting parameter `t` or the current player ID cannot be identified. The entry excludes names, URLs, sitter details and credentials. Personal scores stay outside public comparison history and BroadcastChannel messages.
+
+Restoration requires a verified matching server day. An absent or different server date prevents restoration. The initial native page value cannot overwrite the restored row. If the native score subsequently changes within the same day, the panel can update the matching category on screen. This leaves the stored reading intact. Failed or partial reads cannot replace it. Personal totals never combine readings from different server days. Exact live behavior around midnight remains to be verified.
 
 ## Evidence and remaining gates
 
 - Development correctness, cache, comparison, retry, cancellation and update checks are recorded in [verification.md](verification.md).
 - Regenerate and validate the **actual Library artifact** with `npm run build:library`, `npm run check:library` and `node --test tests/library-artifact.test.cjs`. These check external dependencies, local opening, isolated preferences and request bounds. Record the results against the submitted commit; development checks alone are insufficient.
 - The in-game **Script Library Rules** have now been read in an existing authenticated Beta session, at **Settings → Community Scripts Author → Script Library Rules**. The hourly restriction triggered the v0.10.7 revision. The remaining exact-form requirements and author licence acceptance must be checked at manual submission; no form was submitted or agreement accepted here.
-- Obtain permission for the relevant test environment and record representative runtime, world and language behavior, performance, Today values around midnight, local history, cross-tab behavior, quick and full refreshes, restore and cancellation. Limit compatibility claims to the tested cases.
+- Obtain permission for the relevant test environment and record representative runtime, world and language behavior, performance, same-day Today restore, server midnight and player changes, local history, cross-tab behavior, quick and full refreshes, restore and cancellation. Limit compatibility claims to the tested cases.
 - Ask reviewers to accept or revise the proposed request profile and batching behavior.
 - Submit the frozen candidate through Beta zz1 in-game. Record the decision, exact artifact hash/version, market/world scope and any conditions before promotion to `live`.
 

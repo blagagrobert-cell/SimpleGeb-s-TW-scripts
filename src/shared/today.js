@@ -9,6 +9,61 @@
     function parsePersonalToday(document,type) {
         return readPersonalToday(document,type).part;
     }
+    // Both the native panel and fetched category pages use the game's calendar.
+    // The local computer can be on a different day from the current world.
+    function serverDay(document) {
+        const text=document.getElementById('serverDate')?.textContent.trim();
+        const parts=/^(\d{1,2})([./])(\d{1,2})\2(\d{4})$/.exec(text||'');
+        if(!parts)return null;
+        const day=Number(parts[1]),month=Number(parts[3]),year=Number(parts[4]);
+        const date=new Date(Date.UTC(year,month-1,day));
+        if(year<1970||date.getUTCFullYear()!==year||date.getUTCMonth()!==month-1||date.getUTCDate()!==day)return null;
+        return date.toISOString().slice(0,10);
+    }
+
+    // One personal row per player and world. Never store names, navigation
+    // context, computed percentages or the values observed on a single page.
+    function createTodayCache(window,world) {
+        const id=String(window.game_data?.player?.id??'');
+        const key='sg-combined-records:today:v1:'+world+':'+id;
+        const eligible=()=>/^[1-9]\d{0,29}$/.test(id)&&String(window.game_data?.player?.id)===id&&
+            !new URL(window.location.href).searchParams.has('t');
+        function normalize(value,day){
+            if(!day||value?.date!==day||typeof value.time!=='string')return null;
+            const {date,time,scavenge,loot,villages,readAt}=value;
+            const times=time.split('–');
+            if(times.length>2||times.some(t=>!/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(t))||times[0]>times.at(-1))return null;
+            const total=scavenge+loot;
+            if(![scavenge,loot,villages,total].every(validSnapshotScore)||
+                !Number.isSafeInteger(readAt)||readAt<=0||readAt>Date.now())return null;
+            return {date,time,scavenge,loot,villages,total,readAt};
+        }
+        function read(){
+            try{
+                if(!eligible())return null;
+                const day=serverDay(window.document);
+                if(!day)return null;
+                const raw=window.localStorage.getItem(key);
+                if(!raw||raw.length>512)return null;
+                const saved=JSON.parse(raw);
+                if(typeof saved?.date==='string'&&saved.date<day)window.localStorage.removeItem(key);
+                return normalize(saved,day);
+            }catch{return null;}
+        }
+        function save(data,readAt){
+            try{
+                if(!eligible())return false;
+                const reading=normalize({...data,readAt},serverDay(window.document));
+                if(!reading||data.total!==reading.total)return false;
+                const previous=read();
+                if(previous&&previous.time.slice(-8)>reading.time.slice(-8))return false;
+                const {date,time,scavenge,loot,villages}=reading;
+                window.localStorage.setItem(key,JSON.stringify({date,time,scavenge,loot,villages,readAt}));
+                return true;
+            }catch{return false;}
+        }
+        return {read,save};
+    }
     function readPersonalToday(document,type) {
         if(!TYPES.includes(type))throw new Error('Unsupported personal category.');
         if(document.querySelector('#bot_check, #bot_protection, .g-recaptcha, iframe[src*="captcha"], #login_form, input[type="password"], .error_box'))throw new Error('Today values unavailable: game returned a login, verification or error page.');
@@ -45,9 +100,9 @@
             throw new Error(`Today values unavailable: unsupported server date or time (date="${diagnostic(dateText)}", time="${diagnostic(timeText)}").`);
         }
         const time=timeMatch[1].padStart(2,'0')+':'+timeMatch[2]+':'+timeMatch[3];
-        const day=Number(match[1]),month=Number(match[3]),year=Number(match[4]),date=new Date(Date.UTC(year,month-1,day));
-        if(year<1970||date.getUTCFullYear()!==year||date.getUTCMonth()!==month-1||date.getUTCDate()!==day)throw new Error('Today values unavailable: invalid server date.');
-        const part={type,value:parseScore(score.textContent),date:`${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`,time};
+        const date=serverDay(document);
+        if(!date)throw new Error('Today values unavailable: invalid server date.');
+        const part={type,value:parseScore(score.textContent),date,time};
         return {part,score};
     }
     function observePageToday(window,panel,callback) {

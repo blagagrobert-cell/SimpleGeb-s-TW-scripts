@@ -19,7 +19,7 @@
         const header=add('div',undefined,mast);header.dataset.role='header';
         const heading=add('h2','Combined daily records',header);heading.style.cssText='display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0;';heading.append(document.createTextNode(' '));
         const version=add('small',`v${VERSION}`,heading);version.dataset.role='version';version.setAttribute('aria-label',`Script version ${VERSION}`);version.style.cssText='font-size:60%;font-weight:normal;white-space:nowrap;';
-        const pagePoints=add('span',undefined,header);pagePoints.dataset.role='page-points';pagePoints.hidden=true;
+        const signature=add('small','Made by Simple Geb',header);signature.dataset.role='signature';
         const buttons=add('div',undefined,header);buttons.dataset.role='header-actions';
         buttons.style.cssText='display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-left:auto;';
         const headingControls=addEditionHeading(add,buttons,launchContext);
@@ -172,6 +172,7 @@
         const comparisonInfo=add('details',undefined,todayHeading);comparisonInfo.dataset.role='today-comparison-info';comparisonInfo.hidden=true;comparisonInfo.style.cssText='display:none;max-width:100%;';
         add('summary','Comparison info',comparisonInfo).style.cursor='pointer';const comparisonText=add('p',undefined,comparisonInfo);comparisonText.style.margin='4px 0';
         todayHeading.append(todayRefresh);
+        const todayCache=createTodayCache(window,settingsWorld);
         let todayReadAt=null,todayEnabled=nativeTodayContext,todayData=null,todayPhase='idle',todayReason='',todayCells=null;
         const updateToday=()=>{
             if(todayEnabled&&!todayCells){
@@ -200,14 +201,26 @@
             }
             comparisonInfo.hidden=todayPhase!=='ready';comparisonInfo.style.display=comparisonInfo.hidden?'none':'';
             comparisonText.textContent=todayPhase==='ready'?`% of your own best records${model?.complete?' (snapshot '+model.loadedTimeText+')':''}. Total = best scavenged + best plundered; percentages may exceed 100%. ${[...new Set(comparisons)].join(' ')}`:'';
-            todayStatus.textContent=todayPhase==='ready'?`${todayData.pageOnly?'On page':todayData.mixed?'Server + page':'Server'} ${todayData.date} ${todayData.time}`:todayPhase==='loading'?'Updating…':todayPhase==='idle'?'Not loaded.':'Unavailable'+(todayReason?': '+todayReason.replace(/^Today values unavailable:\s*/i,''):'');
+            const origin=todayData?.pageOnly?'On page':todayData?.cached?'Cached':'Server';
+            todayStatus.textContent=todayPhase==='ready'?
+                origin+(todayData.mixed?' + page':'')+' '+todayData.date+' '+todayData.time+(todayReason?' · '+todayReason:''):
+                todayPhase==='loading'?'Updating…':todayPhase==='idle'?'Not loaded.':'Unavailable'+(todayReason?': '+todayReason.replace(/^Today values unavailable:\s*/i,''):'');
             refreshPanelTooltips();
         };
         const setToday=(phase,data=null,reason='')=>{
+            const now=Date.now();
+            if(phase==='unavailable'){
+                const saved=todayCache.read();
+                if(saved){phase='ready';data={...saved,cached:true};}
+            }
+            if(phase==='ready'){
+                todayEnabled=true;
+                if(!data.cached&&!data.pageOnly&&!todayCache.save(data,now))reason='not saved';
+            }
             todayPhase=phase;todayData=data;todayReason=reason;
-            todayReadAt=phase==='ready'&&!data.pageOnly?Date.now():null;
+            todayReadAt=phase==='ready'&&!data.pageOnly?(data.cached?data.readAt:now):null;
             todayAge.hidden=!todayReadAt;
-            if(todayReadAt)updateAge(todayAge,'',todayReadAt,todayReadAt);
+            if(todayReadAt)updateAge(todayAge,'',todayReadAt,now);
             updateToday();
         };
         const acceptPageScore=part=>{
@@ -290,8 +303,8 @@
             }
             if(todayReadAt)updateAge(todayAge,'',todayReadAt,now);
             if(todayPhase==='ready'){
-                const date=document.getElementById('serverDate')?.textContent.trim().match(/^(\d{1,2})[./](\d{1,2})[./](\d{4})$/);
-                if(date&&[date[3],date[2].padStart(2,'0'),date[1].padStart(2,'0')].join('-')>todayData.date){
+                const day=serverDay(document);
+                if(day&&day>todayData.date){
                     setToday('unavailable',null,'New server day. Use Refresh today.');
                 }
             }
@@ -735,8 +748,15 @@
         };
         load.onclick=startLoad;refresh.onclick=startLoad;
         (document.getElementById('content_value')||document.body).prepend(panel);
-        const stopPoints=showPagePoints(window,panel,pagePoints);
-        const stopToday=observePageToday(window,panel,acceptPageScore);
+        const savedToday=todayCache.read();
+        if(savedToday)setToday('ready',{...savedToday,cached:true});
+        // The game clock keeps advancing even on an old ranking page. Only
+        // subsequent changes to its native score can update a restored row.
+        let opening=true;
+        const stopToday=observePageToday(window,panel,part=>{
+            if(!opening||!savedToday)acceptPageScore(part);
+        });
+        opening=false;
         updateActions();
         const restoreCached=async(startup=false,fromTab=false)=>{
             const hydrationEpoch=epoch,requested=fromTab&&lastComplete?lastComplete.includeVillages:includeVillages.checked;
@@ -787,7 +807,7 @@
             if(disposed)return;
             disposed=true;
             if(worldTimer!==null)window.clearTimeout(worldTimer);
-            worldTimer=null;tabs.close();tableFit.close();stopPoints?.();stopToday?.();
+            worldTimer=null;tabs.close();tableFit.close();stopToday?.();
             window.removeEventListener('focus',onFocus);
             lifetime?.disconnect();
         };
