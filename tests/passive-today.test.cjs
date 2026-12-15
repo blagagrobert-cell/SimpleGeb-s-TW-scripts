@@ -2,7 +2,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {JSDOM}=require('jsdom');
-const {observePageToday,parsePersonalToday}=require('../scripts/library/combined-records.js');
+const {observePageToday,parsePersonalToday,loadPersonalToday}=require('../scripts/library/combined-records.js');
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 
 function page(t,type='scavenge',score='<p>My score today: <b>1.200</b></p>') {
@@ -59,6 +59,23 @@ test('native label and paragraph replacements remain observable without reading 
     assert.equal(parts.length,4);
 });
 
+test('opening on a placeholder observes only the native label and stays on its original server day',async t=>{
+    for(const midnight of [false,true]){
+        const {watch,find,parts,panel}=page(t,'loot_res','<p>My score today: <b>...</b></p>');
+        const stop=watch();
+        panel.textContent='Other score: 42';
+        find('table b').textContent='999';
+        if(midnight)find('#serverDate').textContent='04/12/2026';
+        find('#serverTime').textContent=midnight?'00:00:02':'09:04:02';
+        await tick();
+        assert.deepEqual(parts,[]);
+        find('select + p b').textContent='0';
+        await tick();
+        assert.deepEqual(parts,midnight?[]:[{type:'loot_res',value:0,date:'2026-12-03',time:'09:04:02'}]);
+        stop();
+    }
+});
+
 test('a replaced score paragraph can pass through a placeholder and resume validated updates',async t=>{
     const {watch,find,parts,panel}=page(t);
     const stop=watch();
@@ -90,6 +107,40 @@ test('fetched and passive readings share the same visible score validation',t=>{
     }
     const formatted=page(t,'loot_res','<p>Score: <b>1<span class="grey">.</span>234</b></p>');
     assert.equal(parsePersonalToday(formatted.window.document,'loot_res').value,1234);
+});
+
+test('CSS-hidden score digits and hidden ancestors cannot publish a personal score',t=>{
+    for(const target of ['span','#content_value']){
+        const {window,watch,find,parts}=page(t,'scavenge','<p>My score today: <b>12<span>99</span></b></p>');
+        const style=window.document.createElement('style');
+        style.textContent='.unseen { display:none }';window.document.head.append(style);
+        const hidden=find(target==='span'?'p b span':target);
+        hidden.className='unseen';
+        assert.equal(window.getComputedStyle(hidden).display,'none');
+        assert.throws(()=>parsePersonalToday(window.document,'scavenge'),/score/i);
+        const stop=watch();
+        assert.deepEqual(parts,[]);
+        stop();
+        hidden.hidden=true;
+        const detached=new window.DOMParser().parseFromString(window.document.documentElement.outerHTML,'text/html');
+        assert.throws(()=>parsePersonalToday(detached,'scavenge'),/score/i);
+    }
+});
+
+test('partial Today responses are released without parsing an otherwise valid page',async t=>{
+    const {window}=page(t);
+    const initialValues=new Map(['loot_res','loot_vil'].map(type=>[type,{type,value:1,date:'2026-12-03',time:'09:01:01'}]));
+    for(const [status,headers] of [[206,{}],[200,{'Content-Range':'bytes 0-199/300'}]]){
+        let consumed=0,cancelled=0,calls=0;
+        await assert.rejects(loadPersonalToday({url:window.location.href,initialValues,
+            parseHTML:text=>new window.DOMParser().parseFromString(text,'text/html'),
+            fetch:async url=>{
+                calls++;
+                return {url,ok:true,status,headers:new Headers(headers),body:{cancel:()=>{cancelled++;}},
+                    text:async()=>{consumed++;return window.document.documentElement.outerHTML;}};
+            }}),/partial|incomplete/i);
+        assert.deepEqual([calls,consumed,cancelled],[1,0,1]);
+    }
 });
 
 test('unverified markup, category changes and detached panels cannot publish a personal score',async t=>{

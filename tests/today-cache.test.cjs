@@ -121,6 +121,55 @@ test('full-load personal callbacks can supply a complete row without touching th
  assert.equal(values(p)[0],'—');
 });
 
+test('relaunching the same page preserves the original time of an unchanged native score',t=>{
+ const f=fixture(t,library);
+ let p=f.mount();
+ assert.match(status(p),/On page.*09:17:00/);
+ f.close();
+ f.w.document.getElementById('serverTime').textContent='10:32:45';
+ p=f.mount(development);
+ assert.deepEqual(values(p),['—','—','—','5']);
+ assert.match(status(p),/On page.*09:17:00/);
+ assert.equal(f.w.localStorage.length,0);
+ assert.deepEqual(f.calls,[]);
+ const next=fixture(t,development);
+ next.w.document.getElementById('serverTime').textContent='10:32:45';
+ assert.match(status(next.mount()),/On page.*10:32:45/,'a different document gets a new observation');
+});
+
+test('a selector change and relaunch cannot turn an old resource score into a village count',async t=>{
+ const f=fixture(t,development);
+ assert.deepEqual(values(f.mount()),['—','—','—','5']);
+ f.close();
+ const select=f.w.document.querySelector('#content_value > select');
+ select.add(new f.w.Option('Villages','loot_vil'));select.value='loot_vil';
+ f.w.document.getElementById('serverTime').textContent='10:32:45';
+ const p=f.mount(library);
+ assert.deepEqual(values(p),['—','—','—','—']);
+ const label=f.w.document.querySelector('#content_value > p b');
+ label.textContent='5';await tick();
+ assert.deepEqual(values(p),['—','—','—','—']);
+ label.textContent='12';await tick();
+ assert.deepEqual(values(p),['—','—','12','—']);
+ assert.match(status(p),/On page.*10:32:45/);
+ assert.equal(f.w.localStorage.length,0);
+ assert.deepEqual(f.calls,[]);
+});
+
+test('a placeholder on relaunch cannot replay an unchanged native score over a saved row',async t=>{
+ const f=fixture(t,development);
+ await act(f.mount(),'refresh-today').onclick();
+ f.close();
+ const label=f.w.document.querySelector('#content_value > p b');
+ label.textContent='...';
+ const p=f.mount(library);
+ label.textContent='5';await tick();
+ assert.deepEqual(values(p),['150','110','0','40']);
+ label.textContent='50';await tick();
+ assert.deepEqual(values(p),['160','110','0','50']);
+ assert.deepEqual(f.calls,['today']);
+});
+
 test('reopening a stale document after midnight cannot give its old native score a new day',async t=>{
  const f=fixture(t,development);
  let p=f.mount();

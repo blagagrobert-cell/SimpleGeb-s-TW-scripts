@@ -265,7 +265,15 @@ async function main(){
    await assert.rejects(sim.drive(job),message);
    assert.ok(offsets.includes(8)&&offsets.indexOf(8)<offsets.indexOf(6),'discovery already saw the later occupied page');
   }
-  return {rejected:Object.keys(defects),occupiedPageBeyondFailure:true};
+  for(const partial of [{status:206},{status:200,headers:new Headers({'Content-Range':'bytes 0-127/1024'})}]){
+   const sim=scheduler();
+   const job=source.loadRankings({url:base,includeVillages:false,clock:sim.clock,wait:sim.wait,parseHTML,
+    fetch:async url=>({url,ok:true,...partial,text:async()=>smallRanking(new URL(url).searchParams.get('type'),0,0,null)})});
+   await assert.rejects(sim.drive(job),{code:'PARTIAL_RANKING'});
+  }
+  const hidden=smallRanking('scavenge',0,1,null).replace('>99<','>9<span hidden>9</span><');
+  assert.throws(()=>source.parsePage(parseHTML(hidden),base,'scavenge'),/hidden/i);
+  return {rejected:Object.keys(defects),occupiedPageBeyondFailure:true,partial206Rejected:true,contentRangeRejected:true,hiddenDigitsRejected:true};
  });
  await check('actual Library full HTML traversal, ID join, ranks and bounded request pool',async()=>{
   const sim=scheduler(),starts=[],requested=new Map(),progress=[];let active=0,peak=0,firstPages=0;

@@ -1,7 +1,8 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {JSDOM}=require('jsdom');
-const {loadRankings,parsePage}=require('../scripts/combined-records.js');
+const {IDBFactory}=require('fake-indexeddb');
+const {loadRankings,parsePage,createRankingCache}=require('../scripts/combined-records.js');
 const {mount}=require('./fixtures/isolated-panel.cjs');
 const base='https://en999.tribalwars.net/game.php?screen=ranking&mode=in_a_day&type=scavenge';
 const parseHTML=html=>new JSDOM(html).window.document;
@@ -145,4 +146,74 @@ test('contradictory pagination cannot overwrite the previous complete snapshot',
             assert.equal(writes,0);
         }
     } finally {dom.window.close();}
+});
+
+test('partial ranking responses are rejected before reading first pages or count probes',async()=>{
+    for(const [status,headers,at] of [[206,new Headers(),0],[200,new Headers({'Content-Range':'bytes 0-127/400'}),2]]){
+        let attempts=0,reads=0,cancels=0;
+        const fetch=async url=>{
+            const params=new URL(url).searchParams;
+            if(params.get('type')!=='scavenge'||Number(params.get('offset'))!==at)return source(()=>page(0,[1,2],2))(url);
+            attempts++;
+            return {url,ok:true,status,headers,body:{cancel:async()=>{cancels++;}},
+                text:async()=>{reads++;return page(at,[]).split('</table>')[0];}};
+        };
+        await assert.rejects(loadRankings({url:base,parseHTML,delay:0,fetch}),/incomplete ranking response/i);
+        assert.deepEqual({attempts,reads,cancels},{attempts:1,reads:0,cancels:1});
+    }
+});
+
+test('hidden rank and score digits are rejected even on detached ranking documents',t=>{
+    const {window}=new JSDOM();
+    t.after(()=>window.close());
+    const parse=html=>parsePage(new window.DOMParser().parseFromString(html,'text/html'),base,'scavenge');
+    const original=page(0,[1]);
+    for(const html of [
+        original.replace('>100<','>12<span hidden>99</span><'),
+        '<style>.concealed{display:none}</style>'+original.replace('>100<','>12<span class="concealed">99</span><'),
+        page(0,['1<span aria-hidden="true">2</span>']),
+        original.replace('<td>1</td>','<td style="visibility:hidden">1</td>'),
+        original.replace('<td>100','<td style="display:NONE">100'),
+        original.replace('>100<','>1<span style="opacity:0%">00</span><'),
+        '<div hidden>'+original+'</div>'
+    ])assert.throws(()=>parse(html),/hidden/i);
+    const valid=parse(original.replace('>100<','>78<span class="grey">.</span>108<'));
+    assert.equal(valid.rows[0].score,78108);
+    assert.equal(valid.rows[0].sourceRank,1);
+});
+
+test('a live stylesheet can hide a ranking digit or its ancestor',t=>{
+    const {window}=new JSDOM('<style>.concealed{display:none}</style>'+page(0,[1]).replace('>100<','>1<span>00</span><'));
+    t.after(()=>window.close());
+    const {document}=window;
+    for(const element of [document.querySelector('span'),document.querySelector('table')]){
+        element.className='concealed';
+        assert.throws(()=>parsePage(document,base,'scavenge'),/hidden/i);
+        element.className='';
+        assert.equal(parsePage(document,base,'scavenge').rows[0].score,100);
+    }
+});
+
+test('partial first pages and hidden digits in probes preserve the previous saved ranking',async t=>{
+    const {window}=new JSDOM('<div id="content_value"></div>',{url:base});
+    t.after(()=>window.close());
+    window.indexedDB=new IDBFactory();
+    const cache=createRankingCache(window);
+    const saved={id:'99',name:'Saved player',scavenge:1,loot:0,total:1,villages:0,
+        scavengeDate:'today',lootDate:'—',villagesDate:'—'};
+    await cache.write(base,[saved],Date.now()-86400000,{complete:true});
+    const before=await cache.read(base);
+    mount(window,cache,options=>loadRankings({...options,delay:0}));
+    const panel=window.document.getElementById('sg-combined-records');
+    for(let i=0;i<200&&!panel.querySelector('[data-role=ranking-table]');i++)await tick();
+    for(const fetch of [
+        async url=>({ok:true,status:206,url,text:async()=>page(0,[],null,'',new URL(url).searchParams.get('type')).split('</table>')[0]}),
+        source(offset=>offset===0?page(0,[1,2],2):page(2,[3,4]).replace('>100<','>1<span hidden>00</span><'))
+    ]){
+        window.fetch=fetch;
+        await panel.querySelector('[data-action=refresh]').onclick();
+        assert.match(panel.querySelector('[role=status]').textContent,/previous complete snapshot/i);
+        assert.match(panel.querySelector('[data-role=ranking-table]').textContent,/Saved player/);
+        assert.deepEqual(await cache.read(base),before);
+    }
 });

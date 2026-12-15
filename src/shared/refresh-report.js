@@ -15,6 +15,7 @@
             limited:'The server paused requests.',
             access:'The game returned a login, verification or error page.',
             changed:'The ranking changed or was incomplete.',
+            partial:'The server returned a partial ranking page.',
             format:'Ranking page could not be verified.',
             stale:'A newer saved ranking was found.',
             network:'Request failed or timed out.',
@@ -23,6 +24,7 @@
             failed:'Could not complete the refresh.',
             saved:'Saved.'
         };
+        const validHttp=value=>value===206||Number.isInteger(value)&&value>=400&&value<=599;
         let current;
         function read(){
             try{
@@ -33,7 +35,7 @@
                 if(!Number.isSafeInteger(data?.at)||data.at<=0||data.at>Date.now()||
                     !code(actions,data.action)||!code(stages,data.stage)||!code(messages,data.result)||
                     !['none','saved','unsaved'].includes(data.primary)||typeof data.gaps!=='boolean'||
-                    data.http!==undefined&&(!Number.isInteger(data.http)||data.http<400||data.http>599))return null;
+                    data.http!==undefined&&!validHttp(data.http))return null;
                 return data;
             }catch{return null;}
         }
@@ -72,9 +74,10 @@
             if(!error)data.result='saved';
             else{
                 const http=error.httpStatus??error.cause?.httpStatus??error.transientResponse?.status;
-                if(Number.isInteger(http)&&http>=400&&http<=599)data.http=http;
+                if(validHttp(http))data.http=http;
                 const message=error.message||'';
                 if(error.code==='RATE_LIMITED'||http===429)data.result='limited';
+                else if(error.code==='PARTIAL_RANKING')data.result='partial';
                 else if(error.code==='STALE_RANKING_SNAPSHOT')data.result='stale';
                 else if(data.stage==='saving')data.result='storage';
                 else if(/login, verification/i.test(message))data.result='access';

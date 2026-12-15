@@ -5,6 +5,31 @@
         if (!Number.isSafeInteger(n) || n < 0) throw new Error('Resource score is outside the supported range.');
         return n;
     }
+    // textContent includes concealed digits. DOMParser responses have no live
+    // stylesheets, so only inspect explicit attributes and inline styles there.
+    function hiddenScoreText(element,visible) {
+        const view=element.isConnected&&element.ownerDocument?.defaultView;
+        const hidden=node=>{
+            if(node.hasAttribute?.('hidden') || node.getAttribute?.('aria-hidden')?.trim().toLowerCase()==='true' ||
+                ['SCRIPT','STYLE','NOSCRIPT'].includes(node.tagName))return true;
+            const style=view?view.getComputedStyle(node):node.hasAttribute?.('style')?node.style:null;
+            return style && (/^none$/i.test(style.display) || /^(hidden|collapse)$/i.test(style.visibility) ||
+                /^hidden$/i.test(style.contentVisibility) || Number.parseFloat(style.opacity)<=0);
+        };
+        // Rank and score cells share their row, table and page ancestors.
+        for(let node=element;node&&!visible?.has(node);node=node.parentElement){
+            if(hidden(node))return true;
+            visible?.add(node);
+        }
+        if(element.childElementCount)for(const child of element.querySelectorAll('*')){
+            if(hidden(child))return true;
+            // Detached HTML has no computed style. Never merge digit fragments
+            // inside a nested element with digits outside it. Native thousands
+            // separators and a single wrapper around the full number are fine.
+            if(!view&&/\d/.test(child.textContent)&&child.textContent.trim()!==element.textContent.trim())return true;
+        }
+        return false;
+    }
     function gameURL(base, values) {
         const current = new URL(base);
         const url = new URL('game.php', current);
@@ -31,7 +56,7 @@
             const error=new Error('Unsupported or unavailable ranking layout.');error.code='UNSUPPORTED_RANKING_LAYOUT';throw error;
         }
         if (!select) throw new Error(`${CATEGORY_NAMES[type]} ranking is unavailable on this world.`);
-        const rows = [];
+        const rows = [], visible = new Set();
         for (const tr of body) {
             const cells = [...tr.children];
             // Unknown status messages must not replace a complete snapshot with an empty list.
@@ -43,6 +68,7 @@
             const tribe = safeLink(cells[2].querySelector('a[href]'), base, 'info_ally');
             const date = cells[4].textContent.trim();
             if (!date) throw new Error('Missing record date.');
+            if(hiddenScoreText(cells[0],visible)||hiddenScoreText(cells[3],visible))throw new Error('Hidden ranking position or score.');
             const rankText=cells[0].textContent.trim();
             let sourceRank=null;
             try {sourceRank=parseScore(rankText);} catch (_) { /* Invalid ordinal evidence leaves count discovery unknown. */ }

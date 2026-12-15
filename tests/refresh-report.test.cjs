@@ -40,6 +40,7 @@ async function fixture(t,source,options={}){
         const {pathname,searchParams}=new URL(url);
         calls.push(pathname);
         const failure=options.fail?.(pathname,signal);
+        if(failure===206)return {url,status:206,ok:true,text:async()=>ranking(searchParams.get('type')).split('</tr>')[0]};
         if(failure)return {url,status:failure,ok:false,headers:new Headers(failure===429?{'Retry-After':'120'}:{})};
         const body=pathname==='/game.php'?ranking(searchParams.get('type')):
             pathname==='/map/player.txt'?'1,PrivateName,0,1,152,1':
@@ -47,7 +48,7 @@ async function fixture(t,source,options={}){
         return {ok:true,status:200,url,text:async()=>body};
     };
     const cache=source.createRankingCache(w),gate=source.createWorldRefreshGate(w);
-    await cache.write(base,[saved],old,{complete:true});
+    await cache.write(base,[saved],options.seedAt??old,{complete:true});
     const open=async()=>{
         w.document.querySelector('[data-action=close]')?.click();
         source.mount(w,cache);
@@ -233,4 +234,131 @@ test('an ordinary failed score export retains the HTTP status without a server p
     assert.match(text,/statistics.*HTTP 404/i);
     assert.doesNotMatch(text,/paused/i);
     assert.deepEqual(calls,['/map/player.txt']);
+});
+
+test('Cancel before the hourly transaction commits rolls back the start without sending a request',async t=>{
+    const {w,calls,open,gate}=await fixture(t,development);
+    const p=await open();
+    const transaction=IDBDatabase.prototype.transaction;
+    let cancelled=false;
+    t.mock.method(IDBDatabase.prototype,'transaction',function(...args){
+        const tx=transaction.apply(this,args);
+        if(cancelled||args[0]!=='starts'||args[1]!=='readwrite')return tx;
+        const store=tx.objectStore('starts'),put=store.put.bind(store);
+        t.mock.method(store,'put',(value,key)=>{
+            const request=put(value,key);
+            if(key===new URL(base).origin)request.addEventListener('success',()=>{
+                cancelled=true;
+                action(p,'cancel').click();
+            });
+            return request;
+        });
+        return tx;
+    });
+    await action(p,'refresh').onclick();
+    assert.equal(cancelled,true);
+    assert.deepEqual(calls,[]);
+    assert.equal((await gate.read()).nextAllowedAt,0);
+    assert.equal(action(p,'refresh').disabled,false);
+    assert.equal(w.localStorage.getItem(key),null);
+    await action(p,'refresh-continents').onclick();
+    assert.deepEqual(calls,['/map/village.txt']);
+    assert.equal((await gate.read()).nextAllowedAt,stamp+hour);
+});
+
+test('Cancel while the committed start event is being delivered cannot remove the cooldown',async t=>{
+    const {calls,open,gate}=await fixture(t,library);
+    const p=await open();
+    const transaction=IDBDatabase.prototype.transaction;
+    t.mock.method(IDBDatabase.prototype,'transaction',function(...args){
+        const tx=transaction.apply(this,args);
+        if(args[0]==='starts'&&args[1]==='readwrite'){
+            tx.addEventListener('complete',()=>action(p,'cancel').click());
+        }
+        return tx;
+    });
+    await action(p,'refresh').onclick();
+    assert.deepEqual(calls,[]);
+    assert.equal((await gate.read()).nextAllowedAt,stamp+hour);
+    assert.equal(action(p,'refresh').disabled,true);
+    assert.match(report(p),/Cancelled/);
+});
+
+for(const mode of ['refresh','quick-refresh'])test('removing the '+mode+' panel or its game container stops all remaining reads',async t=>{
+    const options={}, {open,cache,calls,gate}=await fixture(t,library,options);
+    const p=await open();
+    let firstSignal;
+    options.fail=(_path,signal)=>{
+        if(firstSignal)return;
+        firstSignal=signal;
+        if(mode==='refresh')p.remove();
+        else p.parentNode.remove();
+    };
+    await action(p,mode).onclick();
+    assert.equal(firstSignal.aborted,true);
+    assert.equal(calls.length,1);
+    const stored=await cache.read(base);
+    assert.equal(stored.loadedAt,old);
+    assert.equal(stored.quick,undefined);
+    assert.equal((await gate.read()).nextAllowedAt,stamp+hour);
+    assert.match(report(await open()),/Cancelled/);
+    assert.equal(calls.length,1);
+});
+
+test('a disappeared continent clears the filter without reporting a map save failure',async t=>{
+    const {w,open}=await fixture(t,development);
+    const map=development.createContinentCache(w);
+    await map.write(base,development.parseContinentVillages('1,Old,505,406,1,1,1'),old);
+    const p=await open(),continent=p.querySelector('[data-field=continent]');
+    await until(()=>!continent.disabled);
+    continent.value='45';
+    continent.dispatchEvent(new w.Event('change'));
+    await action(p,'quick-refresh').onclick();
+    assert.deepEqual((await map.read(base)).continents,['55']);
+    assert.equal(continent.value,'');
+    assert.match(role(p,'continent-status').textContent,/no longer populated/);
+    assert.match(p.querySelector('[role=status]').textContent,/Updated statistics and map/);
+    assert.match(report(p),/Saved/);
+});
+
+test('period dates and deltas use a shared player and score, including zero and an older eligible reading',async t=>{
+    const {w,cache,open,calls}=await fixture(t,library,{seedAt:stamp-32*24*hour});
+    const only=(id,field,value)=>({...saved,id,points:null,oda:null,odd:null,ods:null,odTotal:null,[field]:value});
+    const write=(hours,record)=>cache.write(base,[record],stamp-hours*hour,{complete:true});
+    await write(30*24,only('1','points',7));
+    await write(7*24+2,only('1','oda',0));
+    await write(7*24,only('2','oda',8));
+    await write(24,only('1','points',10));
+    await write(0,only('1','oda',42));
+    const p=await open();
+    role(p,'record-info').open=true;
+    const dates=()=>role(p,'periods').querySelectorAll('span');
+    await until(()=>dates().length===12);
+    const earlier=new Date(stamp-(7*24+2)*hour).toLocaleString();
+    assert.deepEqual([2,5,8,11].map(i=>dates()[i].textContent),['Unavailable','Unavailable',earlier,'Unavailable']);
+    const select=p.querySelector('[data-field=comparison]');
+    for(const period of ['1','7','30']){
+        select.value=period;select.dispatchEvent(new w.Event('change'));
+        const summary=()=>role(p,'snapshot-comparison').textContent;
+        await until(()=>!summary().includes('Reading'));
+        if(period==='7'){
+            assert.ok(summary().includes(earlier));
+            assert.equal(role(p,'oda-change').textContent.trim(),'+42');
+        }else{
+            assert.match(summary(),/Statistics: no history/i);
+            assert.equal(role(p,'oda-change'),null);
+        }
+        assert.ok(role(p,'total-change'));
+    }
+    assert.deepEqual(calls,[]);
+});
+
+test('a partial ranking response leaves a specific failure reason after reopening',async t=>{
+    const {open,cache,calls}=await fixture(t,library,{fail:()=>206});
+    await action(await open(),'refresh').onclick();
+    const p=await open();
+    assert.match(warning(p,/Full Refresh/i),/partial.*HTTP 206/i);
+    assert.equal((await cache.read(base)).loadedAt,old);
+    assert.deepEqual(calls,['/game.php']);
+    assert.equal(action(p,'refresh').disabled,true);
 });

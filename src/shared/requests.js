@@ -19,6 +19,9 @@
         }
         return Math.max(1000*2**attempt,retryAfter,0);
     }
+    function partialRankingResponse(response) {
+        return response.status===206 || response.headers?.get?.('content-range')!=null;
+    }
     function requestsPaused(response) {
         return response.status===429 || response.headers?.get?.('Retry-After')!=null;
     }

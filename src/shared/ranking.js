@@ -94,6 +94,11 @@
                 });
                 response=await responsePromise;
                 if(!response.ok) throw responseFailure(response,'Ranking');
+                if(partialRankingResponse(response)){
+                    const error=new Error(`Incomplete ranking response [category=${state.type}; requested offset=${offset}].`);
+                    error.code='PARTIAL_RANKING';error.httpStatus=response.status;
+                    throw error;
+                }
                 if(response.url){let origin;try{origin=new URL(response.url).origin;}catch{throw new Error('Unexpected ranking redirect.');}if(origin!==new URL(url).origin)throw new Error('Unexpected ranking redirect.');}
                 html=await response.text();
                 complete=true;

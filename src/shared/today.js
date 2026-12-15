@@ -94,7 +94,7 @@
         }
         return {read,save,sameContext};
     }
-    function readPersonalToday(document,type) {
+    function readPersonalToday(document,type,observe=false) {
         if(!TYPES.includes(type))throw new Error('Unsupported personal category.');
         if(document.querySelector('#bot_check, #bot_protection, .g-recaptcha, iframe[src*="captcha"], #login_form, input[type="password"], .error_box'))throw new Error('Today values unavailable: game returned a login, verification or error page.');
         const select=personalRankingSelect(document);
@@ -123,9 +123,7 @@
         const score=candidates[0];
         // Native number formatting uses plain text and spans. Hidden digits and
         // interactive markup must never be merged into a personal score.
-        const hidden=element=>element.hidden||element.getAttribute('aria-hidden')?.toLowerCase()==='true'||
-            element.style.display==='none'||element.style.visibility==='hidden';
-        if(hidden(score.parentElement)||hidden(score)||[...score.querySelectorAll('*')].some(el=>el.tagName!=='SPAN'||hidden(el))){
+        if(hiddenScoreText(score)||[...score.querySelectorAll('*')].some(el=>el.tagName!=='SPAN')){
             throw new Error('Today values unavailable: unsupported personal score markup.');
         }
         const dateText=document.querySelector('#serverDate')?.textContent.trim(),timeText=document.querySelector('#serverTime')?.textContent.trim();
@@ -139,32 +137,44 @@
         const time=timeMatch[1].padStart(2,'0')+':'+timeMatch[2]+':'+timeMatch[3];
         const date=serverDay(document);
         if(!date)throw new Error('Today values unavailable: invalid server date.');
+        // A placeholder identifies the paragraph to watch, never a score to publish.
+        if(observe&&/^(?:\.{3}|…|—|–|-|\?)?$/.test(score.textContent.trim()))return {score,date};
         const part={type,value:parseScore(score.textContent),date,time};
-        return {part,score};
+        return {part,score,date};
     }
     function observePageToday(window,panel,callback) {
         const document=window.document,select=personalRankingSelect(document);
         if(!select||panel.contains(select)||!TYPES.includes(select.value))return ()=>{};
         // A category selection alone is not evidence that the game replaced the score.
         const type=select.value;
-        // Keep only the original server day on this document. The game clock can
-        // advance overnight while the markup stays unchanged, even across relaunches.
+        // A new launch may see the same markup with a later clock or a different
+        // selection. Keep the last reading on this document only, never in storage.
         const pageDay=Symbol.for('sg-combined-records:native-day:v1');
+        const pageReading=Symbol.for('sg-combined-records:native-reading:v1');
         let last;
         return observeNativeLabel(window,panel,()=>{
             let reading;
-            try {reading=readPersonalToday(document,type);}
+            try {reading=readPersonalToday(document,type,true);}
             catch {return null;}
-            const {part,score}=reading;
+            const {part,score,date}=reading;
             if(panel.contains(score))return null;
-            document[pageDay]??=part.date;
-            if(document[pageDay]!==part.date)return null;
+            document[pageDay]??=date;
+            if(document[pageDay]!==date)return null;
+            const label=score.parentElement;
+            if(!part)return label;
+            const previous=document[pageReading];
+            if(!last&&previous?.value===part.value){
+                if(previous.type!==type)return label;
+                last=previous;
+                callback({...previous},true);
+                return label;
+            }
             // Reformatting a number or advancing the clock cannot make an old score newer.
             if(!last||(part.date===last.date&&part.time>=last.time&&part.value!==last.value)){
-                last=part;
+                document[pageReading]=last={...part};
                 callback(part);
             }
-            return score.parentElement;
+            return label;
         });
     }
     function validatePersonalTodayPart(part,type) {
@@ -221,6 +231,7 @@
                     await start;
                     response=await responsePromise;
                     if(!response.ok)throw responseFailure(response,'Today');
+                    if(partialRankingResponse(response))throw new Error('Today values unavailable: partial ranking response.');
                     if(response.url){let origin;try{origin=new URL(response.url).origin;}catch{throw new Error('Unexpected today ranking redirect.');}if(origin!==new URL(url).origin)throw new Error('Unexpected today ranking redirect.');}
                     html=await response.text();
                     complete=true;

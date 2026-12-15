@@ -239,6 +239,47 @@ test('a same-world notification switches a fallback view to the selected mode',a
  assert.equal(action(p,'quick-refresh').disabled,false);
  assert.deepEqual(calls,[]);
 });
+test('a Quick notification updates the displayed ranking when the selected mode is empty',async t=>{
+ const db=new IDBFactory(),a=open(t,library,db,{sync:true}),b=open(t,development,db,{sync:true});
+ await seed(a.cache);
+ const p=a.mount(),other=b.mount();
+ await until(()=>!action(p,'quick-refresh').disabled&&!action(other,'quick-refresh').disabled);
+ field(p,'include-villages').click();
+ await action(other,'quick-refresh').onclick();
+ await until(()=>read(p,'freshness').includes('Map just now'));
+ assert.equal(read(p,'points-change'),'+52');
+ assert.equal(field(p,'include-villages').checked,false);
+ assert.deepEqual(a.calls,[]);
+});
+test('switching modes restores the fresher unsaved ranking even with two saved modes',async t=>{
+ let now=stamp+2*hour;
+ t.mock.method(Date,'now',()=>now);
+ const {cache,mount,calls}=open(t,library,new IDBFactory(),{loader:async()=>[row(152)]});
+ await seed(cache);
+ await cache.write(base,[row(55)],stamp-day,{complete:true,includeVillages:false});
+ const p=mount(),toggle=field(p,'include-villages');
+ await until(()=>!action(p,'quick-refresh').disabled);
+ const write=cache.write;
+ cache.write=async()=>{throw Error('Storage quota reached');};
+ await action(p,'refresh').onclick();
+ assert.match(read(p,'snapshot'),/Not saved/);
+ toggle.click();
+ await until(()=>read(p,'player-points')==='55');
+ toggle.click();
+ await until(()=>read(p,'snapshot').includes('Villages on'));
+ assert.match(read(p,'snapshot'),/Not saved/);
+ assert.equal(read(p,'points-change'),'+52');
+ assert.equal(read(p,'total-change'),'+52');
+ toggle.click();
+ await until(()=>read(p,'player-points')==='55');
+ now+=hour;
+ await write(base,[row(230)],now,{complete:true});
+ toggle.click();
+ await until(()=>read(p,'snapshot').includes('Villages on'));
+ assert.doesNotMatch(read(p,'snapshot'),/Not saved/);
+ assert.equal(read(p,'points-change'),'+130');
+ assert.equal(calls.length,6);
+});
 test('a cleanup for either mode cannot replace a fresher unsaved ranking',async t=>{
  t.mock.method(Date,'now',()=>stamp+2*hour);
  const ctx=open(t,development,new IDBFactory(),{loader:async()=>[row(152)]});
@@ -286,6 +327,66 @@ test('a cleanup refreshes the displayed mode even if a different mode is selecte
  assert.ok(!field(p,'include-villages').checked);
  assert.ok(action(p,'quick-refresh').disabled);
  assert.deepEqual([...first.calls,...second.calls],[]);
+});
+for(const outcome of ['failed','superseded'])test('a '+outcome+' tab reread cannot leave deleted changes displayed',async t=>{
+ const {cache,w,mount}=open(t,library);
+ let channel;
+ w.BroadcastChannel=class{
+  constructor(){channel=this;}
+  postMessage(){}
+  close(){}
+ };
+ await seed(cache);
+ const p=mount();
+ await until(()=>!action(p,'quick-refresh').disabled);
+ assert.equal(read(p,'total-change'),'+10');
+ await cache.clearHistory(base,{fullLoadedAt:stamp});
+ let finish;
+ const original=cache.read;
+ cache.read=()=>new Promise((resolve,reject)=>{finish=outcome==='failed'?()=>reject(Error('Read failed')):resolve;});
+ channel.onmessage({data:'cleanup:villages'});
+ cache.read=original;
+ if(outcome==='superseded')field(p,'include-villages').click();
+ finish();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(read(p,'total-change'),undefined);
+ assert.equal(read(p,'points-change'),undefined);
+ assert.equal(read(p,'player-points'),'100');
+});
+test('a legacy cleanup for a different mode preserves the displayed previous full reading',async t=>{
+ const {cache,w,mount}=open(t,library);
+ let channel;
+ w.BroadcastChannel=class{constructor(){channel=this;}postMessage(){}close(){}};
+ await seed(cache);
+ await cache.write(base,[row(19)],stamp-day,{complete:true,includeVillages:false});
+ const p=mount();
+ await until(()=>!action(p,'quick-refresh').disabled);
+ await cache.clearHistory(base,{includeVillages:false,fullLoadedAt:stamp-day});
+ const original=cache.read;
+ let readback;
+ cache.read=(...args)=>readback=original(...args);
+ channel.onmessage({data:'cleanup'});
+ await readback;
+ assert.equal(read(p,'total-change'),'+10');
+ assert.equal(read(p,'points-change'),'+10');
+});
+test('a local cleanup installs a newer Quick reading missed by this tab',async t=>{
+ t.mock.method(Date,'now',()=>stamp+4*hour);
+ const {cache,mount,calls}=open(t,library);
+ await seed(cache);
+ await cache.writeQuick(base,[row(120)],stamp+hour,{fullLoadedAt:stamp});
+ const p=mount();
+ p.querySelector('[data-role=settings]').open=true;
+ await until(()=>!action(p,'clear-history').disabled);
+ assert.equal(read(p,'points-change'),'+20');
+ await cache.writeQuick(base,[row(150)],stamp+2*hour,{fullLoadedAt:stamp});
+ const original=cache.read;
+ cache.read=async()=>{throw Error('Read failed');};
+ await action(p,'clear-history').onclick();
+ assert.equal((await original(base)).quick.rows[0].points,150);
+ assert.equal(read(p,'total-change'),undefined);
+ assert.equal(read(p,'points-change'),'+50');
+ assert.deepEqual(calls,[]);
 });
 test('a committed cleanup invalidates displayed deltas even when cache readback fails',async t=>{
  const {cache,mount}=open(t,library);

@@ -256,8 +256,32 @@
             choices.sort((a,b)=>b.loadedAt-a.loadedAt);
             return {choices,legacy};
         }
-        function describeTimeline(context,includeVillages,fullLoadedAt,statsLoadedAt){
-            const {choices}=timeline(context,includeVillages);
+        function selectPeriod({key,get},{choices,legacy},days,fullLoadedAt,statsLoadedAt,matches,receive){
+            const result={records:null,stats:null};
+            // Read just the nearest applicable blobs. A damaged sample is never treated as zero.
+            let cursor=0;
+            function advance(){
+                while(cursor<choices.length){
+                    const item=choices[cursor++],{loadedAt}=item;
+                    const records=!result.records && isFull(item) && eligible(loadedAt,fullLoadedAt,days);
+                    const stats=!result.stats && item.stats && eligible(loadedAt,statsLoadedAt,days);
+                    if(!records && !stats)continue;
+                    const consume=blob=>{
+                        const decoded=unpack(blob,key,item);
+                        if(decoded && records)result.records={rows:decoded.records,loadedAt};
+                        if(decoded && stats && (!matches||matches(decoded.stats)))result.stats={rows:decoded.stats,loadedAt};
+                        advance();
+                    };
+                    const old=legacy.get(loadedAt);
+                    if(old)consume({schema,key,loadedAt,fullLoadedAt:loadedAt,data:old.data});
+                    else get([key,loadedAt],consume);
+                    return;
+                }
+                receive(result);
+            }
+            advance();
+        }
+        function describeTimeline({choices},fullLoadedAt,statsLoadedAt){
             if(fullLoadedAt===undefined)fullLoadedAt=choices.find(isFull)?.loadedAt;
             if(statsLoadedAt===undefined)statsLoadedAt=choices.find(item=>item.stats)?.loadedAt;
             const periods={};
@@ -329,9 +353,24 @@
                     if(!requireFull(context,includeVillages,fullLoadedAt).rows.length)throw staleRanking();
                 });
             },
-            async describe(base,{includeVillages=true,fullLoadedAt,statsLoadedAt}={}) {
+            async describe(base,{includeVillages=true,fullLoadedAt,statsLoadedAt,currentRows}={}) {
+                const matches=currentRows&&statsLoadedAt?scoreMatcher(currentRows):null;
                 return access(base,includeVillages,'readonly',undefined,context=>{
-                    context.done(describeTimeline(context,includeVillages,fullLoadedAt,statsLoadedAt));
+                    const history=timeline(context,includeVillages);
+                    const summary=describeTimeline(history,fullLoadedAt,statsLoadedAt);
+                    // Metadata alone cannot prove overlap with the displayed roster.
+                    // Check only eligible score observations when showing dates.
+                    if(!matches)return context.done(summary);
+                    const periods=[1,7,30].filter(days=>summary.periods[days].stats);
+                    function verify(){
+                        if(!periods.length)return context.done(summary);
+                        const days=periods.shift();
+                        selectPeriod(context,history,days,null,statsLoadedAt,matches,({stats})=>{
+                            summary.periods[days].stats=stats?.loadedAt??null;
+                            verify();
+                        });
+                    }
+                    verify();
                 },true);
             },
             async clearHistory(base,{includeVillages=true,fullLoadedAt,signal}={}) {
@@ -355,14 +394,17 @@
                         store.put({schema,key,loadedAt:fullLoadedAt,fullLoadedAt,data:full.data},[key,fullLoadedAt]);
                         store.put({schema,key,indexedFull:true,entries:retained},key+'|history');
                         store.put({schema,world,complete:true,includeVillages,loadedAt:fullLoadedAt,rows:publicRecords(current.rows)},key);
+                        // The clearing tab may have missed a Quick update. Return the
+                        // exact overlay kept by this transaction once it commits.
+                        context.done(overlay?{loadedAt:latest.loadedAt,rows:overlay.stats}:null);
                     };
                     if(latest?.fullLoadedAt===fullLoadedAt&&latest.loadedAt>fullLoadedAt){
                         get([key,latest.loadedAt],blob=>{
                             const quick=unpack(blob,key,latest);
                             if(!quick || quick.ids.size!==current.rows.length || !current.rows.every(row=>quick.ids.has(row.id)))throw staleRanking();
-                            clear(true);
+                            clear(quick);
                         });
-                    }else clear(false);
+                    }else clear(null);
                 });
             },
             async writeQuick(base,rows,loadedAt,{includeVillages=true,fullLoadedAt,signal}={}) {
@@ -378,33 +420,11 @@
                     saveObservation(context,next,[current,previous],previous?.loadedAt);
                 });
             },
-            async readHistory(base,{includeVillages=true,days,fullLoadedAt,statsLoadedAt=fullLoadedAt}={}) {
+            async readHistory(base,{includeVillages=true,days,fullLoadedAt,statsLoadedAt=fullLoadedAt,currentRows}={}) {
                 if(![1,7,30].includes(days) || !validTime(fullLoadedAt) || (statsLoadedAt!==null && !validTime(statsLoadedAt)))throw new Error('Invalid history comparison period.');
+                const matches=currentRows&&statsLoadedAt?scoreMatcher(currentRows):null;
                 return access(base,includeVillages,'readonly',undefined,context=>{
-                    const {key,get,done}=context,{choices,legacy}=timeline(context,includeVillages);
-                    const result={records:null,stats:null};
-                    // Read just the nearest applicable blobs. A damaged sample is never treated as zero.
-                    let cursor=0;
-                    function advance(){
-                        while(cursor<choices.length){
-                            const item=choices[cursor++],{loadedAt}=item;
-                            const records=!result.records && isFull(item) && eligible(loadedAt,fullLoadedAt,days);
-                            const stats=!result.stats && item.stats && eligible(loadedAt,statsLoadedAt,days);
-                            if(!records && !stats)continue;
-                            const consume=blob=>{
-                                const decoded=unpack(blob,key,item);
-                                if(decoded && records)result.records={rows:decoded.records,loadedAt};
-                                if(decoded && stats)result.stats={rows:decoded.stats,loadedAt};
-                                advance();
-                            };
-                            const old=legacy.get(loadedAt);
-                            if(old)consume({schema,key,loadedAt,fullLoadedAt:loadedAt,data:old.data});
-                            else get([key,loadedAt],consume);
-                            return;
-                        }
-                        done(result);
-                    }
-                    advance();
+                    selectPeriod(context,timeline(context,includeVillages),days,fullLoadedAt,statsLoadedAt,matches,context.done);
                 },true);
             }
         };
