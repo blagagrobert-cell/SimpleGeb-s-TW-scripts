@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.11.0
+/* Simple Geb — Combined daily records v0.11.1
  * UNAPPROVED Script Library acceptance candidate.
  * Configurable review profile: default 50 ms/32 requests; minimum 25 ms/maximum 64; not approved limits.
  * Same-origin ranking reads only. Today reads require an explicit button press.
@@ -6,7 +6,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.11.0';
+    const VERSION='0.11.1';
     const EDITION=Object.freeze({"maximumConcurrency":64,"minimumDelay":25,"defaultDelay":50,"defaultConcurrency":32,"delayOptions":[300,100,50,25],"concurrencyOptions":[64,32,18,6,3],"settingsNamespace":"sg-combined-records:library-settings:v1","worldRefreshInterval":3600000});
     // Source: src/library/panel-controls.js
     function prepareExistingPanel(window,existing){existing.scrollIntoView?.();return false;}
@@ -1150,8 +1150,11 @@
         const minutes=Math.floor(seconds/60);
         return minutes ? `${minutes}m ${(seconds-minutes*60).toFixed(1)}s` : `${seconds.toFixed(1)}s`;
     }
-    function personalRankingSelect(document) {
-        return [...document.querySelectorAll('select')].find(el=>el.querySelector('option[value="scavenge"], option[value="loot_res"], option[value="loot_vil"]'));
+    function personalRankingSelect(document,panel) {
+        // The player chart also offers "scavenge". Skip panel controls before
+        // choosing a category so they cannot hide the native ranking selector.
+        return [...document.querySelectorAll('select')].find(el=>!panel?.contains(el)&&
+            el.querySelector('option[value="scavenge"], option[value="loot_res"], option[value="loot_vil"]'));
     }
     function parsePersonalToday(document,type) {
         return readPersonalToday(document,type).part;
@@ -1254,10 +1257,9 @@
     // Historical notices can use the same label and bold-number layout.
     // Exclude known notices without restricting current scores to English.
     const personalBestLabel=/(?:\b(?:personal[\s-]+(?:best|record)|record\s+personnel|persoonlijk\s+record)\b|自己ベスト)/iu;
-    function readPersonalToday(document,type,observe=false) {
+    function readPersonalToday(document,type,observe=false,select=personalRankingSelect(document)) {
         if(!TYPES.includes(type))throw new Error('Unsupported personal category.');
         checkGameAccess(document);
-        const select=personalRankingSelect(document);
         if(!select||select.value!==type)throw new Error('Today values unavailable: wrong resource category.');
         const table=document.querySelector('#in_a_day_ranking_table'),candidates=[];
         if(!table||table.querySelectorAll('tr:first-child th').length!==5)throw new Error('Today values unavailable: own current-day score is missing.');
@@ -1321,10 +1323,10 @@
         document[pageDay]??=serverDay(document);
         let last,unconfirmed;
         return observeNativeLabel(window,panel,()=>{
-            const select=personalRankingSelect(document),type=select?.value;
-            if(!TYPES.includes(type)||panel.contains(select))return null;
+            const select=personalRankingSelect(document,panel),type=select?.value;
+            if(!TYPES.includes(type))return null;
             let reading;
-            try {reading=readPersonalToday(document,type,true);}
+            try {reading=readPersonalToday(document,type,true,select);}
             catch {return null;}
             const {part,score,date}=reading;
             if(panel.contains(score))return null;

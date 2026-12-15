@@ -440,6 +440,40 @@ async function main(){
    return {completeDays:2,manualReads:2,additionalRequests:0,clearPreservedToday:true};
   }finally{w.close();}
  });
+ await check('Native Today score and midnight estimate update while player history stays open',async()=>{
+  const dom=new JSDOM('<div id="content_value">'+ownHTML('scavenge','16:00:00')+'</div>',{url:base});
+  const w=dom.window,find=selector=>w.document.querySelector(selector);
+  w.indexedDB=new IDBFactory();w.game_data={world:'synthetic',player:{id:42}};
+  let requests=0;
+  try{
+   w.fetch=async url=>{
+    requests++;
+    return {ok:true,status:200,url,text:async()=>ownHTML(new URL(url).searchParams.get('type'),'16:00:00')};
+   };
+   await source.createRankingCache(w).write(base,[{id:'42',name:'Example',points:100,loot:600,scavenge:300,total:900,villages:12,
+    lootDate:'yesterday',scavengeDate:'yesterday',villagesDate:'yesterday'}],Date.now()-60000,{complete:true});
+   source.mount(w);
+   await until(()=>find('[data-action=player-history]'));
+   await find('[data-action=refresh-today]').onclick();
+   assert.equal(requests,3);
+   const saved=w.localStorage.getItem('sg-combined-records:today:v1:synthetic:42');
+   assert.ok(saved);
+   find('[data-action=player-history]').click();
+   await until(()=>find('[data-role=history-chart]'));
+   const graph=find('[data-role=history-chart]');
+   find('#serverTime').textContent='16:00:01';
+   find('#content_value > p b').textContent='168';
+   await tick();
+   const cells=find('[data-role=personal-today] tbody tr').cells;
+   assert.equal(cells[4].firstChild.textContent,'168');
+   assert.equal(cells[1].firstChild.textContent,'624');
+   assert.match(find('[data-role=today-projection] strong').textContent,/936/);
+   assert.equal(find('[data-role=history-chart]'),graph);
+   assert.equal(w.localStorage.getItem('sg-combined-records:today:v1:synthetic:42'),saved);
+   assert.equal(requests,3);
+   return {total:624,projectedTotal:936,chartPreserved:true,completeCacheUnchanged:true,additionalRequests:0};
+  }finally{w.close();}
+ });
  await check('actual Library Today own values and H:mm:ss normalization',async()=>{
   let now=0;const starts=[];const result=await source.loadPersonalToday({url:base,delay:25,clock:()=>now,wait:async ms=>{now+=ms;},parseHTML,fetch:async(url,options)=>{assert.equal(new URL(url).origin,new URL(base).origin);assert.equal(options.credentials,'same-origin');starts.push(now);return {ok:true,url,text:async()=>ownHTML(new URL(url).searchParams.get('type'))};}});
   assert.equal(result.time,'00:08:43');assert.equal(result.date,'2026-12-03');assert.equal(result.scavenge,123);assert.equal(result.loot,456);assert.equal(result.villages,7);assert.equal(result.total,579);assert.deepEqual(starts,[0,25,50]);

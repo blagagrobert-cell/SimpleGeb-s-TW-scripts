@@ -11,7 +11,7 @@ No script currently has approval evidence, so `live` starts without scripts. Its
 
 ## Prepare a candidate
 
-The [v0.11.0 review packet](submissions/combined-daily-records-v0.11.0/README.md) pins a commit on the task branch. Building the ZIP leaves both `acceptance` and `live` unchanged. When the owner decides to advance the candidate, verify that the acceptance copy matches the reviewed SHA-256.
+The [v0.11.1 review packet](submissions/combined-daily-records-v0.11.1/README.md) pins a commit on the task branch. Building the ZIP leaves both `acceptance` and `live` unchanged. When the owner decides to advance the candidate, verify that the acceptance copy matches the reviewed SHA-256.
 
 1. Make and narrowly validate changes on the task branch. Generate both readable standalone outputs from `src/` with `npm run build`; the Library artifact is `scripts/library/combined-records.js`.
 2. Verify the standalone artifact offline. Check same-origin reads, local-only opening, panel controls, isolated preferences, request bounds, complete traversal, cancellation and cache integrity. Confirm that **Made by Simple Geb** appears beside the version in the panel header.
@@ -39,6 +39,8 @@ The [v0.11.0 review packet](submissions/combined-daily-records-v0.11.0/README.md
    With distance enabled, switch active villages on the same page. Confirm that the displayed origin and distances change without a request. Remove the selected continent from the test map. Verify that the filter resets and the map save still reports its actual result. Sorting, paging, filtering and changing comparison periods must stay local. Try clicking a header directly after editing the radius and paging back from a stacked layout. With distance disabled, change villages and verify the current page and next click. Fail a map refresh while switching villages and verify the cached rows reorder correctly. Check that profile links follow the active village across an unrelated URL change and a relaunch. Check the URL fallback when the village ID is missing. Change tribes as the same player, then leave the tribe. Check the highlight and tribe jump.
 
    Compare two complete Today readings on consecutive server days. Confirm that a noon reading projects twice its current resources, a reading before 01:00 has no estimate and a missing day stays missing. Verify the count in the seven-day average. Clear personal history and check that Today and the world allowance remain available.
+
+   Keep a player graph open while changing the native Today score and server time. Check that Today and the estimate update in place with Points or Scavenged selected. Verify that no request starts and the saved complete reading stays unchanged.
 
    Open a player graph in distance order. Confirm that world rank, the active metric, comparison dates and gaps reflect the saved snapshots. Switch players during a pending read and close the expansion with Escape. Check both panels at small widths and verify zero added game requests.
 

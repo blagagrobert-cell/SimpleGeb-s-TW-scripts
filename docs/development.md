@@ -24,6 +24,8 @@ Both profiles offer trial intervals of 300/100/50/25 ms and caps of 64/32/18/6/3
 
 ## Refresh, storage and comparisons
 
+When observing the current page, skip all panel controls before selecting the native category. Pass that same selector to the score reader. The chart metric control also contains a `scavenge` option, even while Points is selected.
+
 Both editions open without requesting game data. `src/shared/today.js` can observe the current native ranking’s personal score locally when available. Fetch the personal categories only on **Refresh today** or as part of a user-initiated full collection.
 
 Both editions share one `localStorage` entry for the last successful complete Today reading per game origin, world and player. Skip both storage and restoration on account-sitting URLs with a `t` parameter or when player identity is unavailable. Verify the current server day before restoring the row. Never substitute the browser date or combine readings across days.

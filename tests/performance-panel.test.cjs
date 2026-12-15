@@ -41,6 +41,30 @@ function setup(t,source,lookup){
     return {w,find,role,action,mount,refresh,reads:()=>reads};
 }
 for(const [name,source] of [['development',dev],['Library',library]]){
+    test(name+' updates Today and the projection from the native score while player history is open',async t=>{
+        const {find,role,action,mount,refresh,reads}=setup(t,source,async()=>[]);
+        find('#serverDate').textContent='15/12/2026';
+        find('#content_value').innerHTML='<select name="type"><option value="scavenge" selected>Scavenged</option></select>'+
+            '<p>My score today: <b>80</b></p><table id="in_a_day_ranking_table"><tr>'+'<th>x</th>'.repeat(5)+
+            '</tr></table><span id="serverTime">12:00:00</span>';
+        const score=find('p b'),clock=find('#serverTime');
+        const total=()=>role('personal-today').querySelector('tbody tr').cells[1].firstChild.textContent;
+        const projection=()=>role('today-projection').querySelector('strong').textContent;
+        await mount();
+        await refresh(reading('2026-12-15','12:00:00',200,80));
+        clock.textContent='12:30:00';score.textContent='125';await tick();
+        assert.equal(total(),'325');
+        assert.match(projection(),/640/);
+
+        action('player-history').click();
+        await waitFor(()=>role('history-chart'));
+        const chart=role('history-chart');
+        clock.textContent='13:00:00';score.textContent='195';await tick();
+        assert.equal(total(),'395');
+        assert.match(projection(),/760/);
+        assert.equal(role('history-chart'),chart);
+        assert.equal(reads(),1,'passive updates do not refresh Today again');
+    });
     test(name+' projects from the measured server times and keeps private comparisons across reopen and clear',async t=>{
         const {w,role,action,mount,refresh,reads,find}=setup(t,source);
         await mount();

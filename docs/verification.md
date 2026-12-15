@@ -424,3 +424,9 @@ Both standalone builds passed the freshness and syntax checks. All 143 focused t
 Offline Chrome used 3,996 synthetic players at viewport widths of 945 and 395 pixels. Both editions displayed a cached estimate and expanded player history without horizontal overflow. The first player by distance had world rank 420. Switching metrics and ranges kept that rank, and Escape closed the expansion. Development also displayed a comparison with one matching day after two simulated server dates. These interactions made no external requests.
 
 The review packet records separate offline checks of the pinned Library script. These checks used synthetic data and do not establish live game behavior.
+
+## v0.11.1 native Today updates with an expanded graph
+
+The new regression failed on both v0.11.0 editions. A score change with the graph open left the total at 325 instead of 395. Both v0.11.1 editions displayed 395 and a projection of 760 while preserving the graph. All 55 focused tests passed across the performance panel, passive updates, Today cache and personal score layout. Both standalone builds passed the freshness and syntax checks.
+
+In offline Chrome, both editions restored a cached reading with 3,996 synthetic players. With a player graph open, a change from 3,219,523 to 3,500,000 scavenged updated the estimate from 11,106,210 to 11,521,779. A further change with Scavenged selected on the graph and another after closing it also updated Today. No extra requests were made. Live gameplay remains unverified.
