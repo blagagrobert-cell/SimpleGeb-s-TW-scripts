@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.14.1 submission packet](docs/submissions/tribal-chronicle-v0.14.1/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
+The [v0.14.2 submission packet](docs/submissions/tribal-chronicle-v0.14.2/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
 
 ## Tribal Chronicle
 
@@ -48,7 +48,7 @@ javascript:(async function(){if(document.getElementById('sg-combined-records')){
 
 Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
 
-This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.14.1, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.14.2, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
 
 ### Quickbar installation and use
 
@@ -72,7 +72,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel header shows **Made by Simple Geb** beside the running version, for example **Tribal Chronicle v0.14.1**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
+The panel header shows **Made by Simple Geb** beside the running version, for example **Tribal Chronicle v0.14.2**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
 
 Use **Update** in the header to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -273,6 +273,8 @@ Expand a row to compare each metric, including the contribution from continuing 
 **Upgrading from an older version.** Older readings may show only listed contributors. Their membership changes describe listings only. Legacy Quick readings cannot confirm a membership change. A comparison of full public rosters needs two compatible observations saved with this version or later. Map-only refreshes do not add a tribe observation. Changes include only what can be seen at the two endpoints.
 
 ### Panel layout and columns
+
+Ranking names stay on one line. If a ranking needs more room, Tribal Chronicle uses the free space beside the game column. The panel keeps that width as you browse and adapts when you resize or zoom. On narrow screens the name gets extra space in the stacked layout. An exceptionally long name may end in an ellipsis. The player link and history button still identify the same player.
 
 Quick Refresh and Full Refresh share a countdown in the header. Check the age of records, statistics and map data below it. Open **Record information** for the exact times. Click **Your resources today** to collapse the breakdown, estimate and history. The total stays visible when available, and **Refresh today** still works.
 

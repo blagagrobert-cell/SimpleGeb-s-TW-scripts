@@ -52,7 +52,7 @@
 
         const collectionTimes=add('p',undefined,recordInfo);
         add('p','Quick Refresh updates statistics, tribe performance and the map. Full Refresh also rebuilds the resource rankings and their tribe assignments. Both share the map refresh cooldown. Time comparisons use the closest saved readings at or before each target, up to 24 hours earlier. The dates shown are the actual baselines.',recordInfo);
-        const dates=createRecordDates(window,panel),tableFit=fitRankingTable(window);
+        const dates=createRecordDates(window,panel),tableFit=fitRankingTable(window,panel);
         const cacheNotice=add('p');cacheNotice.dataset.role='cache-notice';cacheNotice.hidden=true;cacheNotice.style.display='none';
         const settings=add('details',undefined,summary);settings.dataset.role='settings';add('summary','Settings',settings).style.cursor='pointer';
         const settingsFields=add('div',undefined,settings);settingsFields.style.cssText='display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px;';

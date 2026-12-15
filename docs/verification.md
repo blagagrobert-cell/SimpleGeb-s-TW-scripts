@@ -480,3 +480,9 @@ Offline Chrome used 3,996 synthetic players. With distance and Biggest gains act
 ## v0.14.1 Tribal Chronicle
 
 Both builds show **Tribal Chronicle** beside the running version and keep the original script paths and browser storage keys. All 31 focused panel title and launcher checks passed. Offline Chrome confirmed the renamed header, Today toggle and column controls at 1,040 and 395 pixels with synthetic data. The Library validator verifies the name on the manifest, generated file and rendered panel. No live game session was used.
+
+## v0.14.2 ranking width
+
+The original display wrapped Swedish Empire and The White Tiger in a simulated 960 px game column. In offline Chrome with 3,996 synthetic players and a 1,560 px window, the revised panel used 1,074 px and the game column stayed at 960 px. The example names fit on one line. The ranking fit the panel at 13 tested widths between 320 and 1,600 px, including after switching views, paging, changing visible columns and opening a comparison or player history. A separate Library check exercised a clipping parent, a sidebar and a fixed 960 px native page wider than the viewport. In that case the game itself can still scroll horizontally, while the ranking fits the window.
+
+The regression test models a fixed game column during resizing, including zoom narrower than that column. The layout, column, updater and width checks passed. Browser checks used offline fixtures. Live game layout and market compatibility remain unverified.

@@ -1,4 +1,4 @@
-/* Simple Geb — Tribal Chronicle v0.14.1
+/* Simple Geb — Tribal Chronicle v0.14.2
  * UNAPPROVED Script Library acceptance candidate.
  * Configurable review profile: default 50 ms/32 requests; minimum 25 ms/maximum 64; not approved limits.
  * Same-origin ranking reads only. Today reads require an explicit button press.
@@ -6,7 +6,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.14.1';
+    const VERSION='0.14.2';
     const EDITION=Object.freeze({"maximumConcurrency":64,"minimumDelay":25,"defaultDelay":50,"defaultConcurrency":32,"delayOptions":[300,100,50,25],"concurrencyOptions":[64,32,18,6,3],"settingsNamespace":"sg-combined-records:library-settings:v1","worldRefreshInterval":3600000});
     // Source: src/library/panel-controls.js
     function prepareExistingPanel(window,existing){existing.scrollIntoView?.();return false;}
@@ -1997,6 +1997,10 @@
     --sg-inset:inset 0 1px #fff7dfac;
     color:#342310; line-height:1.35;
 }
+#sg-combined-records[data-widened] {
+    position:relative; background-color:#f6e2b9;
+    box-shadow:0 1px 5px #50331255, inset 0 0 0 1px #b58a4d;
+}
 #sg-combined-records [hidden] { display:none !important; }
 #sg-combined-records [data-role="mast"] { container:sg-mast / inline-size; }
 #sg-combined-records [data-role="header"] {
@@ -2161,7 +2165,7 @@
 #sg-combined-records .sg-player-rank [data-field="compare-player"] { left:23px; width:13px; height:13px; }
 #sg-combined-records th[data-gains] { background:#e6c374; color:#463008; }
 #sg-combined-records small[data-gain] { font-weight:bold !important; background:#ffe5a1; padding-inline:2px; }
-#sg-combined-records .sg-player > :is(a,span) { display:inline-block; max-width:calc(100% - 20px); vertical-align:middle; }
+#sg-combined-records .sg-player > :is(a,span) { display:inline-block; vertical-align:middle; }
 #sg-combined-records button[data-action="favorite"] { display:inline-grid; place-items:center; vertical-align:middle; left:1px; width:19px; height:19px; margin:0; border:0; padding:0; background:none; box-shadow:none; color:#82633b; text-shadow:none; cursor:pointer; font:16px/1 Arial,sans-serif; }
 #sg-combined-records button[data-action="favorite"]::before { content:"☆"; }
 #sg-combined-records button[data-action="favorite"][aria-pressed=true]::before { content:"★"; color:#b66808; }
@@ -2234,10 +2238,10 @@
 #sg-combined-records [data-role="column-filter"] button:last-child { margin-left:auto; }
 #sg-combined-records [data-role="ranking-table"][data-distance] :is(th,td) { padding-inline:3px; }
 #sg-combined-records [data-role="ranking-table"] :is(.sg-numeric,td:not(.sg-name)) { text-align:right; }
-#sg-combined-records [data-role="ranking-table"] .sg-name { min-width:4em; max-width:7em; white-space:normal; overflow-wrap:anywhere; }
-#sg-combined-records [data-role="ranking-table"] td:nth-child(3).sg-name { min-width:7.6em; max-width:10em; }
+#sg-combined-records [data-role="ranking-table"] .sg-name { min-width:4em; white-space:nowrap; }
+#sg-combined-records [data-role="ranking-table"] td:nth-child(3).sg-name { min-width:7.6em; }
 #sg-combined-records [data-role="ranking-table"] [data-record-date] { line-height:1.35; text-underline-offset:2px; }
-/* Let the game allocate the panel width. Try wrapping percentages before changing the layout. */
+/* Let the table report its natural width without stretching the native column. */
 #sg-combined-records [data-role="ranking-scroll"] { container-type:inline-size; }
 #sg-combined-records table[data-fit] :is(th,td) { padding-inline:2px; }
 #sg-combined-records table[data-fit] .sg-resource, #sg-combined-records table[data-fit] .sg-resource [data-record-date] { white-space:normal !important; }
@@ -2252,6 +2256,21 @@
 #sg-combined-records table[data-fit="stack"] :is(thead,tbody) { display:block; }
 #sg-combined-records table[data-fit="stack"] tr { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(99px,100%),1fr)); gap:1px; border-bottom:2px solid #ba914d; }
 #sg-combined-records table[data-fit="stack"] :is(td,th):nth-child(n) { box-sizing:border-box; width:auto; min-width:0; max-width:none; height:auto; padding:4px; white-space:normal !important; overflow-wrap:anywhere; }
+/* In the stacked layout the name gets the rest of the rank line. */
+#sg-combined-records table[data-fit="stack"] > tbody > tr > td:first-child { order:-2; }
+#sg-combined-records table[data-fit="stack"] > tbody > tr > td.sg-name:is(:nth-child(2),:nth-child(3)) {
+    order:-1; grid-column:2/-1; white-space:nowrap !important;
+}
+#sg-combined-records table[data-fit="stack"] td.sg-name > :is(a,span) {
+    display:inline-block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:middle;
+}
+#sg-combined-records table[data-fit="stack"] td.sg-player > :is(a,span),
+#sg-combined-records table[data-fit="stack"][data-tribes] td.sg-name > a { max-width:calc(100% - 22px); }
+@container (max-width: 339px) {
+    #sg-combined-records table[data-fit="stack"] > tbody > tr > td.sg-name:is(:nth-child(2),:nth-child(3)) {
+        order:-3; grid-column:1/-1;
+    }
+}
 #sg-combined-records table[data-fit="stack"] td::before { display:block; content:attr(data-caption); color:#72512e; font-weight:normal; font-size:.88em; text-decoration:none; }
 #sg-combined-records table[data-fit="stack"] td small { white-space:normal !important; }
 #sg-combined-records table[data-fit="stack"] th button[data-filter] { width:20px; }
@@ -2393,10 +2412,63 @@
         panel.append(style);
     }
 
-    // Re-measure when the containing game layout changes, including zoom and
-    // sidebars. Observing the wrapper (not each row) avoids layout feedback.
-    function fitRankingTable(window) {
-        let current,width,labels,toggle,expanded=false;
+    // Widen only our own panel. Negative margins keep its footprint in the
+    // native game column unchanged, including when that column is a table cell.
+    function fitRankingTable(window,panel) {
+        let current,width,labels,toggle,expanded=false,viewport;
+        let left=0,right=0,preferred=0;
+        function setMargins(before,after){
+            if(left===before&&right===after)return;
+            left=before;right=after;
+            const extra=left+right;
+            panel.style.marginLeft=-left+'px';panel.style.marginRight=-right+'px';
+            panel.style.width=extra?'calc(100% + '+extra+'px)':'100%';
+            panel.toggleAttribute('data-widened',extra>0);
+        }
+        function widen(wrapper){
+            if(!viewport)return;
+            if(panel.style.maxWidth)panel.style.maxWidth='';
+            const rect=panel.getBoundingClientRect();
+            if(!rect.width)return;
+            const start=rect.left+left,end=rect.right-right;
+            // A fixed-width game layout can itself extend past a zoomed
+            // viewport. Keep our table accessible from the start of the page.
+            const room=Math.floor(viewport-start-window.scrollX);
+            if(room>=240&&room<end-start){
+                setMargins(0,0);
+                panel.style.maxWidth=(room-8)+'px';
+                return;
+            }
+            // Keep the widest page seen so far to avoid moving the toolbar
+            // when paging, filtering or switching to the shorter tribe table.
+            const missing=wrapper.scrollWidth-wrapper.clientWidth;
+            // Leave room for an extra digit and comparison controls, so a
+            // slightly wider score does not shift the panel on every page.
+            if(missing>0)preferred=Math.max(preferred,Math.ceil(rect.width+missing)+48);
+            if(!preferred||(!left&&!right&&viewport<=end-start+20))return;
+            let min=10,max=viewport-10;
+            for(let child=panel,host=child.parentElement;host&&host!==window.document.body;child=host,host=host.parentElement){
+                // Do not grow through a clipping or scrolling container.
+                if(window.getComputedStyle(host).overflowX!=='visible'){
+                    const edge=host.getBoundingClientRect().left+host.clientLeft;
+                    min=Math.max(min,edge);max=Math.min(max,edge+host.clientWidth);
+                }
+                // Respect navigation alongside the ranking, even when the
+                // rest of the enclosing layout has room to spare.
+                for(const sibling of host.children){
+                    if(sibling===child)continue;
+                    const box=sibling.getBoundingClientRect();
+                    // Narrow decorative borders are part of the game frame.
+                    if(box.width<32||!box.height||box.top>=rect.bottom||box.bottom<=rect.top)continue;
+                    if(box.right<=start)min=Math.max(min,box.right+4);
+                    if(box.left>=end)max=Math.min(max,box.left-4);
+                }
+            }
+            const before=Math.max(0,Math.floor(start-min)),after=Math.max(0,Math.floor(max-end));
+            const extra=Math.min(before+after,Math.max(0,Math.ceil(preferred-(end-start))));
+            const offset=Math.min(before,Math.max(Math.floor(extra/2),extra-after));
+            setMargins(offset,extra-offset);
+        }
         function labelRows(){
             for(const row of current.tBodies[0].rows){
                 if(row.dataset.role==='player-history'||row.dataset.role==='tribe-breakdown')continue;
@@ -2406,11 +2478,14 @@
         function fit(){
             if(!current?.isConnected)return;
             const wrapper=current.parentElement;
-            if(!wrapper.clientWidth||width===wrapper.clientWidth)return;
-            width=wrapper.clientWidth;
+            const available=window.document.documentElement.clientWidth;
+            if(!wrapper.clientWidth||width===wrapper.clientWidth&&viewport===available)return;
+            viewport=available;
             toggle.hidden=true;current.tHead.hidden=false;
+            current.removeAttribute('data-fit');
+            widen(wrapper);
+            width=wrapper.clientWidth;
             if(width>=640){
-                current.removeAttribute('data-fit');
                 if(wrapper.scrollWidth>width)current.dataset.fit='compact';
                 if(wrapper.scrollWidth>width)current.dataset.fit='tight';
             }
@@ -2432,6 +2507,8 @@
                 };
                 fit();
                 observer?.observe(table.parentElement);
+                // The native column can be fixed-width while the window resizes.
+                observer?.observe(window.document.documentElement);
             },
             refit(){width=0;fit();},
             rowsChanged(){
@@ -2439,7 +2516,8 @@
                 const wrapper=current.parentElement;
                 if(current.dataset.fit==='stack'&&wrapper.clientWidth<640){labelRows();return;}
                 // New rows can require less space as well as more.
-                if(current.dataset.fit||wrapper.scrollWidth>width){width=0;fit();}
+                // A fixed-width game column may also have gained a sidebar.
+                if(preferred||current.dataset.fit||wrapper.scrollWidth>width){width=0;fit();}
             },
             close(){observer?.disconnect();current=null;toggle=null;}
         };
@@ -4682,7 +4760,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
 
         const collectionTimes=add('p',undefined,recordInfo);
         add('p','Quick Refresh updates statistics, tribe performance and the map. Full Refresh also rebuilds the resource rankings and their tribe assignments. Both share the map refresh cooldown. Time comparisons use the closest saved readings at or before each target, up to 24 hours earlier. The dates shown are the actual baselines.',recordInfo);
-        const dates=createRecordDates(window,panel),tableFit=fitRankingTable(window);
+        const dates=createRecordDates(window,panel),tableFit=fitRankingTable(window,panel);
         const cacheNotice=add('p');cacheNotice.dataset.role='cache-notice';cacheNotice.hidden=true;cacheNotice.style.display='none';
         const settings=add('details',undefined,summary);settings.dataset.role='settings';add('summary','Settings',settings).style.cursor='pointer';
         const settingsFields=add('div',undefined,settings);settingsFields.style.cssText='display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px;';
