@@ -2,7 +2,7 @@
 
 ## Identity and status
 
-Simple Geb prepared [Tribal Chronicle v0.14.2](submissions/tribal-chronicle-v0.14.2/README.md) on `codex/combined-records` for review. The panel header displays **Made by Simple Geb** beside the version. The packet identifies the exact `scripts/library/combined-records.js` commit and SHA-256. Preparing it leaves `acceptance` and `live` unchanged. The author has yet to submit the candidate for approval.
+Simple Geb prepared [Tribal Chronicle v0.14.3](submissions/tribal-chronicle-v0.14.3/README.md) on `codex/combined-records` for review. The panel header displays **Made by Simple Geb** beside the version. The packet identifies the exact `scripts/library/combined-records.js` commit and SHA-256. Preparing it leaves `acceptance` and `live` unchanged. The author has yet to submit the candidate for approval.
 
 Shared modules and explicit edition entries under `src/` generate both standalone scripts. Use the Library file for submission. The development file `scripts/combined-records.js` includes a hosted launcher and Update feature for testing.
 
@@ -18,7 +18,7 @@ These are public scores by player ID. The exports can lag the game or update at 
 
 Hover, focus or tap a player's plundered resources, villages plundered or scavenged resources to see that value's own record date. The three dates remain in the snapshot. The table no longer needs separate date columns.
 
-The panel keeps loading actions in the header, Today above the filters and pagination directly above the ranking table. The status and filter rows stay aligned when switching between Players and Tribes. Settings holds village-count inclusion, interval and concurrency. Map data controls membership refresh. The panel uses available side margins for single-line names without changing the native game column. On narrower screens it wraps percentages or stacks labelled values with expandable sorting controls. **Record information** reports the number of listed players with a value in each of the five public score columns. Zero is a valid observation. The panel also lists comparison availability and the dates used for each period.
+The section bars use a small embedded SVG texture over a red gradient. No hosted artwork or new requests are required. The panel keeps loading actions in the header, Today above the filters and pagination directly above the ranking table. The status and filter rows stay aligned when switching between Players and Tribes. Settings holds village-count inclusion, interval and concurrency. Map data controls membership refresh. The panel uses available side margins for single-line names without changing the native game column. On narrower screens it wraps percentages or stacks labelled values with expandable sorting controls. **Record information** reports the number of listed players with a value in each of the five public score columns. Zero is a valid observation. The panel also lists comparison availability and the dates used for each period.
 
 Ranking headers sort every matching record before pagination. Rank starts in ascending order. Selecting a score header puts the highest values first. Selecting it again reverses the order. Missing scores stay last and each row keeps its original rank number. The selected header exposes its sort direction to assistive technology. Pagination reuses the filtered and sorted rows and existing table structure. The panel checks whether the new rows fit the full table each time you change pages.
 

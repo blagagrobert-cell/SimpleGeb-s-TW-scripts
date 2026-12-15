@@ -133,3 +133,21 @@ test('open player graphs and tribe details span only the visible columns',async 
     column('points').click();assertSpan('tribe-breakdown');
     action('reset-columns').click();assertSpan('tribe-breakdown');
 });
+
+test('ranking header colors stay out of expanded history and distinguish active column filters',async t=>{
+    const {action,find,waitFor}=await fixture(t,library);
+    const style=el=>el.ownerDocument.defaultView.getComputedStyle(el);
+    const points=()=>find('[data-sort=points]').closest('th');
+    const filter=()=>find('[data-filter=points]');
+    const header=style(points()).backgroundImage;
+    assert.match(header,/linear-gradient/);
+    const idle=style(filter()).backgroundColor;
+    filter().click();find('[data-bound=min]').value='10';action('apply-column').click();
+    assert.notEqual(style(filter()).backgroundColor,idle);
+    action('player-history').click();
+    await waitFor('[data-role=player-history-overview]');
+    const nested=find('[data-role=player-history-overview] th');
+    assert.doesNotMatch(style(nested).backgroundImage,/linear-gradient/);
+    assert.notEqual(style(nested).color,style(points()).color);
+    assert.equal(style(points()).backgroundImage,header);
+});

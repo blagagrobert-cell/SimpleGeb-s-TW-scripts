@@ -11,7 +11,7 @@ No script currently has approval evidence, so `live` starts without scripts. Its
 
 ## Prepare a candidate
 
-The [v0.14.2 review packet](submissions/tribal-chronicle-v0.14.2/README.md) pins a commit on the task branch. Building the ZIP leaves both `acceptance` and `live` unchanged. When the owner decides to advance the candidate, verify that the acceptance copy matches the reviewed SHA-256.
+The [v0.14.3 review packet](submissions/tribal-chronicle-v0.14.3/README.md) pins a commit on the task branch. Building the ZIP leaves both `acceptance` and `live` unchanged. When the owner decides to advance the candidate, verify that the acceptance copy matches the reviewed SHA-256.
 
 1. Make and narrowly validate changes on the task branch. Generate both readable standalone outputs from `src/` with `npm run build`; the Library artifact is `scripts/library/combined-records.js`.
 2. Verify the standalone artifact offline. Check same-origin reads, local-only opening, panel controls, isolated preferences, request bounds, complete traversal, cancellation and cache integrity. Confirm that **Made by Simple Geb** appears beside the version in the panel header.
@@ -35,6 +35,8 @@ The [v0.14.2 review packet](submissions/tribal-chronicle-v0.14.2/README.md) pins
    Check the reading count and storage estimate for the displayed mode. Confirm that tab updates still reach this mode when the next selected setting has no ranking. Switch modes and back with a newer unsaved result. On disposable synthetic history, decline and then confirm **Clear older history**. Check for the latest retained Quick scores from another tab. Verify that deleted comparisons disappear even if the other tab cannot reread storage. Preserve the current full ranking, other mode, map, Today and cooldown. Queue a cleanup during a full refresh. Simulate a failed reread and verify the newly saved comparison after refocusing the tab. Check that compacting a mix of score categories retains sparse coverage, including zero, within 256 readings per mode.
 
    Close the initiating panel while confirmed cleanup commits. Verify the notice reaches other supporting tabs. Simulate a failed full save and confirm cleanup is available for older saved history. Verify it retains the latest saved full and Quick readings and leaves the unsaved result on screen without repeating the collection. Switch modes to confirm that the warning follows the unsaved result. Save another full ranking and check whether the most recent valid preceding reading is saved or in memory. Reopen to confirm that only persisted history remains.
+
+   Verify the red title, Today and Rankings bars, the light comparison controls, sort arrows and active filters. Check the collapsed Today total, refresh cooldown and disabled controls. Open player history and verify that the summary retains its own table colors.
 
    Check long names in Players, Favorites and Tribes. Try a centered game column in a wide window and a narrower window with a sidebar. Verify the panel stays readable when zooming, switching pages and opening a player chart. The surrounding game layout should keep its original width.
 
