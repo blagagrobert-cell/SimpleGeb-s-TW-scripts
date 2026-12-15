@@ -102,6 +102,26 @@ for(const [name,source] of [['development',development],['Library',library]]){
   assert.ok(!action(p,'refresh').disabled&&!action(p,'refresh-continents').disabled);
  });
 }
+test('a map saved in another tab clears the old Full map warning without refetching',async t=>{
+ let now=stamp+hour;t.mock.method(Date,'now',()=>now);
+ const db=new IDBFactory(),a=open(t,development,db,{sync:true,loader:async()=>[row(125)],fail:'/map/village.txt'});
+ await seed(a.cache);
+ const p=a.mount(),status=()=>p.querySelector('[role=status]').textContent;
+ await until(()=>!action(p,'refresh').disabled);
+ await action(p,'refresh').onclick();
+ assert.match(status(),/Map update failed/);
+ const calls=a.calls.length;
+ now+=hour;
+ const b=open(t,library,db,{sync:true}),peer=b.mount();
+ await until(()=>!action(peer,'refresh-continents').disabled);
+ await action(peer,'refresh-continents').onclick();
+ await until(()=>!field(p,'distance-enabled').disabled);
+ assert.doesNotMatch(status(),/Map update failed/);
+ assert.match(status(),/Complete: 1 player/);
+ assert.equal(a.calls.length,calls);
+ assert.deepEqual(b.calls,['/map/village.txt']);
+});
+
 test('Quick failures and cancellation leave prior scores, map, full snapshot and hourly start intact',async t=>{
  for(const failure of ['/map/kill_def.txt','/map/village.txt','cancel']){
   const options={fail:failure};

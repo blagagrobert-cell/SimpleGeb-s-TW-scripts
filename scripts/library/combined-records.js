@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.10.24
+/* Simple Geb — Combined daily records v0.10.25
  * UNAPPROVED Script Library acceptance candidate.
  * Configurable review profile: default 50 ms/32 requests; minimum 25 ms/maximum 64; not approved limits.
  * Same-origin ranking reads only. Today reads require an explicit button press.
@@ -6,7 +6,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.10.24';
+    const VERSION='0.10.25';
     const EDITION=Object.freeze({"maximumConcurrency":64,"minimumDelay":25,"defaultDelay":50,"defaultConcurrency":32,"delayOptions":[300,100,50,25],"concurrencyOptions":[64,32,18,6,3],"settingsNamespace":"sg-combined-records:library-settings:v1","worldRefreshInterval":3600000});
     // Source: src/library/panel-controls.js
     function prepareExistingPanel(window,existing){existing.scrollIntoView?.();return false;}
@@ -2676,6 +2676,19 @@
         const summary=add('div',undefined,mast);summary.dataset.role='status-line';
         const statusCopy=add('div',undefined,summary);statusCopy.dataset.role='status-copy';
         const status=add('span','',statusCopy);status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+        // A later map-only save resolves just the map warning. Keep the
+        // original ranking result, elapsed time and missing-score notices.
+        const mapWarning=document.createElement('span');
+        let mapWarningAt=0;
+        function showCollectionResult(result,mapProblem,details=''){
+            status.textContent=result;
+            if(mapProblem){
+                mapWarningAt=Date.now();
+                mapWarning.textContent=' '+mapProblem;
+                status.append(mapWarning);
+            }
+            if(details)status.append(details);
+        }
         const worldStatus=add('span',undefined,buttons);worldStatus.dataset.role='world-refresh';worldStatus.style.cssText=`display:${EDITION.worldRefreshInterval?'block':'none'};font-size:90%;`;worldStatus.hidden=!EDITION.worldRefreshInterval;buttons.prepend(worldStatus);
         const snapshotInfo=add('span',undefined,statusCopy);snapshotInfo.dataset.role='snapshot';snapshotInfo.hidden=true;snapshotInfo.style.display='none';
         const historyBar=add('div',undefined,mast);historyBar.dataset.role='history-bar';historyBar.hidden=true;
@@ -3621,6 +3634,7 @@
                 if(error.code==='STALE_MAP_SNAPSHOT')pendingSync.add('map');
             }
             if(!panel.isConnected)return !failure;
+            if(!failure)mapWarning.remove();
             // Do not change distances or clear filters for a cancelled or
             // superseded map. Quick statistics have already committed separately.
             if(!failure||(!signal.aborted&&failure.code!=='STALE_MAP_SNAPSHOT')){
@@ -3691,16 +3705,22 @@
                     previous:source.previous,fullRows:source.fullRows,statsLoadedAt:loadedAt});
                 if(signal.aborted){
                     install(ranking);
-                    status.textContent='Statistics saved. Map update cancelled.';
+                    showCollectionResult('Statistics saved.','Map update cancelled.');
                     return;
                 }
                 const mapSaved=await publishMap(index,loadedAt,signal,ranking);
-                if(panel.isConnected&&epoch===version)status.textContent=(mapSaved?'Updated statistics and map · ':'Statistics saved. Map not saved. ')+rows.length.toLocaleString()+' players';
+                if(panel.isConnected&&epoch===version){
+                    const count=rows.length.toLocaleString()+' players';
+                    if(mapSaved)status.textContent='Updated statistics and map · '+count;
+                    else showCollectionResult('Statistics saved.','Map not saved.',' '+count);
+                }
             }catch(error){
                 refreshReport.finish(error);
                 if(error.code==='STALE_RANKING_SNAPSHOT')pendingSync.add('scores');
-                if(panel.isConnected&&epoch===version)status.textContent=committed?'Statistics saved. Map save interrupted.':
-                    (signal.aborted?'Quick Refresh cancelled.':'Quick Refresh failed. '+error.message)+' Saved data unchanged.';
+                if(panel.isConnected&&epoch===version){
+                    if(committed)showCollectionResult('Statistics saved.','Map save interrupted.');
+                    else status.textContent=(signal.aborted?'Quick Refresh cancelled.':'Quick Refresh failed. '+error.message)+' Saved data unchanged.';
+                }
             }finally{
                 if(controller===run)controller=null;
                 if(panel.isConnected)updateActions();
@@ -3819,12 +3839,13 @@
                 const mapResult=runController.signal.aborted?'cancelled':await refreshContinents(runController,active);
                 if(!panel.isConnected||epoch!==runEpoch||controller!==runController)return;
                 if(mapResult==='cancelled'){
-                    status.textContent=rankingStatus+' Map update cancelled.';
+                    showCollectionResult(rankingStatus,'Map update cancelled.');
                     return;
                 }
-                const mapNotice=mapResult==='saved'?'':mapResult==='unsaved'?' Map not saved.':' Map update failed.';
+                const mapNotice=mapResult==='saved'?'':mapResult==='unsaved'?'Map not saved.':'Map update failed.';
                 const count=rows.length.toLocaleString()+(rows.length===1?' player':' players');
-                status.textContent=`Complete: ${count}.${mapNotice} Loaded in ${elapsed()} (${runDelay} ms interval; max ${runMaximum} requests).${unavailable.length?' '+unavailable.join(' '):''}`;
+                showCollectionResult(`Complete: ${count}.`,mapNotice,
+                    ` Loaded in ${elapsed()} (${runDelay} ms interval; max ${runMaximum} requests).${unavailable.length?' '+unavailable.join(' '):''}`);
             } catch(error) {
                 refreshReport.finish(error);clearTicker();refreshing=false;
                 if(panel.isConnected&&epoch===runEpoch){if(model&&!model.complete)model.stopped=true;updateSnapshotInfo();const retained=lastComplete?' Previous complete snapshot remains displayed.':model?' Incomplete preview remains displayed; no complete snapshot was saved.':' No ranking produced.';status.textContent=runController.signal.aborted?`Cancelled after ${elapsed()}.${retained}`:`No ranking produced after ${elapsed()}: ${error.message}.${retained}`;}
@@ -3981,6 +4002,8 @@
                 }
                 if(!saved)return 0; // A completed lookup with no map is a known empty cache.
                 if(panel.isConnected&&continentVersion===version&&(!continentIndex||saved.loadedAt>continentIndex.loadedAt)){
+                    // A tab notification alone is insufficient. Verify the saved map is newer.
+                    if(saved.loadedAt>mapWarningAt)mapWarning.remove();
                     continentIndex=saved;continentPhase='ready';continentError='';page=0;updateSnapshotInfo();render();
                 }
                 return saved.loadedAt;

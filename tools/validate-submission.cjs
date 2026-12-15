@@ -270,6 +270,50 @@ async function main(){
  const parserDOM=new JSDOM(''),parser=new parserDOM.window.DOMParser();const parseHTML=text=>parser.parseFromString(text,'text/html');let rows;
  try {
  await check('Library points, opponents defeated, snapshot changes, shared hourly collection and local restore',()=>checkPlayerScores(source,candidate.requestProfile.worldExports));
+ await check('Map-only retry clears a failed Full map warning in the open panel',async()=>{
+  const {window:w}=new JSDOM('<div id="content_value"></div>',{url:base});
+  const realNow=Date.now,paths=[],mapPath='/map/village.txt';
+  try{
+   w.indexedDB=new IDBFactory();w.confirm=()=>true;
+   w.game_data={player:{id:1},village:{x:500,y:500}};
+   let failMap=true;
+   w.fetch=async url=>{
+    const {pathname,searchParams}=new URL(url);
+    paths.push(pathname);
+    if(pathname===mapPath&&failMap)return {url,status:503,ok:false};
+    const body=pathname==='/game.php'?smallRanking(searchParams.get('type'),0,1,null):
+     pathname===mapPath?'1,Town,503,504,1,152,1':pathname==='/map/player.txt'?'1,One,0,1,152,1':'1,1,20';
+    return {ok:true,status:200,url,text:async()=>body};
+   };
+   const cache=source.createRankingCache(w),gate=source.createWorldRefreshGate(w);
+   source.mount(w,cache);
+   const panel=w.document.getElementById('sg-combined-records');
+   const load=panel.querySelector('[data-action="load"]'),retry=panel.querySelector('[data-action="refresh-continents"]');
+   const status=()=>panel.querySelector('[data-role="status-copy"] [role="status"]').textContent;
+   await until(()=>!load.disabled);
+   await load.onclick();
+   assert.match(status(),/Map update failed/);
+   assert.ok(retry.disabled);
+   const ranking=await cache.read(base),before=paths.length,{nextAllowedAt}=await gate.read();
+   assert.equal(ranking.rows[0].total,198);
+   // Advance the simulated browser clock to the existing hourly deadline.
+   Date.now=()=>nextAllowedAt;
+   w.dispatchEvent(new w.Event('focus'));
+   await until(()=>!retry.disabled);
+   failMap=false;
+   await retry.onclick();
+   assert.deepEqual(paths.slice(before),[mapPath]);
+   assert.deepEqual(await cache.read(base),ranking);
+   assert.equal((await source.createContinentCache(w).read(base)).loadedAt,nextAllowedAt);
+   assert.equal((await gate.read()).nextAllowedAt,nextAllowedAt+3600000);
+   assert.doesNotMatch(status(),/Map update failed/);
+   assert.match(status(),/Complete: 1 player.*Loaded in/);
+   assert.ok(panel.querySelector('[data-role="refresh-warning"]').hidden);
+   panel.querySelector('[data-field="distance-enabled"]').click();
+   assert.equal(panel.querySelector('[data-role="distance"]').textContent,'5.00');
+   return {retryRequests:paths.slice(before),staleWarningCleared:true,rankingUnchanged:true,hourlyLimitPreserved:true,distanceFields:5};
+  }finally{Date.now=realNow;w.close();}
+ });
  await check('Full Refresh stops at a verification page with village counts off',async()=>{
   const dom=new JSDOM('<div id="content_value"></div>',{url:base});
   const w=dom.window,requests=[],mode={includeVillages:false},savedAt=Date.now()-7200000;

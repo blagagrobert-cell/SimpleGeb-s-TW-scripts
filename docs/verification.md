@@ -408,3 +408,11 @@ Both standalone builds passed the freshness and syntax checks. All 47 focused te
 Offline Chromium reproduced the original workflow with a two-second delay on the village export. With the new code, a first load and a later refresh in Tribes showed **Ranking saved. Updating the map…** during the delay. Closing early preserved the saved ranking, any prior map and the hourly countdown. Waiting for completion saved the new map and enabled distance filtering after reopening. Reopening made no additional requests.
 
 These checks used synthetic data and local responses. The review packet records the checks against the pinned Library script.
+
+## v0.10.25 map warning recovery
+
+Both standalone builds passed the freshness and syntax checks. All 77 focused tests passed across the refresh report, Quick Refresh and continent filter tests. The new cases reproduced stale map warnings in v0.10.24 after a failed or cancelled Full map download, an interrupted Quick map save and a successful retry in a second tab.
+
+Offline Chromium tested both editions with a simulated HTTP 503 on the village export. With the panel still open, the simulated clock advanced past the shared hourly wait. The retry made one village request and cleared the old warning. The player count, original elapsed time and +120 resource change stayed visible. The new map added the player one field away. Reopening restored the updated distances without more requests.
+
+All game responses and players were synthetic. The review packet records separate validation of the pinned Library file.

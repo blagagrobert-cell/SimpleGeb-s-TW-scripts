@@ -175,6 +175,38 @@ test('a failed map download after a saved full ranking remains a partial result 
     assert.match(report(restored),/saved|partial/i);
 });
 
+for(const [reason,source] of [['failed',development],['cancelled',library]]){
+    test('a successful map-only retry clears a '+reason+' Full map notice without replacing the ranking',async t=>{
+        const options={};
+        const {cache,gate,calls,open,nextHour}=await fixture(t,source,options);
+        const p=await open(),retry=action(p,'refresh-continents');
+        const status=()=>role(p,'status-copy').querySelector('[role=status]').textContent;
+        options.fail=path=>{
+            if(path==='/map/kill_sup.txt')return 404;
+            if(path!=='/map/village.txt')return;
+            if(reason==='cancelled')action(p,'cancel').click();
+            else return 503;
+        };
+        await action(p,'refresh').onclick();
+        const ranking=await cache.read(base),before=calls.length;
+        assert.match(status(),new RegExp('Map update '+reason));
+        assert.ok(retry.disabled);
+        await nextHour(p);
+        options.fail=null;
+        await retry.onclick();
+        assert.deepEqual(calls.slice(before),['/map/village.txt']);
+        assert.deepEqual(await cache.read(base),ranking);
+        assert.equal((await gate.read()).nextAllowedAt,stamp+2*hour);
+        assert.match(report(p),/Map refresh.*Saved/);
+        assert.equal(role(p,'refresh-warning').hidden,true);
+        assert.doesNotMatch(status(),/Map update failed|Map update cancelled/i);
+        if(reason==='failed')assert.match(status(),/Complete: 1 player.*Loaded in.*ODS unavailable/);
+        else assert.match(status(),/Ranking saved/);
+        p.querySelector('[data-field=distance-enabled]').click();
+        assert.equal(role(p,'distance').textContent,'5.00');
+    });
+}
+
 test('unreadable report storage still allows an admitted map refresh and an immediate failure warning',async t=>{
     const {w,calls,open}=await fixture(t,library,{fail:()=>429});
     Object.defineProperty(w,'localStorage',{get(){throw Error('storage denied');}});
@@ -492,7 +524,7 @@ for(const actionName of ['refresh','quick-refresh','refresh-continents']){
 }
 
 test('Cancel before a map write commits leaves the old map visible beside committed Quick scores',async t=>{
-    const {w,open,cache}=await fixture(t,library);
+    const {w,open,cache,nextHour}=await fixture(t,library);
     const maps=library.createContinentCache(w);
     await maps.write(base,library.parseContinentVillages('1,Old,500,500,1,1,1'),old);
     const p=await open();
@@ -501,7 +533,7 @@ test('Cancel before a map write commits leaves the old map visible beside commit
     distance.click();
     assert.equal(role(p,'distance').textContent,'0.00');
     const transaction=IDBDatabase.prototype.transaction;
-    t.mock.method(IDBDatabase.prototype,'transaction',function(...args){
+    const mocked=t.mock.method(IDBDatabase.prototype,'transaction',function(...args){
         const tx=transaction.apply(this,args);
         if(this.name==='sg-combined-continent-cache'&&args[1]==='readwrite'){
             const store=tx.objectStore('snapshots'),put=store.put.bind(store);
@@ -518,6 +550,13 @@ test('Cancel before a map write commits leaves the old map visible beside commit
     assert.equal((await cache.read(base)).quick.rows[0].points,152);
     assert.match(report(p),/Statistics saved.*cancel/i);
     assert.equal(role(p,'distance').textContent,'0.00');
+    mocked.mock.restore();
+    await nextHour(p);
+    await action(p,'refresh-continents').onclick();
+    assert.equal(role(p,'distance').textContent,'5.00');
+    const status=p.querySelector('[role=status]').textContent;
+    assert.match(status,/Statistics saved/);
+    assert.doesNotMatch(status,/Map save interrupted|Map update cancelled/i);
 });
 
 test('a failed map refresh during a village switch recalculates the rows from the cached map',async t=>{
