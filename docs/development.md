@@ -22,6 +22,14 @@ The panel's responsive rules live in `src/shared/layout.js` and are scoped to `#
 
 Both profiles offer trial intervals of 300/100/50/25 ms and caps of 64/32/18/6/3, defaulting to 50 ms/32 requests. They enforce the selected start interval and count open response bodies against the request cap. These settings still need review. The Library has separate preferences and no external updater.
 
+## Tribe performance
+
+The resource table still aggregates listed contributors. The separate Performance table groups all affiliated IDs in the player export. `collectPlayerScores` joins the four OD exports in the same request sequence. Keep the compact tuples in the order player ID, tribe ID, owned village count, points, ODA, ODD, ODS and OD total. Preserve missing scores as null. Do not copy names, links or private context into the tuples.
+
+The ranking transaction writes an optional roster under [world and mode, observation time, tribe]. After a successful map save, store packed positions for affiliated owners only, under the same observation time with the tribeMap suffix. A map-only refresh cannot change these observations. Missing or inconsistent positions disable the gross comparison for the affected tribe. Keep the two auxiliary entries paired with their observation during compaction and cleanup. Ordinary player history reads skip these entries.
+
+`src/shared/tribe-view.js` loads just the current and selected observations on demand. Invalidate outdated reads when changing periods or models. `src/shared/tribe-performance.js` groups by string IDs, sums each available metric and computes changes for members with paired scores. Separate membership movement from the contribution of members present at both times. Use complete coverage for overall deltas. Only compare older listed contributors with compatible listed contributors. Do not infer membership changes from legacy Quick scores.
+
 ## Refresh, storage and comparisons
 
 When observing the current page, skip all panel controls before selecting the native category. Pass that same selector to the score reader. The chart metric control also contains a `scavenge` option, even while Points is selected.

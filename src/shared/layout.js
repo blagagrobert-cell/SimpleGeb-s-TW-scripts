@@ -72,6 +72,47 @@
 #sg-combined-records [data-field="gains"] { font-weight:normal; }
 #sg-combined-records [data-role="gains-status"] { color:#60411f; font-size:93%; }
 #sg-combined-records [data-role="gains-status"]:empty { display:none; }
+#sg-combined-records [data-role="tribe-view"] { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; padding:4px 6px; background:#fff3ce85; border-block:var(--sg-rule); }
+#sg-combined-records [data-role="tribe-view"] [role=group] { display:flex; border:1px solid #ac8453; border-radius:3px; overflow:hidden; }
+#sg-combined-records [data-role="tribe-view"] button { border:0; border-radius:0; font:inherit; font-weight:bold; padding:4px 10px; cursor:pointer; color:#673d15; background:#f9edcf; }
+#sg-combined-records [data-role="tribe-view"] button[aria-pressed=true] { background:#795023; color:#fff9de; }
+#sg-combined-records [data-role="tribe-view"] button[aria-pressed=false]:hover { background:#f5cd86; }
+#sg-combined-records [data-role="tribe-status"] { color:#704824; font-size:93%; margin-right:auto; }
+#sg-combined-records table[data-tribes] td > small { display:block; white-space:nowrap; color:#704824; font-weight:normal; }
+#sg-combined-records table[data-tribes] [data-sign=gain] { color:#236124; }
+#sg-combined-records table[data-tribes] [data-sign=loss] { color:#982d21; }
+#sg-combined-records table[data-tribes] small span + span { margin-left:3px; }
+#sg-combined-records table[data-tribes] [data-role=tribe-points] { font-weight:bold; }
+#sg-combined-records [data-action=tribe-breakdown] { vertical-align:middle; width:20px; height:21px; cursor:pointer; margin:0 0 0 2px; padding:0; border:0; box-shadow:none; text-shadow:none; background:none; color:#794513; font:14px/1 Arial,sans-serif; }
+#sg-combined-records [data-action=tribe-breakdown]::before { content:"▸"; }
+#sg-combined-records [data-action=tribe-breakdown][aria-expanded=true]::before { content:"▾"; }
+#sg-combined-records [data-action=tribe-breakdown]:is(:hover,:focus-visible,[aria-expanded=true]) { color:#fff8df; background:#795023; }
+#sg-combined-records table[data-tribes] tr[data-role=tribe-breakdown] { display:table-row; }
+#sg-combined-records table[data-tribes] tr[data-role=tribe-breakdown] > td:first-child { text-align:left; padding:7px 10px; background:#fff6e2; color:#593a1d; font-weight:normal; border-block:1px solid #ba914d; }
+#sg-combined-records table[data-fit=stack] tr[data-role=tribe-breakdown] { display:block; }
+#sg-combined-records table[data-fit=stack] tr[data-role=tribe-breakdown] > td:first-child { display:block; }
+#sg-combined-records table[data-fit=stack] tr[data-role=tribe-breakdown] > td::before { display:none; }
+#sg-combined-records .sg-breakdown-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+#sg-combined-records .sg-movement { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 12px; margin:4px 0; }
+#sg-combined-records .sg-movement > div { display:flex; flex-wrap:wrap; gap:3px 8px; align-items:baseline; overflow-wrap:anywhere; }
+#sg-combined-records .sg-movement strong { white-space:nowrap; }
+#sg-combined-records [data-role=tribe-joined] strong { color:#236124; }
+#sg-combined-records [data-role=tribe-left] strong { color:#982d21; }
+#sg-combined-records .sg-tribe-metrics { margin:6px 0; }
+#sg-combined-records .sg-tribe-metrics > div { display:grid; grid-template-columns:.75fr repeat(6,minmax(0,1fr)); gap:3px; padding:3px 6px; align-items:end; overflow-wrap:anywhere; }
+#sg-combined-records .sg-tribe-metrics > div:nth-child(odd) { background:#efdbb4; }
+#sg-combined-records .sg-tribe-metrics > div > span { text-align:right; }
+#sg-combined-records .sg-tribe-metrics small { display:none; color:#71451c; font-weight:bold; }
+#sg-combined-records .sg-tribe-metrics > div:first-child small { display:block; }
+@container sg-filters (max-width:740px) {
+    #sg-combined-records .sg-movement { grid-template-columns:minmax(0,1fr); }
+    #sg-combined-records .sg-tribe-metrics > div { grid-template-columns:repeat(3,minmax(0,1fr)); padding:5px; }
+    #sg-combined-records .sg-tribe-metrics > div > strong { grid-column:1/-1; }
+    #sg-combined-records .sg-tribe-metrics > div > span { text-align:left; }
+    #sg-combined-records .sg-tribe-metrics small { display:block; }
+    #sg-combined-records [data-role="tribe-status"] { order:3; flex-basis:100%; }
+    #sg-combined-records [data-role="tribe-view"] details { margin-left:auto; }
+}
 #sg-combined-records [data-role="favorites-info"] { margin-left:auto; padding:2px; color:#634925; cursor:pointer; font:inherit; border:0; background:none; box-shadow:none; text-shadow:none; }
 #sg-combined-records [data-role="favorites-info"]:is(:hover,[aria-pressed=true]) { text-decoration:underline; text-underline-offset:2px; }
 #sg-combined-records [data-role="favorites-info"]::before { content:"★ "; color:#905307; }
@@ -247,7 +288,7 @@
         let current,width,labels,toggle,expanded=false;
         function labelRows(){
             for(const row of current.tBodies[0].rows){
-                if(row.dataset.role==='player-history')continue;
+                if(row.dataset.role==='player-history'||row.dataset.role==='tribe-breakdown')continue;
                 for(let i=0;i<row.cells.length;i++)row.cells[i].dataset.caption=labels[i][1];
             }
         }

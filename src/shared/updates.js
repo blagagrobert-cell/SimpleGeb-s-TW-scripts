@@ -94,6 +94,8 @@
 
     async function collectPlayerScores(rows,{signal,pace,fetch,url,progress,strict=false}) {
         const result=rows.map(row=>({...row})),unavailable=[];
+        let tribeRoster=null;
+        const rosterColumn={oda:4,odd:5,ods:6,odTotal:7};
         const labels={points:'Player points',oda:'ODA',odd:'ODD',ods:'ODS',odTotal:'OD total'};
         if(rows.length)for(const field of PLAYER_SNAPSHOT_SCORES){
             progress(labels[field]);
@@ -103,7 +105,9 @@
             const request={field,url:new URL(path,url).href,fetch,signal};
             let scores;
             try{
-                scores=await (field==='points'?loadPlayerPoints(request):loadDefeated(request));
+                if(field==='points'){
+                    ({points:scores,tribeRoster}=await loadMapExport(request,path,text=>parsePlayerExport(text,true)));
+                }else scores=await loadDefeated(request);
             }catch(error){
                 if(signal.aborted||stopsCollection(error))throw error;
                 if(strict)throw new Error(labels[field]+' unavailable. '+error.message,{cause:error});
@@ -111,6 +115,9 @@
             }
             aborted(signal);
             for(const row of result)row[field]=scores?.get(row.id)??null;
+            if(tribeRoster&&scores&&field!=='points'){
+                for(const member of tribeRoster)member[rosterColumn[field]]=scores.get(member[0])??null;
+            }
         }
-        return {rows:result,unavailable};
+        return {rows:result,unavailable,tribeRoster};
     }

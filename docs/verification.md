@@ -464,3 +464,9 @@ Offline Chrome used 3,996 synthetic players in each edition. With distance enabl
 New checks reproduced the previous star placement and the missing changes on both v0.12.1 builds. Focused tests cover the star and comparison checkbox as independent controls, pointer movement, clicks, keyboard navigation, positive and negative changes, zeroes, rank direction, gaps and the start of each graph.
 
 Offline Chrome used 3,996 synthetic players at 1,040 pixels in development and 395 pixels in the Library build. Stars appeared to the left of ranks with and without comparison checkboxes, including in Favorites and with four-digit distance ranks. Neither ranking scrolled horizontally. Hovering the same reading in the two graphs showed +133 in both. The first point had no change. Neither check made a game request. Live gameplay remains unverified.
+
+## v0.13.0 tribe performance
+
+Focused offline checks covered both editions, players missing from resource records, membership changes and per-member averages, separate OD coverage, map transfers, first readings, legacy caches and history cleanup. A simulated refresh produced a total points change of −189 and continuing-member growth of +11 across two players. The average was +5.5. Both estimates survived a cached reopen. The panel tests used six simulated export reads per refresh and none for changing tables or periods.
+
+Offline Chrome showed 12 synthetic tribes in a 3,996-player world at widths of 1,040 and 395 pixels. Expanded rows, sorting, older periods and switching back to Records fit the ranking area without horizontal overflow. No game requests were made. Live gameplay remains unverified.

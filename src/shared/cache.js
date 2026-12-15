@@ -111,6 +111,80 @@
         const hour=3600000,day=24*hour,maxHistoryEntries=256;
         // Bit order follows the five score columns of the existing packed tuple.
         const allScores=(1<<PLAYER_SNAPSHOT_SCORES.length)-1;
+        // Public export membership differs from the ranking roster. Keep just
+        // the numeric fields, in separate blobs that player reads never open.
+        function checkedRoster(rows,copy=false){
+            if(!Array.isArray(rows)||!rows.length||rows.length>continentMaximumRows)return null;
+            const ids=new Set(),result=copy?[]:rows;
+            for(const row of rows){
+                if(!Array.isArray(row)||row.length!==8)return null;
+                const [id,tribe,villages,points]=row;
+                if(!validId(id)||ids.has(id)||tribe!=='0'&&!validId(tribe)||
+                    !validSnapshotScore(villages)||!validSnapshotScore(points))return null;
+                for(let i=4;i<8;i++)if(row[i]!==null&&!validSnapshotScore(row[i]))return null;
+                ids.add(id);
+                if(copy)result.push([...row]);
+            }
+            return result;
+        }
+        function addTribes(next,rows){
+            if(rows==null||Array.isArray(rows)&&!rows.length)return;
+            next.roster=checkedRoster(rows,true);
+            if(!next.roster)throw new Error('Invalid tribe roster.');
+            next.meta.tribeCount=next.roster.length;
+        }
+        function memberPositionData(roster,positions){
+            if(!positions||Object.prototype.toString.call(positions)!=='[object Object]')return null;
+            const occupied=new Uint8Array(continentMaximumRows),result={};
+            let count=0;
+            for(const [id,tribe] of roster){
+                if(tribe==='0'||!Object.hasOwn(positions,id))continue;
+                const villages=positions[id];
+                if(!Array.isArray(villages)||!villages.length||villages.length>continentMaximumRows-count)return null;
+                for(const position of villages){
+                    if(!validPosition(position)||occupied[position])return null;
+                    occupied[position]=1;
+                }
+                result[id]=[...villages];
+                count+=villages.length;
+            }
+            return {positions:result,count};
+        }
+        function copyTribeCounts(entry,meta){
+            if(Number.isInteger(entry?.tribeCount)&&entry.tribeCount>0&&entry.tribeCount<=continentMaximumRows){
+                meta.tribeCount=entry.tribeCount;
+                if(Number.isInteger(entry.positionCount)&&entry.positionCount>=0&&entry.positionCount<=continentMaximumRows){
+                    meta.positionCount=entry.positionCount;
+                }
+            }
+            return meta;
+        }
+        function tribeBlob(context,item,kind,receive){
+            const {key,get}=context,{loadedAt,fullLoadedAt}=item;
+            get([key,loadedAt,kind],blob=>{
+                const valid=blob?.schema===schema&&blob.key===key&&blob.loadedAt===loadedAt&&blob.fullLoadedAt===fullLoadedAt;
+                receive(valid?blob:null);
+            });
+        }
+        function readRoster(context,item,receive){
+            if(!item?.tribeCount)return receive(null);
+            tribeBlob(context,item,'tribe',blob=>{
+                receive(blob?.roster?.length===item.tribeCount?checkedRoster(blob.roster):null);
+            });
+        }
+        function readTribes(context,time,receive){
+            const item=context.entries.find(entry=>entry.loadedAt===time);
+            readRoster(context,item,roster=>{
+                if(!roster)return receive(null);
+                const result={loadedAt:time,roster,positions:null};
+                if(item.positionCount===undefined)return receive(result);
+                tribeBlob(context,item,'tribeMap',blob=>{
+                    const map=memberPositionData(roster,blob?.positions);
+                    if(map?.count===item.positionCount)result.positions=map.positions;
+                    receive(result);
+                });
+            });
+        }
         function checkedIndex(index,key) {
             if(index?.schema!==schema || index.key!==key || !Array.isArray(index.entries) || index.entries.length>maxHistoryEntries)return null;
             const entries=[];
@@ -120,7 +194,7 @@
                     entries.length && entries.at(-1).loadedAt<=item.loadedAt)return null;
                 const {loadedAt,fullLoadedAt,count,stats,scoreMask}=item;
                 if(scoreMask!==undefined&&(!Number.isInteger(scoreMask)||scoreMask<0||scoreMask>allScores||Boolean(scoreMask)!==stats))return null;
-                entries.push({loadedAt,fullLoadedAt,count,stats,scoreMask});
+                entries.push(copyTribeCounts(item,{loadedAt,fullLoadedAt,count,stats,scoreMask}));
             }
             return entries;
         }
@@ -250,7 +324,15 @@
             for(const {meta} of additions.values())combined.push(meta);
             combined.sort((a,b)=>b.loadedAt-a.loadedAt);
             const keep=retain(combined,next.meta.fullLoadedAt,next.meta.loadedAt,previousAt);
-            for(const item of entries)if(!keep.has(item.loadedAt))store.delete([key,item.loadedAt]);
+            for(const item of entries)if(!keep.has(item.loadedAt)){
+                store.delete([key,item.loadedAt]);
+                store.delete([key,item.loadedAt,'tribe']);
+                store.delete([key,item.loadedAt,'tribeMap']);
+            }
+            if(next.roster){
+                const {loadedAt,fullLoadedAt}=next.meta;
+                store.put({schema,key,loadedAt,fullLoadedAt,roster:next.roster},[key,loadedAt,'tribe']);
+            }
             for(const [time,{meta,data}] of additions){
                 if(keep.has(time))store.put({schema,key,loadedAt:time,fullLoadedAt:meta.fullLoadedAt,data},[key,time]);
             }
@@ -334,6 +416,8 @@
             let bytes=0,rosters=0;
             for(const item of choices){
                 bytes+=128+item.count*(isFull(item)?80:48);
+                if(item.tribeCount)bytes+=128+item.tribeCount*64;
+                if(item.positionCount!==undefined)bytes+=128+item.positionCount*16;
                 if(isFull(item)&&rosters++<2)bytes+=128+item.count*256;
             }
             const storedAt=choices.find(isFull)?.loadedAt??null;
@@ -425,6 +509,7 @@
                 const includeVillages=options.includeVillages===undefined ? true : options.includeVillages;
                 const records=publicRecords(normalizeRows(rows,null));
                 const next=observation(records,loadedAt,loadedAt);
+                addTribes(next,options.tribeRoster);
                 return access(base,includeVillages,'readwrite',options.signal,context=>{
                     const {world,key,store,snapshot,done}=context;
                     const previous=normalizedSnapshot(snapshot,base,world,includeVillages);
@@ -470,6 +555,7 @@
                     const latest=entries[0];
                     const clear=overlay=>{
                         const full=observation(current.rows,fullLoadedAt,fullLoadedAt);
+                        copyTribeCounts(entries.find(item=>item.loadedAt===fullLoadedAt),full.meta);
                         const retained=overlay?[latest,full.meta]:[full.meta];
                         // Only the keys of compact samples in the selected mode may
                         // be removed. Include orphaned samples left by an old index.
@@ -477,7 +563,8 @@
                         const keys=store.getAllKeys(range);
                         keys.onsuccess=()=>{
                             for(const id of keys.result){
-                                if(Array.isArray(id)&&id.length===2&&id[0]===key&&validTime(id[1])&&
+                                if(Array.isArray(id)&&id[0]===key&&validTime(id[1])&&
+                                    (id.length===2||id.length===3&&['tribe','tribeMap'].includes(id[2]))&&
                                     !retained.some(item=>item.loadedAt===id[1]))store.delete(id);
                             }
                         };
@@ -497,10 +584,11 @@
                     }else clear(null);
                 });
             },
-            async writeQuick(base,rows,loadedAt,{includeVillages=true,fullLoadedAt,signal,startedAt=loadedAt}={}) {
+            async writeQuick(base,rows,loadedAt,{includeVillages=true,fullLoadedAt,signal,startedAt=loadedAt,tribeRoster}={}) {
                 aborted(signal);
                 if(!validTime(fullLoadedAt) || !validTime(loadedAt) || loadedAt<=fullLoadedAt)throw new Error('Invalid or stale quick update time.');
                 const next=observation(rows,loadedAt,fullLoadedAt);
+                addTribes(next,tribeRoster);
                 return access(base,includeVillages,'readwrite',signal,context=>{
                     const current=requireFull(context,includeVillages,fullLoadedAt);
                     checkOrder(context,fullLoadedAt,loadedAt,startedAt);
@@ -509,6 +597,38 @@
                     const previous=embeddedPrevious(context,includeVillages);
                     saveObservation(context,next,[current,previous],previous?.loadedAt,startedAt);
                 });
+            },
+            async writeTribeMap(base,{includeVillages=true,loadedAt,positions,signal}={}){
+                aborted(signal);
+                if(!validTime(loadedAt))throw new Error('Invalid tribe map time.');
+                return access(base,includeVillages,'readwrite',signal,context=>{
+                    const {key,store,entries,done,startedAt}=context;
+                    const item=entries.find(entry=>entry.loadedAt===loadedAt);
+                    // A late map cannot recreate an observation pruned or
+                    // cleared while its download was in flight.
+                    readRoster(context,item,roster=>{
+                        if(!roster)return done(false);
+                        const map=memberPositionData(roster,positions);
+                        if(!map)throw new Error('Invalid tribe village positions.');
+                        item.positionCount=map.count;
+                        store.put({schema,key,loadedAt,fullLoadedAt:item.fullLoadedAt,positions:map.positions},[key,loadedAt,'tribeMap']);
+                        store.put({schema,key,indexedFull:true,startedAt,entries},key+'|history');
+                        done(true);
+                    });
+                },true);
+            },
+            async readTribeHistory(base,{includeVillages=true,loadedAt,previousAt=null,signal}={}){
+                aborted(signal);
+                if(loadedAt==null)return {current:null,previous:null};
+                if(!validTime(loadedAt)||previousAt!=null&&(!validTime(previousAt)||previousAt>=loadedAt)){
+                    throw new Error('Invalid tribe history dates.');
+                }
+                return access(base,includeVillages,'readonly',signal,context=>{
+                    readTribes(context,loadedAt,current=>{
+                        if(previousAt==null)return context.done({current,previous:null});
+                        readTribes(context,previousAt,previous=>context.done({current,previous}));
+                    });
+                },true);
             },
             readPlayersHistory,
             async readPlayerHistory(base,{id,...options}={}) {

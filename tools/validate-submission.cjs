@@ -49,7 +49,7 @@ function smallRanking(type,offset,count,next,defect){
 async function checkPlayerScores(source,worldExports){
  const database=new IDBFactory(),requests=[];
  const exportsByPath={
-  '/map/player.txt':'2,Two,0,1,12345,1\n1,One,0,1,0,2\n',
+  '/map/player.txt':'2,Two,8,1,12345,1\n1,One,8,1,0,2\n',
   '/map/kill_att.txt':'1,2,240\n2,1,120\n',
   '/map/kill_def.txt':'1,2,131\n2,1,63\n',
   '/map/kill_sup.txt':'1,1,5\n2,2,0\n',
@@ -277,7 +277,9 @@ async function checkPlayerScores(source,worldExports){
   const cache=source.createRankingCache(w);
   for(const days of [30,7,1,0]){
    const samples=previous.map(row=>({...row,points:days+5}));
-   await cache.write(base,samples,stamp-days*day,{complete:true});
+   const tribeRoster=[['1','8',1,5,110,63,0,180],['2','9',1,5,null,null,null,null],['3','8',1,5,2,3,4,9]];
+   await cache.write(base,samples,stamp-days*day,{complete:true,tribeRoster});
+   await cache.writeTribeMap(base,{loadedAt:stamp-days*day,positions:{1:[555555],2:[600551],3:[500500]}});
   }
   source.mount(w);
   const panel=w.document.querySelector('#sg-combined-records'),quick=panel.querySelector('[data-action="quick-refresh"]');
@@ -300,6 +302,20 @@ async function checkPlayerScores(source,worldExports){
    change(quickDom,panel.querySelector('[data-field="comparison"]'),days?String(days):'full');
    await until(()=>panel.querySelector('[data-role="points-change"]')?.textContent.trim()===String(-days-5));
   }
+  const view=panel.querySelector('[data-field=view]');
+  const tribe=key=>panel.querySelector('[data-role="tribe-'+key+'"]');
+  change(quickDom,view,'tribes');
+  panel.querySelector('[data-action=tribe-performance]').click();
+  await until(()=>tribe('points'));
+  assert.equal(tribe('points').textContent,(12345).toLocaleString()+'+'+(12335).toLocaleString());
+  assert.equal(tribe('stable').textContent,'-5');
+  assert.equal(tribe('average').textContent,'-5');
+  assert.equal(tribe('odTotal').firstChild.textContent,'598');
+  assert.equal(tribe('owned').textContent,'2+1  −1');
+  panel.querySelector('[data-action=tribe-breakdown]').click();
+  assert.match(tribe('joined').textContent,/Player 2/);
+  assert.match(tribe('left').textContent,/Player 3/);
+  change(quickDom,view,'players');
   panel.querySelector('[data-role="record-info"]').open=true;
   panel.querySelector('[data-role="settings"]').open=true;
   const clear=panel.querySelector('[data-action="clear-history"]');
@@ -319,6 +335,7 @@ async function checkPlayerScores(source,worldExports){
  return {rankingPages:3,worldExports,requestsOnRestore:0,scoresByPlayerId:scoreKeys,changesComparedWithPriorSnapshot:true,
   quickRefreshExports:quickPaths.length,quickPreservesFullSnapshot:true,quickBlocksAllWorldActions:true,localHistoryPeriods:['24h','7d','30d','full'],
   declinedRefreshUsesNoAdmission:true,coverageAndHistorySummary:true,cleanupPreservesQuickFullAndCooldown:true,
+  tribePerformance:true,tribeRosterMoves:true,tribeSameMembers:true,tribeVillageOwnership:true,
   starsInRankCell:true,historyPointChange:true,comparisonPointChange:true,
   openChartsStayInSync:true,chartChoicesRetainedWhenAddingPlayer:true,
   favorites:true,biggestGains:true,playerComparison:true,playerHistoryChart:true,chartChoicesRetainedBetweenPlayers:true,historyRequests:0,pointsSortBothDirections:true,missingPointsLast:true,rankOrderRestored:true,sortRequests:0,

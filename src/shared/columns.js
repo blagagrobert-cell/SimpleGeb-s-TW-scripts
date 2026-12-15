@@ -2,7 +2,7 @@
     function createRankingColumns(window,panel,add,redraw) {
         const document=window.document;
         const initial=()=>({key:'rank',direction:'asc',filters:new Map()});
-        const views={players:initial(),tribes:initial(),favorites:initial()};
+        const views={players:initial(),tribes:initial(),performance:initial(),favorites:initial()};
         let closeMenu=()=>{};
         function prepare(view,byDistance,includeVillages) {
             closeMenu();
@@ -49,8 +49,12 @@
                 const input=add('input',undefined,add('label',caption,fields));
                 input.name=name;input.dataset.bound=name;
                 if(name==='text'){input.type='search';input.maxLength=256;}
-                else {input.type='number';input.min='0';input.step=key==='distance'?'any':'1';input.max=String(Number.MAX_SAFE_INTEGER);}
-                if(value!=null&&value!==Infinity)input.value=String(value);
+                else {
+                    input.type='number';
+                    if(key!=='stable'&&key!=='average')input.min='0';
+                    input.step=key==='distance'||key==='average'?'any':'1';input.max=String(Number.MAX_SAFE_INTEGER);
+                }
+                if(value!=null&&(Number.isFinite(value)||name==='text'))input.value=String(value);
                 return input;
             };
             const text=key==='name'||key==='tribe';
@@ -89,7 +93,7 @@
                 if(!form.checkValidity())return;
                 if(text){const query=first.value.trim();commit(query?{text:query}:null);return;}
                 if(!first.value&&!last.value){commit(null);return;}
-                const min=first.value?first.valueAsNumber:0,max=last.value?last.valueAsNumber:Infinity;
+                const min=first.value?first.valueAsNumber:first.min==='0'?0:-Infinity,max=last.value?last.valueAsNumber:Infinity;
                 if(min>max){error.textContent='Minimum must not exceed maximum.';position();return;}
                 commit({min,max});
             };
@@ -117,7 +121,7 @@
             const filter=add('button',undefined,th);filter.className='';filter.type='button';filter.dataset.filter=key;
             filter.setAttribute('aria-haspopup','dialog');filter.setAttribute('aria-expanded','false');
             const active=state.filters.get(key);
-            const criteria=active?(active.text??(active.min+' – '+(active.max===Infinity?'∞':active.max))):'';
+            const criteria=active?(active.text??((active.min===-Infinity?'−∞':active.min)+' – '+(active.max===Infinity?'∞':active.max))):'';
             filter.setAttribute('aria-label','Filter by '+title+(active?' · '+criteria:''));
             if(active)th.dataset.filtered='true';
             filter.onclick=()=>openFilter(filter,state,key,title);

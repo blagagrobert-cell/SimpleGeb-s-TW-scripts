@@ -1,11 +1,11 @@
     // Public player.txt fields are ID, encoded name, tribe ID, village count, points and rank.
-    // Keep only string IDs and points. An absent ID is distinct from a recorded zero.
-    function parsePlayerPoints(text) {
+    // Keep names and export ranks out of the roster. OD columns are filled by player ID.
+    function parsePlayerExport(text,includeRoster=false) {
         if(typeof text!=='string' || !text.length || text.length>continentMaximumBytes || /[<>\u0000]/.test(text)) throw new Error('Invalid or oversized player export.');
         const rows=text.replace(/\r\n/g,'\n').split('\n');
         if(rows[rows.length-1]==='') rows.pop();
         if(!rows.length || rows.length>continentMaximumRows) throw new Error('Invalid player export size.');
-        const points=new Map();
+        const points=new Map(),tribeRoster=includeRoster?[]:null;
         const validCount=value=>/^(?:0|[1-9]\d*)$/.test(value) && Number.isSafeInteger(Number(value));
         for(const row of rows) {
             if(row.length>8192) throw new Error('Player export row is too large.');
@@ -17,8 +17,12 @@
                 throw new Error('Invalid or duplicate player export row.');
             }
             points.set(id,Number(score));
+            tribeRoster?.push([id,tribe,Number(villages),Number(score),null,null,null,null]);
         }
-        return points;
+        return {points,tribeRoster};
+    }
+    function parsePlayerPoints(text) {
+        return parsePlayerExport(text).points;
     }
     function loadPlayerPoints(options) {
         return loadMapExport(options,'/map/player.txt',parsePlayerPoints);

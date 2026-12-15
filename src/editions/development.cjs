@@ -50,6 +50,8 @@ module.exports={
     "src/shared/favorites.js",
     "src/shared/player-comparison.js",
     "src/shared/player-tools.js",
+    "src/shared/tribe-performance.js",
+    "src/shared/tribe-view.js",
     "src/shared/panel.js",
     "src/shared/exports.js",
     "src/entries/development.js"

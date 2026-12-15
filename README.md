@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.12.2 submission packet](docs/submissions/combined-daily-records-v0.12.2/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
+The [v0.13.0 submission packet](docs/submissions/combined-daily-records-v0.13.0/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
 
 ## Combined daily records
 
@@ -46,7 +46,7 @@ javascript:(async function(){if(document.getElementById('sg-combined-records')){
 
 Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
 
-This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.12.2, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.13.0, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
 
 ### Quickbar installation and use
 
@@ -61,7 +61,7 @@ javascript:(function(){var s=document.createElement('script');s.src='https://cdn
 ```
 
 4. Close any existing script panel, then click **Combined records** on the world you want to inspect. If you are elsewhere, it redirects to **Rankings → In a day**, preserving your village and sitter context. After that full page reload, click **Combined records** again to open the panel. If already on In a day, the panel opens immediately without changing the category or page.
-5. Select **Load rankings** to collect the first full ranking. On later visits the saved table appears automatically. Choose **Quick Refresh** for player statistics and the map, or **Full Refresh** when you need updated records, standings or tribe membership. Check the scope in the confirmation before starting.
+5. Select **Load rankings** to collect the first full ranking. On later visits the saved table appears automatically. Choose **Quick Refresh** for player statistics, tribe performance and the map, or **Full Refresh** to rebuild the underlying resource rankings too. Check the scope in the confirmation before starting.
 6. For a full load, keep the panel open while it says **Updating the map…**. You can already browse the ranking. Wait for **Complete** and check for a map warning before closing. The table shows players in descending combined-total order, with each record's original date. Use **Previous** and **Next** to browse the results, or enter a page number and click **Go**. The **Per page** selector offers 25 (default), 50, 100, or 250; changing it returns to page 1.
 
 **Cancel** stops loading; **Close** removes the panel. Reloading the game also removes it, while the quickbar entry remains available for another run. Loading must finish for all selected source rankings before a complete ranking is saved. A first-load preview is explicitly incomplete.
@@ -70,7 +70,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel header shows **Made by Simple Geb** beside the running version, for example **Combined daily records v0.12.2**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
+The panel header shows **Made by Simple Geb** beside the running version, for example **Combined daily records v0.13.0**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
 
 Use **Update** beside the version to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -113,7 +113,7 @@ Choose the refresh that answers your question. A full collection is needed befor
 | Action | What it reads | What changes |
 | --- | --- | --- |
 | **Load rankings** or **Full Refresh** | The complete scavenging and resource-plunder rankings, optionally villages plundered, and up to six public exports | Rebuilds the roster, records, resource ranks and tribe membership. Also collects player statistics and the village map. |
-| **Quick Refresh** | Six public exports only | Updates points, four opponents-defeated scores and the village map for a saved roster. Resource records, rank, roster and tribe membership keep their full-load date. |
+| **Quick Refresh** | Six public exports only | Updates player scores, tribe performance and the map. The original resource ranking keeps its full-load date, membership and ranks. |
 | **Map data → Refresh continents** | The public village export only | Updates continent and distance filters. The saved records and player statistics keep their dates. |
 | **Refresh today** | Up to three personal category pages | Updates your personal Today row independently of world collection. |
 
@@ -151,7 +151,7 @@ Open **Record information** to see how many listed players have a value for **Po
 
 The browser normally keeps the two most recent full snapshots and up to 31 days of compact history. It tracks coverage of each public score separately. For example, a newer reading with only points no longer displaces a rare OD reading simply because both fall in the same time slot. Each world and **Villages** setting holds up to 256 readings.
 
-**Settings** shows the displayed village-count mode, how many readings it holds, the oldest saved date and an estimate of local ranking storage. The estimate excludes the map, personal scores and browser overhead. **Clear older history** asks you to confirm permanent deletion of earlier comparison data for this world and mode. It keeps the latest saved full ranking and its latest Quick scores, the other mode, map, Today and the hourly countdown.
+**Settings** shows the displayed village-count mode, how many readings it holds, the oldest saved date and an estimate of local ranking storage. The estimate includes stored tribe rosters and their historical positions. It excludes the separate current map cache, personal scores and browser overhead. **Clear older history** asks you to confirm permanent deletion of earlier comparison data for this world and mode. It keeps the latest saved full ranking and its latest Quick scores, the other mode, map, Today and the hourly countdown.
 
 If a new full ranking could not be saved, you can still inspect the saved history and clear older comparisons. The unsaved ranking stays in the open panel. Clearing history does not save it or repeat the collection. Supported tabs receive the cleanup notice even if you close the initiating panel while deletion finishes. A later full ranking can still compare with the saved ranking it replaced. If the panel cannot reread that comparison after a cleanup, returning to the tab retries the local lookup.
 
@@ -250,6 +250,25 @@ Percentages compare the leader in the selected view. Switching views keeps your 
 Action buttons use the native game styling. Underlined record values reveal their dates inline.
 
 Use **Go to yourself** to jump to your highlighted player row, or **Go to your tribe** in the tribe view. The button respects your selected page size and is disabled with an explanation if your player or tribe is not listed. If you change tribes on the same page, the highlight and jump follow your membership. Leaving a tribe disables the tribe jump. The ranking itself still reflects its last full collection.
+
+### Tribe performance
+
+Choose **Tribes → Performance** to rank tribes by total points. **Records** keeps the original resource ranking. Performance includes all affiliated players found in the public player export, even those with no listed resource record. Tags and player names come from the saved rankings. Unknown names appear as linked IDs.
+
+Use **Compare** to select the previous full snapshot, 24 hours, 7 days or 30 days. The date shown is the actual baseline. A Quick Refresh compares with the most recent full snapshot by default. Opening either table reads local data only.
+
+| Column | Meaning |
+| --- | --- |
+| Members | Current members. Green counts arrivals and red counts departures. Expand a tribe with the arrow beside its tag to see the players. |
+| Villages | Owned villages. When both maps agree with their player counts, the small numbers show newly owned and lost locations. Internal transfers cancel. Otherwise a single change shows the net count when available. Membership changes can move villages between tribes without a conquest. |
+| Points | Current total with the overall change, including membership changes. |
+| Points Δ (stayed) | Points gained or lost by members of that tribe at both readings. |
+| Avg growth | Points change per continuing member with both scores. |
+| ODA, ODD, ODS and OD total | The published scores summed independently. A ≥ value and fraction indicate partial coverage. Incomplete totals sort last and do not produce a total change. |
+
+Expand a row to compare each metric, including the contribution from continuing members and how many scores could be paired. For example, if a recruit brings 8,000 points and the other members gain 500, the overall change is +8,500 and **Points Δ (stayed)** is +500.
+
+**Upgrading from an older version.** Older readings may show only listed contributors. Their membership changes describe listings only. Legacy Quick readings cannot confirm a membership change. A comparison of full public rosters needs two compatible observations saved with this version or later. Map-only refreshes do not add a tribe observation. Changes include only what can be seen at the two endpoints.
 
 ### Sort and filter the rankings
 

@@ -1,4 +1,4 @@
-    const rankingSortKeys=new Set(['rank','points','name','tribe','distance','total','loot','villages','scavenge','oda','odd','ods','odTotal','members']);
+    const rankingSortKeys=new Set(['rank','points','name','tribe','distance','total','loot','villages','scavenge','oda','odd','ods','odTotal','members','stable','average','owned']);
     const rankingNames=new Intl.Collator('en',{numeric:true,sensitivity:'accent'});
     function defaultSortDirection(key) {
         return ['rank','name','tribe','distance'].includes(key) ? 'asc' : 'desc';
@@ -8,6 +8,7 @@
         const value=key==='tribe'?row.tribe?.name:row[key];
         if(key==='name'||key==='tribe') return typeof value==='string'?value.trim()||null:null;
         if(key==='distance') return Number.isFinite(value) && value>=0 ? value : null;
+        if(key==='stable'||key==='average')return Number.isFinite(value)?value:null;
         return Number.isSafeInteger(value) && value>=(key==='rank'?1:0) ? value : null;
     }
     function sortRankingRows(rows,key,direction=defaultSortDirection(key)) {

@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.12.2
+/* Simple Geb — Combined daily records v0.13.0
  * UNAPPROVED Script Library acceptance candidate.
  * Configurable review profile: default 50 ms/32 requests; minimum 25 ms/maximum 64; not approved limits.
  * Same-origin ranking reads only. Today reads require an explicit button press.
@@ -6,7 +6,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.12.2';
+    const VERSION='0.13.0';
     const EDITION=Object.freeze({"maximumConcurrency":64,"minimumDelay":25,"defaultDelay":50,"defaultConcurrency":32,"delayOptions":[300,100,50,25],"concurrencyOptions":[64,32,18,6,3],"settingsNamespace":"sg-combined-records:library-settings:v1","worldRefreshInterval":3600000});
     // Source: src/library/panel-controls.js
     function prepareExistingPanel(window,existing){existing.scrollIntoView?.();return false;}
@@ -750,6 +750,80 @@
         const hour=3600000,day=24*hour,maxHistoryEntries=256;
         // Bit order follows the five score columns of the existing packed tuple.
         const allScores=(1<<PLAYER_SNAPSHOT_SCORES.length)-1;
+        // Public export membership differs from the ranking roster. Keep just
+        // the numeric fields, in separate blobs that player reads never open.
+        function checkedRoster(rows,copy=false){
+            if(!Array.isArray(rows)||!rows.length||rows.length>continentMaximumRows)return null;
+            const ids=new Set(),result=copy?[]:rows;
+            for(const row of rows){
+                if(!Array.isArray(row)||row.length!==8)return null;
+                const [id,tribe,villages,points]=row;
+                if(!validId(id)||ids.has(id)||tribe!=='0'&&!validId(tribe)||
+                    !validSnapshotScore(villages)||!validSnapshotScore(points))return null;
+                for(let i=4;i<8;i++)if(row[i]!==null&&!validSnapshotScore(row[i]))return null;
+                ids.add(id);
+                if(copy)result.push([...row]);
+            }
+            return result;
+        }
+        function addTribes(next,rows){
+            if(rows==null||Array.isArray(rows)&&!rows.length)return;
+            next.roster=checkedRoster(rows,true);
+            if(!next.roster)throw new Error('Invalid tribe roster.');
+            next.meta.tribeCount=next.roster.length;
+        }
+        function memberPositionData(roster,positions){
+            if(!positions||Object.prototype.toString.call(positions)!=='[object Object]')return null;
+            const occupied=new Uint8Array(continentMaximumRows),result={};
+            let count=0;
+            for(const [id,tribe] of roster){
+                if(tribe==='0'||!Object.hasOwn(positions,id))continue;
+                const villages=positions[id];
+                if(!Array.isArray(villages)||!villages.length||villages.length>continentMaximumRows-count)return null;
+                for(const position of villages){
+                    if(!validPosition(position)||occupied[position])return null;
+                    occupied[position]=1;
+                }
+                result[id]=[...villages];
+                count+=villages.length;
+            }
+            return {positions:result,count};
+        }
+        function copyTribeCounts(entry,meta){
+            if(Number.isInteger(entry?.tribeCount)&&entry.tribeCount>0&&entry.tribeCount<=continentMaximumRows){
+                meta.tribeCount=entry.tribeCount;
+                if(Number.isInteger(entry.positionCount)&&entry.positionCount>=0&&entry.positionCount<=continentMaximumRows){
+                    meta.positionCount=entry.positionCount;
+                }
+            }
+            return meta;
+        }
+        function tribeBlob(context,item,kind,receive){
+            const {key,get}=context,{loadedAt,fullLoadedAt}=item;
+            get([key,loadedAt,kind],blob=>{
+                const valid=blob?.schema===schema&&blob.key===key&&blob.loadedAt===loadedAt&&blob.fullLoadedAt===fullLoadedAt;
+                receive(valid?blob:null);
+            });
+        }
+        function readRoster(context,item,receive){
+            if(!item?.tribeCount)return receive(null);
+            tribeBlob(context,item,'tribe',blob=>{
+                receive(blob?.roster?.length===item.tribeCount?checkedRoster(blob.roster):null);
+            });
+        }
+        function readTribes(context,time,receive){
+            const item=context.entries.find(entry=>entry.loadedAt===time);
+            readRoster(context,item,roster=>{
+                if(!roster)return receive(null);
+                const result={loadedAt:time,roster,positions:null};
+                if(item.positionCount===undefined)return receive(result);
+                tribeBlob(context,item,'tribeMap',blob=>{
+                    const map=memberPositionData(roster,blob?.positions);
+                    if(map?.count===item.positionCount)result.positions=map.positions;
+                    receive(result);
+                });
+            });
+        }
         function checkedIndex(index,key) {
             if(index?.schema!==schema || index.key!==key || !Array.isArray(index.entries) || index.entries.length>maxHistoryEntries)return null;
             const entries=[];
@@ -759,7 +833,7 @@
                     entries.length && entries.at(-1).loadedAt<=item.loadedAt)return null;
                 const {loadedAt,fullLoadedAt,count,stats,scoreMask}=item;
                 if(scoreMask!==undefined&&(!Number.isInteger(scoreMask)||scoreMask<0||scoreMask>allScores||Boolean(scoreMask)!==stats))return null;
-                entries.push({loadedAt,fullLoadedAt,count,stats,scoreMask});
+                entries.push(copyTribeCounts(item,{loadedAt,fullLoadedAt,count,stats,scoreMask}));
             }
             return entries;
         }
@@ -889,7 +963,15 @@
             for(const {meta} of additions.values())combined.push(meta);
             combined.sort((a,b)=>b.loadedAt-a.loadedAt);
             const keep=retain(combined,next.meta.fullLoadedAt,next.meta.loadedAt,previousAt);
-            for(const item of entries)if(!keep.has(item.loadedAt))store.delete([key,item.loadedAt]);
+            for(const item of entries)if(!keep.has(item.loadedAt)){
+                store.delete([key,item.loadedAt]);
+                store.delete([key,item.loadedAt,'tribe']);
+                store.delete([key,item.loadedAt,'tribeMap']);
+            }
+            if(next.roster){
+                const {loadedAt,fullLoadedAt}=next.meta;
+                store.put({schema,key,loadedAt,fullLoadedAt,roster:next.roster},[key,loadedAt,'tribe']);
+            }
             for(const [time,{meta,data}] of additions){
                 if(keep.has(time))store.put({schema,key,loadedAt:time,fullLoadedAt:meta.fullLoadedAt,data},[key,time]);
             }
@@ -973,6 +1055,8 @@
             let bytes=0,rosters=0;
             for(const item of choices){
                 bytes+=128+item.count*(isFull(item)?80:48);
+                if(item.tribeCount)bytes+=128+item.tribeCount*64;
+                if(item.positionCount!==undefined)bytes+=128+item.positionCount*16;
                 if(isFull(item)&&rosters++<2)bytes+=128+item.count*256;
             }
             const storedAt=choices.find(isFull)?.loadedAt??null;
@@ -1064,6 +1148,7 @@
                 const includeVillages=options.includeVillages===undefined ? true : options.includeVillages;
                 const records=publicRecords(normalizeRows(rows,null));
                 const next=observation(records,loadedAt,loadedAt);
+                addTribes(next,options.tribeRoster);
                 return access(base,includeVillages,'readwrite',options.signal,context=>{
                     const {world,key,store,snapshot,done}=context;
                     const previous=normalizedSnapshot(snapshot,base,world,includeVillages);
@@ -1109,6 +1194,7 @@
                     const latest=entries[0];
                     const clear=overlay=>{
                         const full=observation(current.rows,fullLoadedAt,fullLoadedAt);
+                        copyTribeCounts(entries.find(item=>item.loadedAt===fullLoadedAt),full.meta);
                         const retained=overlay?[latest,full.meta]:[full.meta];
                         // Only the keys of compact samples in the selected mode may
                         // be removed. Include orphaned samples left by an old index.
@@ -1116,7 +1202,8 @@
                         const keys=store.getAllKeys(range);
                         keys.onsuccess=()=>{
                             for(const id of keys.result){
-                                if(Array.isArray(id)&&id.length===2&&id[0]===key&&validTime(id[1])&&
+                                if(Array.isArray(id)&&id[0]===key&&validTime(id[1])&&
+                                    (id.length===2||id.length===3&&['tribe','tribeMap'].includes(id[2]))&&
                                     !retained.some(item=>item.loadedAt===id[1]))store.delete(id);
                             }
                         };
@@ -1136,10 +1223,11 @@
                     }else clear(null);
                 });
             },
-            async writeQuick(base,rows,loadedAt,{includeVillages=true,fullLoadedAt,signal,startedAt=loadedAt}={}) {
+            async writeQuick(base,rows,loadedAt,{includeVillages=true,fullLoadedAt,signal,startedAt=loadedAt,tribeRoster}={}) {
                 aborted(signal);
                 if(!validTime(fullLoadedAt) || !validTime(loadedAt) || loadedAt<=fullLoadedAt)throw new Error('Invalid or stale quick update time.');
                 const next=observation(rows,loadedAt,fullLoadedAt);
+                addTribes(next,tribeRoster);
                 return access(base,includeVillages,'readwrite',signal,context=>{
                     const current=requireFull(context,includeVillages,fullLoadedAt);
                     checkOrder(context,fullLoadedAt,loadedAt,startedAt);
@@ -1148,6 +1236,38 @@
                     const previous=embeddedPrevious(context,includeVillages);
                     saveObservation(context,next,[current,previous],previous?.loadedAt,startedAt);
                 });
+            },
+            async writeTribeMap(base,{includeVillages=true,loadedAt,positions,signal}={}){
+                aborted(signal);
+                if(!validTime(loadedAt))throw new Error('Invalid tribe map time.');
+                return access(base,includeVillages,'readwrite',signal,context=>{
+                    const {key,store,entries,done,startedAt}=context;
+                    const item=entries.find(entry=>entry.loadedAt===loadedAt);
+                    // A late map cannot recreate an observation pruned or
+                    // cleared while its download was in flight.
+                    readRoster(context,item,roster=>{
+                        if(!roster)return done(false);
+                        const map=memberPositionData(roster,positions);
+                        if(!map)throw new Error('Invalid tribe village positions.');
+                        item.positionCount=map.count;
+                        store.put({schema,key,loadedAt,fullLoadedAt:item.fullLoadedAt,positions:map.positions},[key,loadedAt,'tribeMap']);
+                        store.put({schema,key,indexedFull:true,startedAt,entries},key+'|history');
+                        done(true);
+                    });
+                },true);
+            },
+            async readTribeHistory(base,{includeVillages=true,loadedAt,previousAt=null,signal}={}){
+                aborted(signal);
+                if(loadedAt==null)return {current:null,previous:null};
+                if(!validTime(loadedAt)||previousAt!=null&&(!validTime(previousAt)||previousAt>=loadedAt)){
+                    throw new Error('Invalid tribe history dates.');
+                }
+                return access(base,includeVillages,'readonly',signal,context=>{
+                    readTribes(context,loadedAt,current=>{
+                        if(previousAt==null)return context.done({current,previous:null});
+                        readTribes(context,previousAt,previous=>context.done({current,previous}));
+                    });
+                },true);
             },
             readPlayersHistory,
             async readPlayerHistory(base,{id,...options}={}) {
@@ -1731,13 +1851,13 @@
     }
     // Source: src/shared/points.js
     // Public player.txt fields are ID, encoded name, tribe ID, village count, points and rank.
-    // Keep only string IDs and points. An absent ID is distinct from a recorded zero.
-    function parsePlayerPoints(text) {
+    // Keep names and export ranks out of the roster. OD columns are filled by player ID.
+    function parsePlayerExport(text,includeRoster=false) {
         if(typeof text!=='string' || !text.length || text.length>continentMaximumBytes || /[<>\u0000]/.test(text)) throw new Error('Invalid or oversized player export.');
         const rows=text.replace(/\r\n/g,'\n').split('\n');
         if(rows[rows.length-1]==='') rows.pop();
         if(!rows.length || rows.length>continentMaximumRows) throw new Error('Invalid player export size.');
-        const points=new Map();
+        const points=new Map(),tribeRoster=includeRoster?[]:null;
         const validCount=value=>/^(?:0|[1-9]\d*)$/.test(value) && Number.isSafeInteger(Number(value));
         for(const row of rows) {
             if(row.length>8192) throw new Error('Player export row is too large.');
@@ -1749,8 +1869,12 @@
                 throw new Error('Invalid or duplicate player export row.');
             }
             points.set(id,Number(score));
+            tribeRoster?.push([id,tribe,Number(villages),Number(score),null,null,null,null]);
         }
-        return points;
+        return {points,tribeRoster};
+    }
+    function parsePlayerPoints(text) {
+        return parsePlayerExport(text).points;
     }
     function loadPlayerPoints(options) {
         return loadMapExport(options,'/map/player.txt',parsePlayerPoints);
@@ -1937,6 +2061,47 @@
 #sg-combined-records [data-field="gains"] { font-weight:normal; }
 #sg-combined-records [data-role="gains-status"] { color:#60411f; font-size:93%; }
 #sg-combined-records [data-role="gains-status"]:empty { display:none; }
+#sg-combined-records [data-role="tribe-view"] { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; padding:4px 6px; background:#fff3ce85; border-block:var(--sg-rule); }
+#sg-combined-records [data-role="tribe-view"] [role=group] { display:flex; border:1px solid #ac8453; border-radius:3px; overflow:hidden; }
+#sg-combined-records [data-role="tribe-view"] button { border:0; border-radius:0; font:inherit; font-weight:bold; padding:4px 10px; cursor:pointer; color:#673d15; background:#f9edcf; }
+#sg-combined-records [data-role="tribe-view"] button[aria-pressed=true] { background:#795023; color:#fff9de; }
+#sg-combined-records [data-role="tribe-view"] button[aria-pressed=false]:hover { background:#f5cd86; }
+#sg-combined-records [data-role="tribe-status"] { color:#704824; font-size:93%; margin-right:auto; }
+#sg-combined-records table[data-tribes] td > small { display:block; white-space:nowrap; color:#704824; font-weight:normal; }
+#sg-combined-records table[data-tribes] [data-sign=gain] { color:#236124; }
+#sg-combined-records table[data-tribes] [data-sign=loss] { color:#982d21; }
+#sg-combined-records table[data-tribes] small span + span { margin-left:3px; }
+#sg-combined-records table[data-tribes] [data-role=tribe-points] { font-weight:bold; }
+#sg-combined-records [data-action=tribe-breakdown] { vertical-align:middle; width:20px; height:21px; cursor:pointer; margin:0 0 0 2px; padding:0; border:0; box-shadow:none; text-shadow:none; background:none; color:#794513; font:14px/1 Arial,sans-serif; }
+#sg-combined-records [data-action=tribe-breakdown]::before { content:"▸"; }
+#sg-combined-records [data-action=tribe-breakdown][aria-expanded=true]::before { content:"▾"; }
+#sg-combined-records [data-action=tribe-breakdown]:is(:hover,:focus-visible,[aria-expanded=true]) { color:#fff8df; background:#795023; }
+#sg-combined-records table[data-tribes] tr[data-role=tribe-breakdown] { display:table-row; }
+#sg-combined-records table[data-tribes] tr[data-role=tribe-breakdown] > td:first-child { text-align:left; padding:7px 10px; background:#fff6e2; color:#593a1d; font-weight:normal; border-block:1px solid #ba914d; }
+#sg-combined-records table[data-fit=stack] tr[data-role=tribe-breakdown] { display:block; }
+#sg-combined-records table[data-fit=stack] tr[data-role=tribe-breakdown] > td:first-child { display:block; }
+#sg-combined-records table[data-fit=stack] tr[data-role=tribe-breakdown] > td::before { display:none; }
+#sg-combined-records .sg-breakdown-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+#sg-combined-records .sg-movement { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 12px; margin:4px 0; }
+#sg-combined-records .sg-movement > div { display:flex; flex-wrap:wrap; gap:3px 8px; align-items:baseline; overflow-wrap:anywhere; }
+#sg-combined-records .sg-movement strong { white-space:nowrap; }
+#sg-combined-records [data-role=tribe-joined] strong { color:#236124; }
+#sg-combined-records [data-role=tribe-left] strong { color:#982d21; }
+#sg-combined-records .sg-tribe-metrics { margin:6px 0; }
+#sg-combined-records .sg-tribe-metrics > div { display:grid; grid-template-columns:.75fr repeat(6,minmax(0,1fr)); gap:3px; padding:3px 6px; align-items:end; overflow-wrap:anywhere; }
+#sg-combined-records .sg-tribe-metrics > div:nth-child(odd) { background:#efdbb4; }
+#sg-combined-records .sg-tribe-metrics > div > span { text-align:right; }
+#sg-combined-records .sg-tribe-metrics small { display:none; color:#71451c; font-weight:bold; }
+#sg-combined-records .sg-tribe-metrics > div:first-child small { display:block; }
+@container sg-filters (max-width:740px) {
+    #sg-combined-records .sg-movement { grid-template-columns:minmax(0,1fr); }
+    #sg-combined-records .sg-tribe-metrics > div { grid-template-columns:repeat(3,minmax(0,1fr)); padding:5px; }
+    #sg-combined-records .sg-tribe-metrics > div > strong { grid-column:1/-1; }
+    #sg-combined-records .sg-tribe-metrics > div > span { text-align:left; }
+    #sg-combined-records .sg-tribe-metrics small { display:block; }
+    #sg-combined-records [data-role="tribe-status"] { order:3; flex-basis:100%; }
+    #sg-combined-records [data-role="tribe-view"] details { margin-left:auto; }
+}
 #sg-combined-records [data-role="favorites-info"] { margin-left:auto; padding:2px; color:#634925; cursor:pointer; font:inherit; border:0; background:none; box-shadow:none; text-shadow:none; }
 #sg-combined-records [data-role="favorites-info"]:is(:hover,[aria-pressed=true]) { text-decoration:underline; text-underline-offset:2px; }
 #sg-combined-records [data-role="favorites-info"]::before { content:"★ "; color:#905307; }
@@ -2112,7 +2277,7 @@
         let current,width,labels,toggle,expanded=false;
         function labelRows(){
             for(const row of current.tBodies[0].rows){
-                if(row.dataset.role==='player-history')continue;
+                if(row.dataset.role==='player-history'||row.dataset.role==='tribe-breakdown')continue;
                 for(let i=0;i<row.cells.length;i++)row.cells[i].dataset.caption=labels[i][1];
             }
         }
@@ -2157,7 +2322,7 @@
         };
     }
     // Source: src/shared/sort.js
-    const rankingSortKeys=new Set(['rank','points','name','tribe','distance','total','loot','villages','scavenge','oda','odd','ods','odTotal','members']);
+    const rankingSortKeys=new Set(['rank','points','name','tribe','distance','total','loot','villages','scavenge','oda','odd','ods','odTotal','members','stable','average','owned']);
     const rankingNames=new Intl.Collator('en',{numeric:true,sensitivity:'accent'});
     function defaultSortDirection(key) {
         return ['rank','name','tribe','distance'].includes(key) ? 'asc' : 'desc';
@@ -2167,6 +2332,7 @@
         const value=key==='tribe'?row.tribe?.name:row[key];
         if(key==='name'||key==='tribe') return typeof value==='string'?value.trim()||null:null;
         if(key==='distance') return Number.isFinite(value) && value>=0 ? value : null;
+        if(key==='stable'||key==='average')return Number.isFinite(value)?value:null;
         return Number.isSafeInteger(value) && value>=(key==='rank'?1:0) ? value : null;
     }
     function sortRankingRows(rows,key,direction=defaultSortDirection(key)) {
@@ -2188,7 +2354,7 @@
     function createRankingColumns(window,panel,add,redraw) {
         const document=window.document;
         const initial=()=>({key:'rank',direction:'asc',filters:new Map()});
-        const views={players:initial(),tribes:initial(),favorites:initial()};
+        const views={players:initial(),tribes:initial(),performance:initial(),favorites:initial()};
         let closeMenu=()=>{};
         function prepare(view,byDistance,includeVillages) {
             closeMenu();
@@ -2235,8 +2401,12 @@
                 const input=add('input',undefined,add('label',caption,fields));
                 input.name=name;input.dataset.bound=name;
                 if(name==='text'){input.type='search';input.maxLength=256;}
-                else {input.type='number';input.min='0';input.step=key==='distance'?'any':'1';input.max=String(Number.MAX_SAFE_INTEGER);}
-                if(value!=null&&value!==Infinity)input.value=String(value);
+                else {
+                    input.type='number';
+                    if(key!=='stable'&&key!=='average')input.min='0';
+                    input.step=key==='distance'||key==='average'?'any':'1';input.max=String(Number.MAX_SAFE_INTEGER);
+                }
+                if(value!=null&&(Number.isFinite(value)||name==='text'))input.value=String(value);
                 return input;
             };
             const text=key==='name'||key==='tribe';
@@ -2275,7 +2445,7 @@
                 if(!form.checkValidity())return;
                 if(text){const query=first.value.trim();commit(query?{text:query}:null);return;}
                 if(!first.value&&!last.value){commit(null);return;}
-                const min=first.value?first.valueAsNumber:0,max=last.value?last.valueAsNumber:Infinity;
+                const min=first.value?first.valueAsNumber:first.min==='0'?0:-Infinity,max=last.value?last.valueAsNumber:Infinity;
                 if(min>max){error.textContent='Minimum must not exceed maximum.';position();return;}
                 commit({min,max});
             };
@@ -2303,7 +2473,7 @@
             const filter=add('button',undefined,th);filter.className='';filter.type='button';filter.dataset.filter=key;
             filter.setAttribute('aria-haspopup','dialog');filter.setAttribute('aria-expanded','false');
             const active=state.filters.get(key);
-            const criteria=active?(active.text??(active.min+' – '+(active.max===Infinity?'∞':active.max))):'';
+            const criteria=active?(active.text??((active.min===-Infinity?'−∞':active.min)+' – '+(active.max===Infinity?'∞':active.max))):'';
             filter.setAttribute('aria-label','Filter by '+title+(active?' · '+criteria:''));
             if(active)th.dataset.filtered='true';
             filter.onclick=()=>openFilter(filter,state,key,title);
@@ -2494,8 +2664,8 @@
 
     function confirmCollection(window,action,includeVillages) {
         const scope={
-            full:'Full Refresh rebuilds player and tribe rankings, '+(includeVillages?'including village records, ':'excluding village records, ')+'and updates statistics and the map.',
-            quick:'Quick Refresh reads six public files for points, OD and the map. The saved players, tribes and resource records stay unchanged.',
+            full:'Full Refresh rebuilds player and tribe rankings, '+(includeVillages?'including village records, ':'excluding village records, ')+'and updates statistics, tribe performance and the map.',
+            quick:'Quick Refresh reads six public files for points, OD, tribe performance and the map. The resource ranking and its tribe assignments stay unchanged.',
             map:'Refresh continents updates village positions, distances and continent membership only. Rankings and scores stay unchanged.'
         };
         return window.confirm(scope[action]+'\n\nThis uses the one world refresh available for the next hour, even if it fails or you cancel after starting. Continue?');
@@ -2750,6 +2920,8 @@
 
     async function collectPlayerScores(rows,{signal,pace,fetch,url,progress,strict=false}) {
         const result=rows.map(row=>({...row})),unavailable=[];
+        let tribeRoster=null;
+        const rosterColumn={oda:4,odd:5,ods:6,odTotal:7};
         const labels={points:'Player points',oda:'ODA',odd:'ODD',ods:'ODS',odTotal:'OD total'};
         if(rows.length)for(const field of PLAYER_SNAPSHOT_SCORES){
             progress(labels[field]);
@@ -2759,7 +2931,9 @@
             const request={field,url:new URL(path,url).href,fetch,signal};
             let scores;
             try{
-                scores=await (field==='points'?loadPlayerPoints(request):loadDefeated(request));
+                if(field==='points'){
+                    ({points:scores,tribeRoster}=await loadMapExport(request,path,text=>parsePlayerExport(text,true)));
+                }else scores=await loadDefeated(request);
             }catch(error){
                 if(signal.aborted||stopsCollection(error))throw error;
                 if(strict)throw new Error(labels[field]+' unavailable. '+error.message,{cause:error});
@@ -2767,8 +2941,11 @@
             }
             aborted(signal);
             for(const row of result)row[field]=scores?.get(row.id)??null;
+            if(tribeRoster&&scores&&field!=='points'){
+                for(const member of tribeRoster)member[rosterColumn[field]]=scores.get(member[0])??null;
+            }
         }
-        return {rows:result,unavailable};
+        return {rows:result,unavailable,tribeRoster};
     }
     // Source: src/shared/personal-history.js
     // A private, origin-scoped database shared by both editions. Each player
@@ -3904,6 +4081,315 @@ ${scope} [data-sign=loss] { color:#982d21; }
         return {attach,syncRows,update,order,dispose,filter:rows=>rows.filter(row=>stars.has(row.id)),
             gain:()=>block.hidden?'':gains.value,resetGain:()=>{gains.value='';}};
     }
+    // Source: src/shared/tribe-performance.js
+    // Group one public roster once, including players outside the record ranking.
+    // Unknown snapshots are distinct from a known roster with no members of a tribe.
+    function groupTribeRoster(snapshot){
+        if(!Array.isArray(snapshot?.roster))return null;
+        const groups=new Map(),seen=new Set();
+        for(const row of snapshot.roster){
+            if(!Array.isArray(row))return null;
+            const [player,tribe]=row;
+            if(!continentId(player)||seen.has(player)||tribe!=='0'&&!continentId(tribe))return null;
+            seen.add(player);
+            if(tribe==='0')continue;
+            if(!groups.has(tribe))groups.set(tribe,new Map());
+            groups.get(tribe).set(player,row);
+        }
+        return groups;
+    }
+
+    function territoryForMembers(members,positions){
+        if(!positions||typeof positions!=='object'||Array.isArray(positions))return null;
+        const owned=new Set();
+        for(const [id,row] of members){
+            const count=row[2];
+            if(!validSnapshotScore(count))return null;
+            if(!Object.hasOwn(positions,id)){
+                if(count===0)continue;
+                return null;
+            }
+            const villages=positions[id];
+            // The two public exports may have been produced at different times.
+            if(!Array.isArray(villages)||villages.length!==count)return null;
+            for(const position of villages){
+                if(!validPosition(position)||owned.has(position))return null;
+                owned.add(position);
+            }
+        }
+        return owned;
+    }
+
+    function summarizeTribe(current,previous,positions,priorPositions){
+        const members=current?.size??null,priorMembers=previous?.size??null;
+        const comparable=Boolean(current&&previous);
+        const joined=comparable?[]:null,left=comparable?[]:null,stayed=comparable?[]:null;
+        let territory=null;
+        if(comparable){
+            for(const id of current.keys())(previous.has(id)?stayed:joined).push(id);
+            for(const id of previous.keys())if(!current.has(id))left.push(id);
+            // Compare tribe-wide ownership so transfers between members cancel.
+            const now=territoryForMembers(current,positions),then=territoryForMembers(previous,priorPositions);
+            if(now&&then){
+                let retained=0;
+                for(const position of now)if(then.has(position))retained++;
+                territory={gained:now.size-retained,lost:then.size-retained};
+            }
+        }
+        function sum(roster,index){
+            if(!roster)return {value:null,count:null};
+            let value=0,count=0;
+            for(const row of roster.values())if(validSnapshotScore(row[index])){
+                if(value!==null)value=row[index]<=Number.MAX_SAFE_INTEGER-value?value+row[index]:null;
+                count++;
+            }
+            return {value:count?value:null,count};
+        }
+        const metrics={};
+        for(const [key,index] of Object.entries({points:3,oda:4,odd:5,ods:6,odTotal:7,owned:2})){
+            const {value:now,count}=sum(current,index),{value:then,count:priorCount}=sum(previous,index);
+            const complete=now!==null&&then!==null&&count===members&&priorCount===priorMembers;
+            // Keep signed changes exact even when large gains and losses cancel.
+            let paired=comparable?0:null,change=0n;
+            if(stayed)for(const id of stayed){
+                const after=current.get(id)[index],before=previous.get(id)[index];
+                if(!validSnapshotScore(after)||!validSnapshotScore(before))continue;
+                change+=BigInt(after)-BigInt(before);
+                paired++;
+            }
+            const stable=paired&&Number.isSafeInteger(Number(change))?Number(change):null;
+            metrics[key]={current:now,previous:then,delta:complete?now-then:null,stable,
+                average:stable===null?null:stable/paired,count,priorCount,paired};
+        }
+        return {members,priorMembers,joined,left,stayed,metrics,territory};
+    }
+
+    function tribePerformance(id,current,previous){
+        const group=snapshot=>{
+            const groups=continentId(id)&&groupTribeRoster(snapshot);
+            return groups?groups.get(id)||new Map():null;
+        };
+        return summarizeTribe(group(current),group(previous),current?.positions,previous?.positions);
+    }
+
+    function tribePerformances(current,previous){
+        const results=new Map(),groups=groupTribeRoster(current);
+        if(!groups)return results;
+        const prior=groupTribeRoster(previous);
+        for(const [id,members] of groups){
+            const before=prior?prior.get(id)||new Map():null;
+            results.set(id,summarizeTribe(members,before,current.positions,previous?.positions));
+        }
+        return results;
+    }
+    // Source: src/shared/tribe-view.js
+    // The exported roster and the resource leaderboard are different populations.
+    // Older builds saved only contributors. Never mix those two bases in a delta.
+    function tribeReport(base,model,current,previous){
+        const reference=model.tribeReference,listed=!current;
+        if(listed){
+            const limited=rows=>rows.map(row=>[row.id,row.tribe?.id||'0',null,...PLAYER_SNAPSHOT_SCORES.map(key=>row[key]??null)]);
+            current={loadedAt:model.statsLoadedAt||model.loadedAt,roster:limited(model.rows)};
+            previous=null;
+            // A legacy Quick number has no second observation of membership.
+            if(reference?.rows&&!(model.statsLoadedAt>model.loadedAt)){
+                const rows=reference.scores?overlayScores(reference.rows,reference.scores):reference.rows;
+                previous={loadedAt:reference.loadedAt,roster:limited(rows)};
+            }
+        }
+        const names=new Map(),players=new Map();
+        for(const rows of [model.previous?.rows,model.rows]){
+            if(!rows)continue;
+            for(const row of rows){
+                if(row.tribe)names.set(row.tribe.id,row.tribe.name);
+                players.set(row.id,row.name);
+            }
+        }
+        const rows=[];
+        for(const [id,summary] of tribePerformances(current,previous)){
+            const {members,metrics}=summary;
+            const row={id,name:names.get(id)||'Tribe #'+id,href:gameURL(base,{screen:'info_ally',id}),
+                members,summary,stable:metrics.points.stable,average:metrics.points.average};
+            for(const [key,metric] of Object.entries(metrics)){
+                row[key]=metric.count===members?metric.current:null;
+            }
+            rows.push(row);
+        }
+        rows.sort((a,b)=>(b.points??-1)-(a.points??-1)||numericIDs.compare(a.id,b.id));
+        rows.forEach((row,i)=>{
+            row.rank=row.points==null?null:i&&row.points===rows[i-1].points?rows[i-1].rank:i+1;
+        });
+        return {rows,listed,players,loadedAt:current.loadedAt,previousAt:previous?.loadedAt,
+            unaffiliated:current.roster.filter(row=>row[1]==='0').length};
+    }
+
+    function createTribeView(window,add,{parent,before,cache,base,profile,changeView,redraw}){
+        const strip=add('div',undefined,parent);strip.dataset.role='tribe-view';strip.hidden=true;
+        before.before(strip);
+        const tabs=add('div',undefined,strip);tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Tribe table');
+        const choices=['Records','Performance'].map((text,index)=>{
+            const button=add('button',text,tabs);button.type='button';button.className='';
+            button.dataset.action='tribe-'+text.toLowerCase();
+            button.onclick=()=>{
+                if(selected===index)return;
+                if(loaded?.failed||loaded?.readFailed)invalidate();
+                selected=index;changeView();
+            };
+            return button;
+        });
+        const status=add('span',undefined,strip);status.dataset.role='tribe-status';status.setAttribute('role','status');
+        const help=add('details',undefined,strip);
+        add('summary','How to read',help);
+        add('p','Rank uses total points. The change below Points includes joins and exits. Points Δ (stayed) counts only players in the tribe at both readings. Avg growth divides that change by the number of these players with both scores.',help);
+        add('p','Select the arrow beside a tag for details. A fraction shows how many members have scores. Incomplete totals are excluded from sorting and comparisons. A dash means unavailable. Villages are owned positions, including transfers through membership changes. They do not prove conquests.',help);
+        let selected=0,expanded,loaded;
+        const format=new Intl.NumberFormat(undefined,{maximumFractionDigits:2});
+        const number=value=>value==null?'—':format.format(value);
+        const signed=value=>(value>0?'+':'')+number(value);
+        function amount(node,value){
+            node.textContent=signed(value);
+            node.dataset.sign=value>0?'gain':value<0?'loss':'';
+        }
+        function close(focus=false){
+            if(!expanded)return;
+            expanded.tr.remove();
+            expanded.button.setAttribute('aria-expanded','false');
+            expanded.button.removeAttribute('aria-controls');
+            if(focus)expanded.button.focus({preventScroll:true});
+            expanded=null;
+        }
+        function invalidate(){
+            loaded?.controller.abort();loaded=null;
+        }
+        function update(model,active,period){
+            close();
+            strip.hidden=!active||!model?.complete;
+            if(loaded&&(loaded.model!==model||loaded.period!==period||loaded.snapshot!==model?.tribeSnapshot))invalidate();
+            if(strip.hidden){
+                if(loaded?.failed||loaded?.readFailed)invalidate();
+                return null;
+            }
+            choices.forEach((button,i)=>button.setAttribute('aria-pressed',String(selected===i)));
+            help.hidden=!selected;
+            if(!selected){
+                status.textContent='Personal records from listed players. Dates may differ.';
+                return null;
+            }
+            if(model.comparisonText==='Reading history…'){
+                status.textContent='Reading comparison dates…';
+                return {loading:true};
+            }
+            if(!loaded){
+                const controller=new window.AbortController();
+                const state=loaded={model,period,controller,snapshot:model.tribeSnapshot};
+                const loadedAt=model.statsLoadedAt||model.loadedAt,reference=model.tribeReference;
+                async function fetchReport(){
+                    let saved;
+                    try{
+                        saved=await cache.readTribeHistory?.(base,{loadedAt,previousAt:reference?.loadedAt,
+                            includeVillages:model.includeVillages,signal:controller.signal});
+                    }catch{state.readFailed=true;}
+                    if(controller.signal.aborted)return;
+                    state.report=tribeReport(base,model,state.snapshot||saved?.current,reference?.tribeSnapshot||saved?.previous);
+                    if(!strip.hidden&&selected)redraw();
+                }
+                fetchReport().catch(()=>{
+                    if(controller.signal.aborted)return;
+                    state.failed=true;
+                    if(!strip.hidden&&selected)status.textContent='Tribe performance unavailable. Reopen to retry.';
+                });
+            }
+            if(!loaded.report){
+                status.textContent=loaded.failed?'Tribe performance unavailable. Reopen to retry.':'Reading local tribe history…';
+                return {loading:true};
+            }
+            const result=loaded.report;
+            const scope=result.listed?'Listed players only · Full roster unavailable':'Public roster';
+            status.textContent=(model.tribeMapUnsaved?'Village history not saved · ':'')+(loaded.readFailed?'Saved tribe data unavailable · ':'')+scope+' · '+new Date(result.loadedAt).toLocaleString()+
+                (result.previousAt?'':' · No matching earlier roster');
+            return result;
+        }
+        const headers=[['rank','Rank'],['name','Tribe'],['members','Members'],['owned','Villages'],['points','Points'],
+            ['stable','Points Δ (stayed)'],['average','Avg growth'],['oda','ODA'],['odd','ODD'],['ods','ODS'],['odTotal','OD total']];
+        function breakdown(button,row){
+            const same=expanded?.button===button;
+            close();
+            if(same||!button.isConnected||!loaded?.report)return;
+            const parent=button.closest('tr'),tr=window.document.createElement('tr');
+            tr.dataset.role='tribe-breakdown';tr.id='sg-tribe-breakdown';
+            const td=add('td',undefined,tr);td.colSpan=parent.cells.length;
+            const title=add('div',undefined,td);title.className='sg-breakdown-heading';
+            add('strong',row.name+' · Member changes',title);
+            const dismiss=add('button','Close',title);dismiss.type='button';dismiss.onclick=()=>close(true);
+            const {joined,left,stayed,territory,metrics,priorMembers}=row.summary;
+            if(stayed){
+                const movement=add('div',undefined,td);movement.className='sg-movement';
+                for(const [label,ids] of [['Joined',joined],['Left',left]]){
+                    const group=add('div',undefined,movement);
+                    group.dataset.role='tribe-'+label.toLowerCase();
+                    const caption=loaded.report.listed?(label==='Joined'?'New listings':'No longer listed'):label;
+                    add('strong',caption+' '+number(ids.length),group);
+                    for(const id of ids){
+                        const link=add('a',loaded.report.players.get(id)||'Player #'+id,group);
+                        link.href=gameURL(profile(),{screen:'info_player',id});
+                    }
+                }
+                const places=territory?number(territory.gained)+' villages gained, '+number(territory.lost)+' lost':
+                    'Village gains and losses need two matching maps.';
+                add('div',loaded.report.listed?'Only changes to the list of contributors are known.':
+                    number(stayed.length)+' stayed · '+number(priorMembers)+' members previously · '+places,td);
+            }else add('div','A comparable earlier roster is needed for membership and village changes.',td);
+            const grid=add('div',undefined,td);grid.className='sg-tribe-metrics';
+            for(const [key,label] of [['points','Points'],['owned','Villages'],['oda','ODA'],['odd','ODD'],['ods','ODS'],['odTotal','OD total']]){
+                const metric=metrics[key];
+                const line=add('div',undefined,grid);line.dataset.metric=key;
+                add('strong',label,line);
+                const sum=(value,count,total)=>number(value)+(total&&count&&count<total?' ('+count+'/'+total+')':'');
+                for(const [label,text] of [['Previous',sum(metric.previous,metric.priorCount,priorMembers)],
+                    ['Current',sum(metric.current,metric.count,row.members)],['Change',signed(metric.delta)],
+                    ['Same members',signed(metric.stable)],['Avg growth',signed(metric.average)],['Compared',number(metric.paired)]]){
+                    const cell=add('span',undefined,line);add('small',label,cell);
+                    const value=add('span',text,cell);
+                    if(text.startsWith('+'))value.dataset.sign='gain';
+                    if(text.startsWith('-'))value.dataset.sign='loss';
+                }
+            }
+            add('div','Same members and Avg growth use only members with both readings. Fractions show score coverage.',td);
+            tr.onkeydown=event=>{if(event.key==='Escape'){event.stopPropagation();close(true);}};
+            parent.after(tr);expanded={tr,button};
+            button.setAttribute('aria-expanded','true');button.setAttribute('aria-controls',tr.id);
+        }
+        function draw(tr,nameCell,row){
+            const {joined,left,territory,metrics}=row.summary;
+            const button=add('button',undefined,nameCell);button.type='button';button.className='';
+            button.dataset.action='tribe-breakdown';button.setAttribute('aria-expanded','false');
+            button.setAttribute('aria-label','Member and score details for '+row.name);
+            button.title='Member and score details';button.onclick=()=>breakdown(button,row);
+            const pair=(cell,gained,lost)=>{
+                const line=add('small',undefined,cell);
+                if(!gained&&!lost){line.textContent='0';return;}
+                if(gained)add('span','+'+number(gained),line).dataset.sign='gain';
+                if(lost)add('span',(gained?'  ':'')+'−'+number(lost),line).dataset.sign='loss';
+            };
+            for(const [key] of headers.slice(2)){
+                const cell=add('td',undefined,tr);cell.dataset.role='tribe-'+key;
+                if(key==='members'){
+                    cell.textContent=number(row.members);
+                    if(joined)pair(cell,joined.length,left.length);
+                }else if(key==='stable'||key==='average'){
+                    amount(cell,row[key]);
+                }else{
+                    const metric=metrics[key];
+                    cell.textContent=(metric.current!=null&&metric.count<row.members?'≥ ':'')+number(metric.current);
+                    if(metric.count&&metric.count<row.members){
+                        add('small',number(metric.count)+' / '+number(row.members),cell);
+                    }else if(key==='owned'&&territory)pair(cell,territory.gained,territory.lost);
+                    else if(metric.delta!=null)amount(add('small',undefined,cell),metric.delta);
+                }
+            }
+        }
+        return {headers,update,draw,close,invalidate,active:()=>!strip.hidden&&selected===1};
+    }
     // Source: src/shared/panel.js
     function mount(window, cache, loader = loadRankings, todayLoader = loadPersonalToday, launchContext=null, continentServices={}) {
         const launchURL=new URL(window.location.href);
@@ -3965,7 +4451,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
         const recordInfo=add('details',undefined,summary);recordInfo.dataset.role='record-info';recordInfo.hidden=true;recordInfo.style.cssText='display:none;max-width:100%;';add('summary','Record information',recordInfo).style.cursor='pointer';const recordInfoText=add('p',undefined,recordInfo);recordInfoText.style.margin='4px 0';
 
         const collectionTimes=add('p',undefined,recordInfo);
-        add('p','Quick Refresh updates statistics and the map for the saved roster. Full Refresh also rebuilds records and tribes. Both share the map refresh cooldown. Time comparisons use the closest saved readings at or before each target, up to 24 hours earlier. The dates shown are the actual baselines.',recordInfo);
+        add('p','Quick Refresh updates statistics, tribe performance and the map. Full Refresh also rebuilds the resource rankings and their tribe assignments. Both share the map refresh cooldown. Time comparisons use the closest saved readings at or before each target, up to 24 hours earlier. The dates shown are the actual baselines.',recordInfo);
         const dates=createRecordDates(window,panel),tableFit=fitRankingTable(window);
         const cacheNotice=add('p');cacheNotice.dataset.role='cache-notice';cacheNotice.hidden=true;cacheNotice.style.display='none';
         const settings=add('details',undefined,summary);settings.dataset.role='settings';add('summary','Settings',settings).style.cursor='pointer';
@@ -3978,7 +4464,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
         const searchRow=add('div',undefined,tools);searchRow.dataset.role='search-row';searchRow.style.cssText='display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;';
         const load=add('button','Load rankings',buttons);load.dataset.action='load';load.type='button';
         const quick=add('button','Quick Refresh',buttons);quick.dataset.action='quick-refresh';quick.type='button';quick.hidden=true;
-        quick.title='Update points, OD and the map for the saved players. Uses the shared hourly refresh.';
+        quick.title='Update points, OD, tribe performance and the map. Uses the shared hourly refresh.';
         const refresh=add('button','Full Refresh',buttons);refresh.title='Reload rankings, statistics and the map. Uses the shared hourly refresh.';refresh.dataset.action='refresh';refresh.type='button';refresh.hidden=true;refresh.style.display='none';
         const cancel=add('button','Cancel',buttons);cancel.dataset.action='cancel';cancel.type='button';cancel.disabled=true;cancel.hidden=true;cancel.style.display='none';
         const close=add('button','Close',buttons);close.dataset.action='close';close.type='button';
@@ -4537,9 +5023,10 @@ ${scope} [data-sign=loss] { color:#982d21; }
             if(syncTribe())render();
             jumpToViewer?.();
         };
-        search.oninput=()=>{drafts[viewName]=search.value;clearSearch.disabled=!search.value&&!queries[viewName]&&!columns.hasFilters(viewName);};
+        const columnView=()=>tribeView.active()?'performance':viewName;
+        search.oninput=()=>{drafts[viewName]=search.value;clearSearch.disabled=!search.value&&!queries[viewName]&&!columns.hasFilters(columnView());};
         searchForm.onsubmit=event=>{event.preventDefault();drafts[viewName]=search.value;queries[viewName]=search.value.trim();page=0;render();};
-        clearSearch.onclick=()=>{columns.clear(viewName);queries[viewName]=drafts[viewName]='';page=0;render();};
+        clearSearch.onclick=()=>{columns.clear(columnView());queries[viewName]=drafts[viewName]='';page=0;render();};
         let distanceOrder=null,radiusTimer=null,renderedRadius,updateRadiusRows=null,rowCache=null;
         const cancelRadius=()=>{
             if(radiusTimer!==null)window.clearTimeout(radiusTimer);
@@ -4553,6 +5040,9 @@ ${scope} [data-sign=loss] { color:#982d21; }
             favoritesChanged:()=>{if(viewName==='favorites')render();},
             toggleFavorites:()=>{view.value=viewName==='favorites'?'players':'favorites';view.onchange();},
             refit:()=>tableFit.rowsChanged()
+        });
+        const tribeView=createTribeView(window,add,{parent:filters,before:tools,cache,base:currentURL,
+            profile:()=>profileBase,changeView:()=>{page=0;render();},redraw:()=>render()
         });
         const render=()=>{
             if(!todayContextExpired&&!checkTodayContext())return;
@@ -4568,14 +5058,22 @@ ${scope} [data-sign=loss] { color:#982d21; }
             tribeNote.hidden=tribeStats.hidden;
             historyBar.hidden=!model;compare.disabled=!model?.complete;
             playerTools.update(model,viewName,todayContextExpired);
+            const performance=tribeView.update(model,viewName==='tribes'&&!todayContextExpired,compare.value);
             if(!model){jumpToViewer=null;view.disabled=true;refreshPanelTooltips();return null;}
             const isTribe=viewName==='tribes',isFavorite=viewName==='favorites',preview=!model.complete;
             const source=isTribe?'tribes':'players',max=model.maxima[source];
-            const allEntries=isFavorite?playerTools.filter(model.rows):model.datasets[source];
+            view.disabled=false;view.value=viewName;
+            if(performance?.loading){
+                jumpToViewer=null;self.disabled=true;searchRow.hidden=true;searchRow.style.display='none';
+                tribeNote.hidden=true;tribeStats.hidden=true;
+                comparison.textContent=model.comparisonText;
+                return null;
+            }
+            const allEntries=performance?performance.rows:isFavorite?playerTools.filter(model.rows):model.datasets[source];
             const gain=playerTools.gain();
             const query=queries[viewName].toLowerCase();
             const byDistance=!isTribe&&distanceEnabled.checked;
-            const columnState=columns.prepare(viewName,byDistance,model.includeVillages);
+            const columnState=columns.prepare(columnView(),byDistance,model.includeVillages);
             let maxDistance=validRadius()?radius.valueAsNumber:-1;
             const clipDistance=()=>distanceOrder.rows.filter(row=>row.distance<=maxDistance);
             const members=!isTribe&&tribeOnly?selectedTribe:'';
@@ -4610,25 +5108,32 @@ ${scope} [data-sign=loss] { color:#982d21; }
             const identified=viewerId!=null&&String(viewerId)!=='0';
             let viewerIndex;
             let pages=Math.max(1,Math.ceil(entries.length/pageSize));page=Math.min(page,pages-1);
-            view.disabled=false;view.value=viewName;
-            if(isTribe){
+            if(isTribe)tribeCounts[1].previousElementSibling.textContent=performance?'Members':'Players listed';
+            if(performance){
+                tribeCounts[0].textContent=allEntries.length.toLocaleString();
+                tribeCounts[1].textContent=allEntries.reduce((n,row)=>n+row.members,0).toLocaleString();
+                tribeCounts[2].textContent=performance.unaffiliated.toLocaleString();
+                tribeNote.textContent='Performance uses the public player roster when available. Choose the arrow next to a tribe for membership and score details.';
+                comparison.textContent=performance.previousAt?'Changes since '+new Date(performance.previousAt).toLocaleString()+'.':'';
+            }else if(isTribe){
                 tribeCounts[0].textContent=allEntries.length.toLocaleString();
                 tribeCounts[1].textContent=(model.rows.length-model.unaffiliated).toLocaleString();
                 tribeCounts[2].textContent=model.unaffiliated.toLocaleString();
                 tribeNote.textContent=`Totals sum listed contributors' records. Dates may differ. Changes include membership changes. ${model.unaffiliated} unaffiliated player${model.unaffiliated===1?'':'s'} excluded.${preview?' Tribe sums and player counts are provisional.':''}`;
             }
-            const filtered=Boolean(query||byDistance||columns.hasFilters(viewName)||(!isTribe&&(selectedContinent||tribeOnly&&selectedTribe)));
+            const filtered=Boolean(query||byDistance||columns.hasFilters(columnView())||(!isTribe&&(selectedContinent||tribeOnly&&selectedTribe)));
             searchCount.hidden=!filtered;
             search.style.paddingRight=filtered?'6.5em':'';
-            clearSearch.setAttribute('aria-label',columns.hasFilters(viewName)?'Clear search and column filters':'Clear search');
-            comparison.textContent=preview?'Changes: — · Incomplete preview':model.comparisonText;
+            clearSearch.setAttribute('aria-label',columns.hasFilters(columnView())?'Clear search and column filters':'Clear search');
+            if(!performance)comparison.textContent=preview?'Changes: — · Incomplete preview':model.comparisonText;
             const controls=add('div',undefined,output);controls.dataset.role='pagination';controls.style.cssText='display:flex;align-items:center;gap:5px;flex-wrap:wrap;';
             const tableScroll=add('div',undefined,output);tableScroll.dataset.role='ranking-scroll';tableScroll.style.cssText='overflow-x:auto;max-width:100%;';
             let empty;
             function updateCount(){
                 searchCount.textContent=filtered?`${entries.length}/${allEntries.length}`:'';
                 searchCount.setAttribute('aria-label',`${entries.length} of ${allEntries.length} ${isTribe?'tribes':'players'} shown`);
-                const message=isFavorite&&!allEntries.length?'No favorites in this ranking. Star a player in the Players view to follow them.':
+                const message=performance&&!allEntries.length?'No affiliated players in this reading.':
+                    isFavorite&&!allEntries.length?'No favorites in this ranking. Star a player in the Players view to follow them.':
                     byDistance&&maxDistance<0?'Enter a distance from 0 to 1413 fields.':
                     !entries.length?`No matching ${isTribe?'tribes':'players'}. Clear the search or adjust the filters.`:'';
                 if(message){
@@ -4639,14 +5144,17 @@ ${scope} [data-sign=loss] { color:#982d21; }
             updateCount();
             const table=add('table',undefined,tableScroll);table.dataset.role='ranking-table';table.className='vis';if(byDistance)table.dataset.distance='true';table.style.width='100%';
             const head=add('thead',undefined,table),hr=add('tr',undefined,head);
-            const headers=isTribe?[['rank','Rank'],['name','Tribe']]:[['rank','Rank'],['points','Points'],['name','Player']];
-            if(byDistance)headers.push(['distance','Distance']);
-            if(!isTribe)headers.push(['tribe','Tribe']);
-            headers.push(['total','Combined total'],['loot','Plundered record'],['villages','Villages plundered'],['scavenge','Scavenged record']);
-            if(isTribe)headers.push(['members',preview?'Players loaded':'Players listed']);
-            else headers.push(['oda','ODA'],['odd','ODD'],['ods','ODS'],['odTotal','OD total']);
+            if(performance)table.dataset.tribes='performance';
+            const headers=performance?tribeView.headers:isTribe?[['rank','Rank'],['name','Tribe']]:[['rank','Rank'],['points','Points'],['name','Player']];
+            if(!performance){
+                if(byDistance)headers.push(['distance','Distance']);
+                if(!isTribe)headers.push(['tribe','Tribe']);
+                headers.push(['total','Combined total'],['loot','Plundered record'],['villages','Villages plundered'],['scavenge','Scavenged record']);
+                if(isTribe)headers.push(['members',preview?'Players loaded':'Players listed']);
+                else headers.push(['oda','ODA'],['odd','ODD'],['ods','ODS'],['odTotal','OD total']);
+            }
             for(const [key,title] of headers){
-                const help=Object.hasOwn(DEFEATED_PATHS,key)?model.odHint:'';
+                const help=!performance&&Object.hasOwn(DEFEATED_PATHS,key)?model.odHint:'';
                 columns.header(hr,columnState,key,title,preview||key==='villages'&&!model.includeVillages,help,gain);
             }
             let selfRow=null;
@@ -4692,7 +5200,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
                 rowCache={model,view:viewName,byDistance,gain,changes:model.changes,scores:model.scoreChanges,stopped:model.stopped,rows:new Map()};
             }
             function drawRows(){
-                playerDetails.close();
+                playerDetails.close();tribeView.close();
                 selfRow=null;
                 const body=document.createElement('tbody');
                 const retained=rowCache.rows;
@@ -4708,10 +5216,14 @@ ${scope} [data-sign=loss] { color:#982d21; }
                     if(isTribe&&viewer?.ally&&String(viewer.ally)!=='0'&&row.id===String(viewer.ally)){tr.className='lit2';tr.setAttribute('aria-label','Your tribe');tr.tabIndex=-1;selfRow=tr;}
                     else if(!isTribe&&viewer&&row.id===String(viewer.id)){tr.className='lit';tr.setAttribute('aria-label','Your player');tr.tabIndex=-1;selfRow=tr;}
                     else if(!isTribe&&viewer?.ally&&String(viewer.ally)!=='0'&&row.tribe?.id===String(viewer.ally)){tr.className='lit2';tr.setAttribute('aria-label','Your tribe');}
-                    const rankCell=add('td',preview?'—':String(row.rank),tr);if(!byDistance)change(rankCell,row,'rank');
+                    const rankCell=add('td',preview||row.rank==null?'—':String(row.rank),tr);if(!byDistance&&!performance)change(rankCell,row,'rank');
                     if(!isTribe)scoreCell(row,'points',tr);
                     const nameCell=add('td',undefined,tr);
                     link(nameCell,row,isTribe?'info_ally':'info_player');
+                    if(performance){
+                        tribeView.draw(tr,nameCell,row);
+                        continue;
+                    }
                     if(!isTribe&&!preview){
                         playerDetails.attach(nameCell,row);
                         playerTools.attach(rankCell,row);
@@ -4773,7 +5285,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
                 const row=navigate(Math.floor(viewerIndex/pageSize));
                 row?.scrollIntoView?.({block:'center',behavior:'smooth'});row?.focus({preventScroll:true});
             };
-            if(search.value!==drafts[viewName])search.value=drafts[viewName];search.placeholder=isTribe?'Tribe tag':'Player or tribe';clearSearch.disabled=!drafts[viewName]&&!queries[viewName]&&!columns.hasFilters(viewName);
+            if(search.value!==drafts[viewName])search.value=drafts[viewName];search.placeholder=isTribe?'Tribe tag':'Player or tribe';clearSearch.disabled=!drafts[viewName]&&!queries[viewName]&&!columns.hasFilters(columnView());
             const error=add('span','',controls);error.dataset.role='page-error';error.setAttribute('role','alert');
             jump.noValidate=true;jump.onsubmit=event=>{event.preventDefault();const value=Number(input.value);if(!input.value.trim()||!Number.isInteger(value)||value<1||value>pages){error.textContent=` Enter a whole page number between 1 and ${pages}.`;return;}navigate(value-1);};
             if(restoreSearchFocus){search.focus({preventScroll:true});if(caret[0]!==null)search.setSelectionRange(Math.min(caret[0],search.value.length),Math.min(caret[1],search.value.length));}
@@ -4841,7 +5353,19 @@ ${scope} [data-sign=loss] { color:#982d21; }
             // until a new full/quick save or a cleanup installs a new model.
             const memo=target.comparisons??=new Map();
             function calculate(records,stats){
-                const result={rows:target.rows};
+                const reference=selected==='full'?(target.statsLoadedAt>target.loadedAt?
+                    {loadedAt:target.loadedAt,rows:target.fullRows}:target.previous):stats;
+                // Older timed observations separated the roster from scores.
+                // Rejoin by ID only when the two timestamps actually match.
+                let tribeReference=reference;
+                if(selected!=='full'&&stats){
+                    tribeReference={loadedAt:stats.loadedAt};
+                    if(stats.loadedAt===records?.loadedAt){
+                        tribeReference.rows=records.rows;
+                        tribeReference.scores=stats.rows;
+                    }
+                }
+                const result={rows:target.rows,tribeReference};
                 compareRankingSources(result,records,stats);
                 if(selected!=='full'&&!records&&!stats)result.comparisonText='No matching history for this period';
                 memo.set(selected,result);
@@ -4849,7 +5373,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
             }
             if(selected==='full'&&!memo.has(selected))calculate(target.previous,target.fullScoreBaseline);
             if(memo.has(selected)){Object.assign(target,memo.get(selected));return;}
-            target.changes=null;target.scoreChanges=null;target.comparisonText='Reading history…';target.odHint='';
+            target.changes=null;target.scoreChanges=null;target.tribeReference=null;target.comparisonText='Reading history…';target.odHint='';
             const valid=()=>panel.isConnected&&version===comparisonEpoch&&model===target;
             const pending=target.pendingPeriods??=new Map();
             if(!pending.has(selected)){
@@ -4871,10 +5395,10 @@ ${scope} [data-sign=loss] { color:#982d21; }
             if(!model?.complete)return;
             saveSettings();
             // The chosen period determines the entire order in Biggest gains.
-            if(playerTools.gain())page=0;
+            if(playerTools.gain()||tribeView.active())page=0;
             const waiting=applyComparison();
             updateSnapshotInfo();
-            if(waiting&&!playerTools.gain()){
+            if(waiting&&!playerTools.gain()&&!tribeView.active()){
                 if(rowCache){
                     rowCache.rows.clear();
                     rowCache.changes=rowCache.scores=null;
@@ -4910,12 +5434,24 @@ ${scope} [data-sign=loss] { color:#982d21; }
             const index=await continentLoader({url:new URL('/map/village.txt',currentURL).href,fetch:sharedFetch,signal});
             aborted(signal);return index;
         };
-        async function publishMap(index,loadedAt,signal,ranking){
+        async function publishMap(index,loadedAt,signal,ranking,source=ranking){
             ++continentVersion;
             refreshReport.stage('saving');
             let failure;
             try{
                 await continentCache.write(currentURL,index,loadedAt,{signal,startedAt:collectionStarts.get(signal)});
+                // A map-only refresh must never change historical ownership.
+                // A failed optional history write does not invalidate the saved map.
+                if(source?.tribeSnapshot&&index.positions&&!signal.aborted){
+                    source.tribeSnapshot={...source.tribeSnapshot,positions:index.positions};
+                    if(source.saved&&cache.writeTribeMap){
+                        try{
+                            const saved=await cache.writeTribeMap(currentURL,{includeVillages:source.includeVillages,
+                                loadedAt:source.tribeSnapshot.loadedAt,positions:index.positions,signal});
+                            if(!saved)source.tribeMapUnsaved=true;
+                        }catch{source.tribeMapUnsaved=true;}
+                    }
+                }
                 tabs.send('map');refreshReport.finish();
             }catch(error){
                 failure=error;
@@ -4938,12 +5474,12 @@ ${scope} [data-sign=loss] { color:#982d21; }
             }
             return !failure;
         }
-        const refreshContinents=async(runController,active)=>{
+        const refreshContinents=async(runController,active,source)=>{
             ++continentVersion;continentPhase='loading';continentError='';syncMapStatus();
             try{
                 const index=await readMap(runController.signal);
                 if(!active())return 'cancelled';
-                const saved=await publishMap(index,Date.now(),runController.signal);
+                const saved=await publishMap(index,Date.now(),runController.signal,null,source);
                 return saved?'saved':'unsaved';
             }catch(error){
                 refreshReport.finish(error);
@@ -4975,7 +5511,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
                 }
                 if(!active()||!modeMatches())return;
                 await claimWorldRefresh(signal,'quick');
-                const {rows}=await collectPlayerScores(source.fullRows,{
+                const {rows,tribeRoster}=await collectPlayerScores(source.fullRows,{
                     signal,pace:()=>waitForPanelPace(signal,requestDelay),fetch:sharedFetch,url:currentURL,progress,strict:true
                 });
                 if(!rows.some(row=>PLAYER_SNAPSHOT_SCORES.some(key=>validSnapshotScore(row[key])))){
@@ -4986,12 +5522,12 @@ ${scope} [data-sign=loss] { color:#982d21; }
                 if(!active())return;
                 const loadedAt=Date.now();
                 progress('saved statistics');refreshReport.stage('saving');
-                await cache.writeQuick(currentURL,rows,loadedAt,{includeVillages:source.includeVillages,fullLoadedAt:source.loadedAt,
+                await cache.writeQuick(currentURL,rows,loadedAt,{tribeRoster,includeVillages:source.includeVillages,fullLoadedAt:source.loadedAt,
                     signal,startedAt:collectionStarts.get(signal)});
                 committed=true;refreshReport.primary(true);tabs.send('quick');
                 if(!panel.isConnected||epoch!==version||controller!==run)return;
                 const ranking=prepare(rows,{complete:true,cached:source.cached,loadedAt:source.loadedAt,saved:true,includeVillages:source.includeVillages,
-                    previous:source.previous,fullRows:source.fullRows,statsLoadedAt:loadedAt});
+                    previous:source.previous,fullRows:source.fullRows,statsLoadedAt:loadedAt,tribeSnapshot:{roster:tribeRoster,loadedAt}});
                 if(signal.aborted){
                     install(ranking);
                     showCollectionResult('Statistics saved.','Map update cancelled.');
@@ -5094,11 +5630,13 @@ ${scope} [data-sign=loss] { color:#982d21; }
                 });
                 const unavailable=scores.unavailable;rows=scores.rows;
                 aborted(runController.signal);if(!active())return;
-                const baseline=lastComplete?.complete&&lastComplete.includeVillages===runIncludeVillages?{rows:lastComplete.fullRows,loadedAt:lastComplete.loadedAt,includeVillages:runIncludeVillages,saved:lastComplete.saved}:null;
-                const loadedAt=Date.now(),prepared=prepare(rows,{complete:true,cached:false,loadedAt,saved:false,includeVillages:runIncludeVillages,previous:baseline});
+                const baseline=lastComplete?.complete&&lastComplete.includeVillages===runIncludeVillages?{rows:lastComplete.fullRows,loadedAt:lastComplete.loadedAt,includeVillages:runIncludeVillages,saved:lastComplete.saved,
+                    tribeSnapshot:lastComplete.tribeSnapshot?.loadedAt===lastComplete.loadedAt?lastComplete.tribeSnapshot:null}:null;
+                const loadedAt=Date.now(),prepared=prepare(rows,{complete:true,cached:false,loadedAt,saved:false,includeVillages:runIncludeVillages,previous:baseline,
+                    tribeSnapshot:scores.tribeRoster?{loadedAt,roster:scores.tribeRoster}:null});
                 refreshReport.stage('saving');progressText='Saving complete ranking snapshot.';updateStatus();
                 try {
-                    const written=await cache.write(current.href,rows,loadedAt,{complete:true,includeVillages:runIncludeVillages,
+                    const written=await cache.write(current.href,rows,loadedAt,{complete:true,tribeRoster:scores.tribeRoster,includeVillages:runIncludeVillages,
                         signal:runController.signal,startedAt:collectionStarts.get(runController.signal)});
                     if(written&&Object.hasOwn(written,'previous')){
                         const stored=matchingPrevious({complete:true,includeVillages:runIncludeVillages,previous:written.previous});
@@ -5125,7 +5663,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
                 // where the separate continent status is hidden.
                 progressText=rankingStatus+' Updating the map…';
                 updateStatus();
-                const mapResult=runController.signal.aborted?'cancelled':await refreshContinents(runController,active);
+                const mapResult=runController.signal.aborted?'cancelled':await refreshContinents(runController,active,prepared);
                 if(!panel.isConnected||epoch!==runEpoch||controller!==runController)return;
                 if(mapResult==='cancelled'){
                     showCollectionResult(rankingStatus,'Map update cancelled.');
@@ -5183,7 +5721,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
             const {rows:fullRows,quick,loadedAt,previous}=snapshot;
             const saved=snapshot.saved!==false,rows=quick?overlayScores(fullRows,quick.rows):fullRows;
             install(prepare(rows,{complete:true,cached:saved,loadedAt,saved,includeVillages:snapshot.includeVillages!==false,
-                previous,fullRows,statsLoadedAt:quick?.loadedAt,saveNotice:snapshot.saveNotice}));
+                previous,fullRows,statsLoadedAt:quick?.loadedAt,tribeSnapshot:snapshot.tribeSnapshot,saveNotice:snapshot.saveNotice}));
             status.textContent=(saved?'Cached':'Not saved')+' · '+rows.length.toLocaleString()+' players';
         }
         const restoreCached=async(startup=false,fromTab=false,cleanup=null)=>{
@@ -5191,9 +5729,9 @@ ${scope} [data-sign=loss] { color:#982d21; }
             const current=()=>panel.isConnected&&version===restoreVersion&&epoch===hydrationEpoch&&!controller;
             let requested=cleanup?lastComplete.includeVillages:includeVillages.checked;
             if(lastComplete){
-                const {includeVillages,rows,loadedAt,previous,saved,saveNotice}=lastComplete;
+                const {includeVillages,rows,loadedAt,previous,saved,saveNotice,tribeSnapshot}=lastComplete;
                 if(saved)unsavedRankings.delete(includeVillages);
-                else unsavedRankings.set(includeVillages,{includeVillages,rows,loadedAt,previous,saved,saveNotice});
+                else unsavedRankings.set(includeVillages,{includeVillages,rows,loadedAt,previous,saved,saveNotice,tribeSnapshot});
             }
             restoring=true;updateActions();
             try {
@@ -5293,6 +5831,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
                 if(panel.isConnected&&continentVersion===version&&(!continentIndex||saved.loadedAt>continentIndex.loadedAt)){
                     // A tab notification alone is insufficient. Verify the saved map is newer.
                     if(saved.loadedAt>mapWarningAt)mapWarning.remove();
+                    tribeView.invalidate();
                     continentIndex=saved;continentPhase='ready';continentError='';page=0;updateSnapshotInfo();render();
                 }
                 return saved.loadedAt;
@@ -5360,7 +5899,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
         const dispose=()=>{
             if(disposed)return;
             disposed=true;epoch++;todayEpoch++;
-            playerDetails.close();playerTools.dispose();daily.dispose();columns.close();dates.hide();stop();
+            playerDetails.close();playerTools.dispose();tribeView.invalidate();daily.dispose();columns.close();dates.hide();stop();
             if(worldTimer!==null)window.clearTimeout(worldTimer);
             worldTimer=null;cancelRadius();tabs.close();serverPause.close();refreshReport.close();tableFit.close();stopToday?.();
             window.removeEventListener('focus',onFocus);
@@ -5380,7 +5919,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
         editionControls.mounted();
     }
     // Source: src/shared/exports.js
-    if (typeof module !== 'undefined' && module.exports) module.exports = {createFavorites, renderPlayerComparison, renderPlayerHistory, projectResources, comparePersonalDays, observePageToday, sortRankingRows, defaultSortDirection, parseScore, gameURL, parsePage, combine, aggregateTribes, compareSnapshots, loadRankings, createRankingCache, parsePersonalToday, loadPersonalToday, parsePlayerPoints, loadPlayerPoints, DEFEATED_PATHS, parseDefeated, loadDefeated, nearestVillageDistances, parseContinentVillages, loadContinents, createContinentCache, createWorldRefreshGate, mount};
+    if (typeof module !== 'undefined' && module.exports) module.exports = {collectPlayerScores, tribePerformance, createFavorites, renderPlayerComparison, renderPlayerHistory, projectResources, comparePersonalDays, observePageToday, sortRankingRows, defaultSortDirection, parseScore, gameURL, parsePage, combine, aggregateTribes, compareSnapshots, loadRankings, createRankingCache, parsePersonalToday, loadPersonalToday, parsePlayerPoints, loadPlayerPoints, DEFEATED_PATHS, parseDefeated, loadDefeated, nearestVillageDistances, parseContinentVillages, loadContinents, createContinentCache, createWorldRefreshGate, mount};
     // Source: src/entries/library.js
     else mount(window);
 }());

@@ -11,7 +11,7 @@ No script currently has approval evidence, so `live` starts without scripts. Its
 
 ## Prepare a candidate
 
-The [v0.12.2 review packet](submissions/combined-daily-records-v0.12.2/README.md) pins a commit on the task branch. Building the ZIP leaves both `acceptance` and `live` unchanged. When the owner decides to advance the candidate, verify that the acceptance copy matches the reviewed SHA-256.
+The [v0.13.0 review packet](submissions/combined-daily-records-v0.13.0/README.md) pins a commit on the task branch. Building the ZIP leaves both `acceptance` and `live` unchanged. When the owner decides to advance the candidate, verify that the acceptance copy matches the reviewed SHA-256.
 
 1. Make and narrowly validate changes on the task branch. Generate both readable standalone outputs from `src/` with `npm run build`; the Library artifact is `scripts/library/combined-records.js`.
 2. Verify the standalone artifact offline. Check same-origin reads, local-only opening, panel controls, isolated preferences, request bounds, complete traversal, cancellation and cache integrity. Confirm that **Made by Simple Geb** appears beside the version in the panel header.
@@ -43,6 +43,8 @@ The [v0.12.2 review packet](submissions/combined-daily-records-v0.12.2/README.md
    Keep a player graph open while changing the native Today score and server time. Check that Today and the estimate update in place with Points or Scavenged selected. Verify that no request starts and the saved complete reading stays unchanged.
 
    Open two tabs before saving Today. Save a complete reading in one and change the visible category score later in the other. Fail or cancel Refresh today in the second tab. Check that the display and estimate retain the newer score while local history still contains the complete reading.
+
+   Select **Tribes → Performance**. Check signed changes, the staying member average and the join and exit lists with a player absent from the resource ranking. Verify separate OD coverage and village ownership, including internal transfers. Check older caches, a missing map, cleanup and a new Quick reading. Switching tables must leave the hourly allowance untouched.
 
    Check the star to the left of the rank number, including when comparison checkboxes are visible. Star a player, reopen and check Favorites in both editions. Change world or account and verify isolation. Confirm the temporary list when sitting. Test removal from a second tab. Apply the distance and tribe filters to Favorites and inspect world ranks.
 

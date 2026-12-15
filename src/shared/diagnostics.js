@@ -75,8 +75,8 @@
 
     function confirmCollection(window,action,includeVillages) {
         const scope={
-            full:'Full Refresh rebuilds player and tribe rankings, '+(includeVillages?'including village records, ':'excluding village records, ')+'and updates statistics and the map.',
-            quick:'Quick Refresh reads six public files for points, OD and the map. The saved players, tribes and resource records stay unchanged.',
+            full:'Full Refresh rebuilds player and tribe rankings, '+(includeVillages?'including village records, ':'excluding village records, ')+'and updates statistics, tribe performance and the map.',
+            quick:'Quick Refresh reads six public files for points, OD, tribe performance and the map. The resource ranking and its tribe assignments stay unchanged.',
             map:'Refresh continents updates village positions, distances and continent membership only. Rankings and scores stay unchanged.'
         };
         return window.confirm(scope[action]+'\n\nThis uses the one world refresh available for the next hour, even if it fails or you cancel after starting. Continue?');
