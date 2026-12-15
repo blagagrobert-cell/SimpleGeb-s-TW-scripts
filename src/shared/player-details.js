@@ -31,7 +31,7 @@
             tr.dataset.role='player-history';
             tr.id='sg-player-history';
             const cell=add('td',undefined,tr);
-            cell.colSpan=parent.cells.length;
+            cell.colSpan=Array.from(parent.cells).filter(cell=>!cell.hidden).length;
             const heading=add('div',undefined,cell);
             heading.dataset.role='player-history-heading';
             add('strong','Player history · '+row.name,heading);

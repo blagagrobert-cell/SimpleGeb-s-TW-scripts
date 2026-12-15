@@ -142,7 +142,20 @@ async function checkPlayerScores(source,worldExports){
    assert.deepEqual(order('points','descending'),[rankOrder[1],rankOrder[0],rankOrder[2]]);
    assert.deepEqual(order('points','ascending'),rankOrder);
    assert.deepEqual(order('rank','ascending'),rankOrder);
-   assert.equal(requests.length,types.length+worldExports.length,'column sorting must stay local');
+   const picker=panel.querySelector('[data-role=column-picker]');
+   const pointsHeader=panel.querySelector('[data-sort=points]').closest('th');
+   picker.querySelector('[data-column=points]').click();
+   assert.ok(pointsHeader.hidden);
+   picker.querySelector('[data-action=reset-columns]').click();
+   assert.ok(!pointsHeader.hidden);
+   const toggleToday=panel.querySelector('[data-action=toggle-today]');
+   const todayBody=panel.querySelector('[data-role=today-body]');
+   toggleToday.click();
+   assert.ok(todayBody.hidden);
+   assert.equal(toggleToday.getAttribute('aria-expanded'),'false');
+   toggleToday.click();
+   assert.ok(!todayBody.hidden);
+   assert.equal(requests.length,types.length+worldExports.length,'sorting and layout changes must stay local');
    const graphButton=panel.querySelector('[data-action=player-history]');
    assert.equal(graphButton.parentElement.firstElementChild,graphButton);
    assert.equal(graphButton.nextElementSibling.tagName,'A');
@@ -335,7 +348,7 @@ async function checkPlayerScores(source,worldExports){
  return {rankingPages:3,worldExports,requestsOnRestore:0,scoresByPlayerId:scoreKeys,changesComparedWithPriorSnapshot:true,
   quickRefreshExports:quickPaths.length,quickPreservesFullSnapshot:true,quickBlocksAllWorldActions:true,localHistoryPeriods:['24h','7d','30d','full'],
   declinedRefreshUsesNoAdmission:true,coverageAndHistorySummary:true,cleanupPreservesQuickFullAndCooldown:true,
-  tribePerformance:true,tribeRosterMoves:true,tribeSameMembers:true,tribeVillageOwnership:true,
+  columnVisibility:true,collapsibleToday:true,tribePerformance:true,tribeRosterMoves:true,tribeSameMembers:true,tribeVillageOwnership:true,
   starsInRankCell:true,historyPointChange:true,comparisonPointChange:true,
   openChartsStayInSync:true,chartChoicesRetainedWhenAddingPlayer:true,
   favorites:true,biggestGains:true,playerComparison:true,playerHistoryChart:true,chartChoicesRetainedBetweenPlayers:true,historyRequests:0,pointsSortBothDirections:true,missingPointsLast:true,rankOrderRestored:true,sortRequests:0,

@@ -10,9 +10,9 @@
         return {rows:values.map(item=>item.row),count:values.filter(item=>item.value!==null).length};
     }
 
-    function createPlayerTools(window,add,{parent,before,cache,base,world,selection,checkContext,redraw,favoritesChanged,toggleFavorites,refit}){
+    function createPlayerTools(window,add,{parent,comparisonMeta,cache,base,world,selection,checkContext,redraw,favoritesChanged,toggleFavorites,refit}){
         const block=add('div',undefined,parent);block.dataset.role='player-tools';block.hidden=true;
-        before.before(block);
+        comparisonMeta.before(block);
         const bar=add('div',undefined,block);bar.dataset.role='player-toolbar';
         const label=add('label','Biggest gains ',bar);
         const gains=add('select',undefined,label);gains.dataset.field='gains';
@@ -21,7 +21,7 @@
             add('option',text,gains).value=key;
         }
         gains.onchange=redraw;
-        const status=add('span',undefined,bar);status.dataset.role='gains-status';status.setAttribute('role','status');
+        const status=add('span',undefined,comparisonMeta);status.dataset.role='gains-status';status.setAttribute('role','status');
         const favoriteInfo=action(bar,'toggle-favorites',undefined,()=>{
             if(checkContext())toggleFavorites();
         });
@@ -151,7 +151,7 @@
                 roster=new Map(source?.complete&&!expired?source.rows.map(row=>[row.id,row]):[]);
                 for(const id of chosen)if(!roster.has(id))chosen.delete(id);
             }
-            if(block.hidden){if(wasOpen)hideGraph();return;}
+            if(block.hidden){status.textContent='';if(wasOpen)hideGraph();return;}
             stars=new Set(favorites.ids());
             const villages=gains.querySelector('[value="villages"]');
             villages.disabled=!model.includeVillages;

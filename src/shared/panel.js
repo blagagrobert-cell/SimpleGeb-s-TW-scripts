@@ -12,16 +12,16 @@
         const existing = document.getElementById('sg-combined-records');
         if(existing&&!prepareExistingPanel(window,existing,launchContext))return;
         const panel=document.createElement('section');panel.id='sg-combined-records';panel.className='vis';
-        panel.style.cssText='padding:8px 10px;margin:5px 0;min-width:0;width:100%;box-sizing:border-box;';
+        panel.style.cssText='padding:6px 8px;margin:5px 0;min-width:0;width:100%;box-sizing:border-box;';
         styleRecordsPanel(document,panel);
         const add=(tag,text,parent=panel)=>{const el=document.createElement(tag);if(text !== undefined)el.textContent=text;if(tag==='p')el.style.margin='6px 0';if(tag==='td')el.className='lit-item';if(tag==='button')el.className='btn';parent.append(el);return el;};
         const mast=add('div');mast.dataset.role='mast';
         const header=add('div',undefined,mast);header.dataset.role='header';
-        const heading=add('h2','Combined daily records',header);heading.style.cssText='display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0;';heading.append(document.createTextNode(' '));
-        const version=add('small',`v${VERSION}`,heading);version.dataset.role='version';version.setAttribute('aria-label',`Script version ${VERSION}`);version.style.cssText='font-size:60%;font-weight:normal;white-space:nowrap;';
+        const heading=add('h2','Combined daily records',header);heading.style.margin='0';heading.append(document.createTextNode(' '));
+        const version=add('small',`v${VERSION}`,heading);version.dataset.role='version';version.setAttribute('aria-label',`Script version ${VERSION}`);version.style.cssText='font-weight:normal;white-space:nowrap;';
         const signature=add('small','Made by Simple Geb',header);signature.dataset.role='signature';
         const buttons=add('div',undefined,header);buttons.dataset.role='header-actions';
-        buttons.style.cssText='display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-left:auto;';
+
         const headingControls=addEditionHeading(add,buttons,launchContext);
         if(headingControls?.updateStatus){
             headingControls.updateStatus.style.fontSize='90%';
@@ -45,16 +45,9 @@
         }
         const worldStatus=add('span',undefined,buttons);worldStatus.dataset.role='world-refresh';worldStatus.style.cssText=`display:${EDITION.worldRefreshInterval?'block':'none'};font-size:90%;`;worldStatus.hidden=!EDITION.worldRefreshInterval;buttons.prepend(worldStatus);
         const snapshotInfo=add('span',undefined,statusCopy);snapshotInfo.dataset.role='snapshot';snapshotInfo.hidden=true;snapshotInfo.style.display='none';
-        const historyBar=add('div',undefined,mast);historyBar.dataset.role='history-bar';historyBar.hidden=true;
-        const freshness=add('div',undefined,historyBar);freshness.dataset.role='freshness';
+        const freshness=add('div',undefined,summary);freshness.hidden=true;freshness.dataset.role='freshness';
         const ageBadge=parent=>{const el=add('span',undefined,parent);el.dataset.age='unknown';return el;};
         const recordAge=ageBadge(freshness),statsAge=ageBadge(freshness),mapAge=ageBadge(freshness);
-        const period=add('label','Compare ',historyBar);
-        const compare=add('select',undefined,period);compare.dataset.field='comparison';
-        for(const [key,label] of [['full','Since last full snapshot'],['1','Last 24 hours'],['7','Last 7 days'],['30','Last 30 days']]){
-            add('option',label,compare).value=key;
-        }
-        const comparison=add('span',undefined,historyBar);comparison.dataset.role='snapshot-comparison';
         const recordInfo=add('details',undefined,summary);recordInfo.dataset.role='record-info';recordInfo.hidden=true;recordInfo.style.cssText='display:none;max-width:100%;';add('summary','Record information',recordInfo).style.cursor='pointer';const recordInfoText=add('p',undefined,recordInfo);recordInfoText.style.margin='4px 0';
 
         const collectionTimes=add('p',undefined,recordInfo);
@@ -67,6 +60,14 @@
         const actions=add('div');actions.dataset.role='actions';
         const filters=add('div',undefined,actions);filters.dataset.role='filters';
         const filterRow=add('div',undefined,filters);filterRow.dataset.role='filter-row';filterRow.style.cssText='display:grid;align-items:center;gap:8px;min-width:0;';
+        const historyBar=add('div',undefined,filters);historyBar.dataset.role='history-bar';historyBar.hidden=true;
+        const period=add('label','Compare ',historyBar);period.dataset.role='compare-period';
+        const compare=add('select',undefined,period);compare.dataset.field='comparison';
+        for(const [key,label] of [['full','Since last full snapshot'],['1','Last 24 hours'],['7','Last 7 days'],['30','Last 30 days']]){
+            add('option',label,compare).value=key;
+        }
+        const comparisonMeta=add('div',undefined,historyBar);comparisonMeta.dataset.role='comparison-meta';
+        const comparison=add('span',undefined,comparisonMeta);comparison.dataset.role='snapshot-comparison';
         const tools=add('div',undefined,filters);tools.dataset.role='tools';
         const searchRow=add('div',undefined,tools);searchRow.dataset.role='search-row';searchRow.style.cssText='display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;';
         const load=add('button','Load rankings',buttons);load.dataset.action='load';load.type='button';
@@ -75,8 +76,9 @@
         const refresh=add('button','Full Refresh',buttons);refresh.title='Reload rankings, statistics and the map. Uses the shared hourly refresh.';refresh.dataset.action='refresh';refresh.type='button';refresh.hidden=true;refresh.style.display='none';
         const cancel=add('button','Cancel',buttons);cancel.dataset.action='cancel';cancel.type='button';cancel.disabled=true;cancel.hidden=true;cancel.style.display='none';
         const close=add('button','Close',buttons);close.dataset.action='close';close.type='button';
-        const viewLabel=add('label',undefined,filterRow);
-        add('span','View',viewLabel);
+        if(headingControls?.update)buttons.insertBefore(headingControls.update,close);
+        const viewLabel=add('label',undefined,filterRow);viewLabel.dataset.role='view-label';
+        add('span','Rankings',viewLabel);
         const view=add('select',undefined,viewLabel);view.dataset.field='view';view.name='sg-record-view';view.disabled=true;
         for(const [value,title] of [['players','Players'],['tribes','Tribes'],['favorites','Favorites']]){const option=add('option',title,view);option.value=value;}
         const tribeStats=add('div',undefined,filterRow);tribeStats.dataset.role='tribe-stats';tribeStats.hidden=true;
@@ -105,6 +107,7 @@
         const continentInfo=add('details',undefined,summary);continentInfo.dataset.role='continent-info';continentInfo.style.cssText='max-width:100%;overflow-wrap:anywhere;';add('summary','Map data',continentInfo).style.cursor='pointer';add('p','Current public village export presence: a player matches when they own at least one village on the selected continent at download time. Records remain player-wide; this does not measure resources earned there or historical ownership.',continentInfo);
         const distanceHelp=add('p',undefined,continentInfo);distanceHelp.id='sg-distance-help';
         distanceEnabled.setAttribute('aria-describedby',distanceHelp.id);
+        summary.append(settings);
         const distanceHint=add('span',undefined,distanceFilter);distanceHint.style.fontSize='90%';
         const continentTimestamp=add('span',undefined,continentInfo);continentTimestamp.dataset.role='continent-timestamp';continentTimestamp.style.cssText='display:block;font-size:90%;margin:4px 0;';
         const villageLabel=add('label',undefined,settingsFields),includeVillages=add('input',undefined,villageLabel);includeVillages.type='checkbox';includeVillages.name='sg-include-villages';includeVillages.dataset.field='include-villages';includeVillages.checked=true;villageLabel.append(document.createTextNode('Villages'));
@@ -218,21 +221,45 @@
         requestInterval.value=String(requestDelay);maximumRequests.value=String(requestMaximum);
         const nativeTodayContext=Boolean(document.querySelector('#in_a_day_ranking_table'));
         const todayHeading=add('div',undefined,todaySection);todayHeading.dataset.role='today-heading';
-        add('strong','Your resources today',todayHeading);
+        const todayToggle=add('button','Your resources today',todayHeading);
+        todayToggle.type='button';todayToggle.className='';todayToggle.dataset.action='toggle-today';
+        const todaySummary=add('small',undefined,todayHeading);todaySummary.dataset.role='today-total-summary';
         const todayRefresh=add('button','Refresh today',todayHeading);todayRefresh.type='button';todayRefresh.dataset.action='refresh-today';
         const todayStatus=add('span','Not loaded.',todayHeading);todayStatus.dataset.role='today-status';todayStatus.setAttribute('aria-live','polite');
         const todayAge=ageBadge(todayHeading);todayAge.hidden=true;
         const comparisonInfo=add('details',undefined,todayHeading);comparisonInfo.dataset.role='today-comparison-info';comparisonInfo.hidden=true;comparisonInfo.style.cssText='display:none;max-width:100%;';
         add('summary','Comparison info',comparisonInfo).style.cursor='pointer';const comparisonText=add('p',undefined,comparisonInfo);comparisonText.style.margin='4px 0';
         todayHeading.append(todayRefresh);
+        const todayBody=add('div',undefined,todaySection);todayBody.dataset.role='today-body';todayBody.id='sg-today-body';
+        todayToggle.setAttribute('aria-controls',todayBody.id);
+        const todayCollapseKey=settingsKey+':today-collapsed';
+        try{todayBody.hidden=window.localStorage.getItem(todayCollapseKey)==='1';}catch{/* Open by default. */}
+        const todayScroll=add('div',undefined,todayBody);
+        todayScroll.dataset.role='today-table';todayScroll.style.cssText='overflow-x:auto;max-width:100%;';
         const todayCache=createTodayCache(window,settingsWorld);
-        const daily=createDailyPerformance(window,add,todaySection,settingsWorld,todayCache);
+        const daily=createDailyPerformance(window,add,todayScroll,settingsWorld,todayCache);
         const pendingPageScores=new Map();
         let priorToday=null,savedAtStart=null,todayContextExpired=false;
         let todayReadAt=null,todayEnabled=nativeTodayContext,todayData=null,todayPhase='idle',todayReason='',todayCells=null;
+        const syncTodayHeading=()=>{
+            const ready=!todayContextExpired&&todayPhase==='ready';
+            todayToggle.setAttribute('aria-expanded',String(!todayBody.hidden));
+            todayToggle.disabled=todayContextExpired;
+            todaySummary.hidden=!todayBody.hidden||!ready||!validSnapshotScore(todayData.total);
+            todaySummary.textContent=todaySummary.hidden?'':'Total '+todayData.total.toLocaleString();
+            comparisonInfo.hidden=todayBody.hidden||!ready;
+            comparisonInfo.style.display=comparisonInfo.hidden?'none':'';
+        };
+        todayToggle.onclick=()=>{
+            // Check the server day and account before revealing a previously hidden row.
+            updateClock();
+            if(todayContextExpired)return;
+            todayBody.hidden=!todayBody.hidden;
+            syncTodayHeading();
+            try{window.localStorage.setItem(todayCollapseKey,todayBody.hidden?'1':'0');}catch{/* Keep the in-panel choice. */}
+        };
         const updateToday=()=>{
             if(todayEnabled&&!todayCells){
-                const todayScroll=add('div',undefined,todaySection);todayScroll.style.cssText='overflow-x:auto;max-width:100%;';
                 const table=add('table',undefined,todayScroll);table.className='vis';table.style.width='100%';
                 const head=add('tr',undefined,add('thead',undefined,table));for(const title of ['Player','Total','Plundered','Villages plundered','Scavenged'])add('th',title,head);
                 const tr=add('tr',undefined,add('tbody',undefined,table));tr.className='lit';
@@ -256,7 +283,7 @@
                 add('span',` (${percent})`,cell.element);
                 comparisons.push(reason||`${captions[cell.key]} best: ${ownRecord[cell.key].toLocaleString()}.`);
             }
-            comparisonInfo.hidden=todayPhase!=='ready';comparisonInfo.style.display=comparisonInfo.hidden?'none':'';
+            syncTodayHeading();
             comparisonText.textContent=todayPhase==='ready'?`% of your own best records${model?.complete?' (snapshot '+model.loadedTimeText+')':''}. Total = best scavenged + best plundered; percentages may exceed 100%. ${[...new Set(comparisons)].join(' ')}`:'';
             daily.update(todayPhase==='ready'?todayData:null,ownRecord,todayContextExpired);
             const origin=todayData?.pageOnly?'On page':todayData?.cached?'Cached':'Server';
@@ -589,7 +616,10 @@
             const nextMode=model.includeVillages!==includeVillages.checked?` Next refresh: village counts ${includeVillages.checked?'included':'not loaded'}. Use Full Refresh for this setting.`:'';
             if(!model.complete){snapshotInfo.textContent=' '+mode+nextMode+' '+(model.stopped?'Incomplete preview — loading stopped. No complete snapshot was saved. World ranks and leader percentages are unavailable.':'Incomplete preview — loading continues in this page. Missing values are pending; world ranks and leader percentages appear only after completion.');return;}
             const when=model.loadedTimeText;
-            snapshotInfo.textContent=` · ${refreshing?'Refreshing · ':''}Loaded ${when} · ${mode}${model.saved?'':' · Not saved'}${nextMode}`;
+            snapshotInfo.textContent=refreshing?' · Refreshing':'';
+            // Keep the exact collection dates in Record information at all widths.
+            add('span',' · Loaded '+when,snapshotInfo).dataset.role='loaded-time';
+            snapshotInfo.append(' · '+mode+(model.saved?'':' · Not saved')+nextMode);
             refreshPanelTooltips();
         };
         const matchingPrevious=meta=>meta.complete&&Array.isArray(meta.previous?.rows)&&Number.isSafeInteger(meta.previous.loadedAt)&&meta.previous.loadedAt>0&&!Number.isNaN(new Date(meta.previous.loadedAt).getTime())&&(meta.previous.includeVillages!==false)===(meta.includeVillages!==false)?meta.previous:null;
@@ -641,15 +671,19 @@
         };
         const chartSelection={events:new window.EventTarget()};
         const playerDetails=createPlayerDetails(window,add,cache,currentURL,()=>model,chartSelection);
-        const playerTools=createPlayerTools(window,add,{parent:filters,before:tools,cache,base:currentURL,
+        const playerTools=createPlayerTools(window,add,{parent:filters,comparisonMeta,cache,base:currentURL,
             world:settingsWorld,selection:chartSelection,checkContext:checkTodayContext,
             redraw:()=>{page=0;render();},
             favoritesChanged:()=>{if(viewName==='favorites')render();},
             toggleFavorites:()=>{view.value=viewName==='favorites'?'players':'favorites';view.onchange();},
             refit:()=>tableFit.rowsChanged()
         });
-        const tribeView=createTribeView(window,add,{parent:filters,before:tools,cache,base:currentURL,
+        const tribeView=createTribeView(window,add,{parent:filters,before:historyBar,cache,base:currentURL,
             profile:()=>profileBase,changeView:()=>{page=0;render();},redraw:()=>render()
+        });
+        const columnPicker=createColumnPicker(window,add,historyBar,settingsKey,{
+            gain:playerTools.gain,clearGain:playerTools.resetGain,
+            reorder:()=>{page=0;render();},refit:()=>tableFit.refit()
         });
         const render=()=>{
             if(!todayContextExpired&&!checkTodayContext())return;
@@ -664,6 +698,8 @@
             tribeStats.hidden=!model||viewName!=='tribes';
             tribeNote.hidden=tribeStats.hidden;
             historyBar.hidden=!model;compare.disabled=!model?.complete;
+            freshness.hidden=!model?.complete;
+            if(!model?.complete)columnPicker.hide();
             playerTools.update(model,viewName,todayContextExpired);
             const performance=tribeView.update(model,viewName==='tribes'&&!todayContextExpired,compare.value);
             if(!model){jumpToViewer=null;view.disabled=true;refreshPanelTooltips();return null;}
@@ -671,6 +707,7 @@
             const source=isTribe?'tribes':'players',max=model.maxima[source];
             view.disabled=false;view.value=viewName;
             if(performance?.loading){
+                columnPicker.hide();
                 jumpToViewer=null;self.disabled=true;searchRow.hidden=true;searchRow.style.display='none';
                 tribeNote.hidden=true;tribeStats.hidden=true;
                 comparison.textContent=model.comparisonText;
@@ -760,6 +797,7 @@
                 if(isTribe)headers.push(['members',preview?'Players loaded':'Players listed']);
                 else headers.push(['oda','ODA'],['odd','ODD'],['ods','ODS'],['odTotal','OD total']);
             }
+            if(!preview)columnPicker.bind(columnView(),headers,columnState,table);
             for(const [key,title] of headers){
                 const help=!performance&&Object.hasOwn(DEFEATED_PATHS,key)?model.odHint:'';
                 columns.header(hr,columnState,key,title,preview||key==='villages'&&!model.includeVillages,help,gain);
@@ -861,6 +899,7 @@
                 if(!isTribe&&!preview)playerTools.syncRows(body);
                 if(table.tBodies.length)table.tBodies[0].replaceWith(body);
                 else table.append(body);
+                if(!preview)columnPicker.apply(table);
             }
             drawRows();
             const browse=add('div',undefined,controls);browse.style.cssText='display:flex;align-items:center;gap:5px;white-space:nowrap;flex-wrap:wrap;';

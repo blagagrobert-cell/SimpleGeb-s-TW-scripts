@@ -470,3 +470,9 @@ Offline Chrome used 3,996 synthetic players at 1,040 pixels in development and 3
 Focused offline checks covered both editions, players missing from resource records, membership changes and per-member averages, separate OD coverage, map transfers, first readings, legacy caches and history cleanup. A simulated refresh produced a total points change of −189 and continuing-member growth of +11 across two players. The average was +5.5. Both estimates survived a cached reopen. The panel tests used six simulated export reads per refresh and none for changing tables or periods.
 
 Offline Chrome showed 12 synthetic tribes in a 3,996-player world at widths of 1,040 and 395 pixels. Expanded rows, sorting, older periods and switching back to Records fit the ranking area without horizontal overflow. No game requests were made. Live gameplay remains unverified.
+
+## v0.14.0 panel layout and column controls
+
+Across 98 distinct focused checks, both builds covered collapsed Today updates, day and identity changes, local preferences, unavailable storage, paging and cached rows. The new column checks also covered separate layouts, sorting and filtering temporarily visible gains, and the width of expanded player and tribe details.
+
+Offline Chrome used 3,996 synthetic players. With distance and Biggest gains active, neither the panel nor the ranking overflowed horizontally at 19 widths from 320 to 1,200 pixels. At 1,040 pixels in development and 395 pixels in the Library build, the preview exercised Today, column choices, player comparison, daily history and both tribe tables. Collapsing Today freed 70 and 151 vertical pixels respectively in these examples. No game requests were made. Live gameplay remains unverified.

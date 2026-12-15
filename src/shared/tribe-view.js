@@ -132,7 +132,7 @@
             if(same||!button.isConnected||!loaded?.report)return;
             const parent=button.closest('tr'),tr=window.document.createElement('tr');
             tr.dataset.role='tribe-breakdown';tr.id='sg-tribe-breakdown';
-            const td=add('td',undefined,tr);td.colSpan=parent.cells.length;
+            const td=add('td',undefined,tr);td.colSpan=Array.from(parent.cells).filter(cell=>!cell.hidden).length;
             const title=add('div',undefined,td);title.className='sg-breakdown-heading';
             add('strong',row.name+' · Member changes',title);
             const dismiss=add('button','Close',title);dismiss.type='button';dismiss.onclick=()=>close(true);

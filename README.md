@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.13.0 submission packet](docs/submissions/combined-daily-records-v0.13.0/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
+The [v0.14.0 submission packet](docs/submissions/combined-daily-records-v0.14.0/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
 
 ## Combined daily records
 
@@ -46,7 +46,7 @@ javascript:(async function(){if(document.getElementById('sg-combined-records')){
 
 Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
 
-This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.13.0, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.14.0, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
 
 ### Quickbar installation and use
 
@@ -70,9 +70,9 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel header shows **Made by Simple Geb** beside the running version, for example **Combined daily records v0.13.0**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
+The panel header shows **Made by Simple Geb** beside the running version, for example **Combined daily records v0.14.0**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
 
-Use **Update** beside the version to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
+Use **Update** in the header to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
 The saved URL loads a small bootstrap in the readable script. The bootstrap checks the public GitHub release ref, validates its commit ID, and loads a standard immutable jsDelivr script without eval. The release pointer advances only after tests and an exact CDN/source byte comparison pass. It never silently falls back to bundled old code when lookup fails. GitHub lookup uses no credentials, game/account context or referrer; it is not polling and does not change ranking request settings.
 
@@ -209,7 +209,7 @@ A separate IndexedDB database keeps the latest complete reading per server hour 
 
 ### Favorites
 
-Click the star at the far left of the row, before the rank number, to add or remove that player. Choose **View → Favorites** or click the star count to switch between the full list and your favorites. Favorites has its own search, column filters and sort order. Tribe, continent and distance filters still apply. The normal rank and leader percentages refer to the full world ranking. In distance mode the rank shows the nearest matching favorites first.
+Click the star at the far left of the row, before the rank number, to add or remove that player. Choose **Rankings → Favorites** or click the star count to switch between the full list and your favorites. Favorites has its own search, column filters and sort order. Tribe, continent and distance filters still apply. The normal rank and leader percentages refer to the full world ranking. In distance mode the rank shows the nearest matching favorites first.
 
 Both editions share the list on this browser for the same game origin, world and viewing player. The list stores only the starred player IDs in `localStorage`. A renamed player keeps their star. A favorite missing from the current roster stays saved and reappears if listed again. Open tabs follow saved changes. Simultaneous edits can race. With unavailable storage, a missing player ID or account sitting, stars apply only in the open panel.
 
@@ -269,6 +269,16 @@ Use **Compare** to select the previous full snapshot, 24 hours, 7 days or 30 day
 Expand a row to compare each metric, including the contribution from continuing members and how many scores could be paired. For example, if a recruit brings 8,000 points and the other members gain 500, the overall change is +8,500 and **Points Δ (stayed)** is +500.
 
 **Upgrading from an older version.** Older readings may show only listed contributors. Their membership changes describe listings only. Legacy Quick readings cannot confirm a membership change. A comparison of full public rosters needs two compatible observations saved with this version or later. Map-only refreshes do not add a tribe observation. Changes include only what can be seen at the two endpoints.
+
+### Panel layout and columns
+
+Quick Refresh and Full Refresh share a countdown in the header. Check the age of records, statistics and map data below it. Open **Record information** for the exact times. Click **Your resources today** to collapse the breakdown, estimate and history. The total stays visible when available, and **Refresh today** still works.
+
+Use **Rankings** to choose a list and narrow it with filters. The next row groups the comparison period, player tools and **Columns**. Search and paging sit directly above the results.
+
+Open **Columns** to hide or restore scores. Rank and the player or tribe name always stay visible. **Show all** restores every column for the current table. Hiding a column clears its sort, filter and Biggest gains selection. Selecting a hidden score under **Biggest gains** temporarily shows it while you use it for gains, sorting or filtering.
+
+This browser remembers the Today layout and the columns for each world and edition. Players, Favorites, tribe Records and tribe Performance each have their own column choices. These controls use local data and leave the hourly allowance untouched.
 
 ### Sort and filter the rankings
 
