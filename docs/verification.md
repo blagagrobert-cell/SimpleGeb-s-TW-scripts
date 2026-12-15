@@ -354,3 +354,13 @@ A truncated HTTP 206 response previously replaced 3,996 rows with 75 and set sca
 Other focused checks cover hidden ancestors and digit fragments, native thousands separators, unchanged Today readings across relaunches, category switches and recovery from an initial placeholder. Cross-tab tests cover the displayed village-count mode, retaining unsaved rankings, cleanup during failed or superseded reads, and restoring a newer retained Quick observation. Timed comparisons require a common player and score, including zero, and may use an older eligible reading within the existing window. Removing the selected continent during Quick Refresh resets the filter while preserving an accurate map save status.
 
 All data in these checks was synthetic. No live game session or world allowance was used.
+
+## v0.10.20 startup, player changes and score history
+
+An offline Chromium replay held an IndexedDB write lock while the panel opened. Full Refresh stayed unavailable and sent zero requests until the panel restored 3,996 saved players. A simulated HTTP 503 then left all 3,996 players visible, including after the panel reopened. Scoped checks also cover the three-second deadline for a blocked ranking read and opening with only the opposite Villages setting cached.
+
+Separate browser checks switched players and returned to the original player, restored an inconsistent category selection and simulated a failed Today read. The panel ignored the stale page values and preserved a valid same-day reading with its original time. Changing the active village from 500|500 to 700|600 changed the nearest player. Changing player removed the personal highlight and disabled the shortcut. Clearing history in one tab during another tab's refresh left both tabs and the reopened panel showing the same change of +133.
+
+Focused checks cover partial score exports, zero values and older history formats. Other cases simulate stalled cleanup of rejected ranking and personal responses and verify cancellation and the original request deadline. The standalone Library validator rejects scores split across lines and mixed thousands separators while accepting consistent grouping.
+
+All game responses and players were synthetic. No live game session or world allowance was used.

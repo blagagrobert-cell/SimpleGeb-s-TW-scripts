@@ -273,7 +273,12 @@ async function main(){
   }
   const hidden=smallRanking('scavenge',0,1,null).replace('>99<','>9<span hidden>9</span><');
   assert.throws(()=>source.parsePage(parseHTML(hidden),base,'scavenge'),/hidden/i);
-  return {rejected:Object.keys(defects),occupiedPageBeyondFailure:true,partial206Rejected:true,contentRangeRejected:true,hiddenDigitsRejected:true};
+  for(const score of ['12<br>99','1,234.567']){
+   const ambiguous=smallRanking('scavenge',0,1,null).replace('>99<','>'+score+'<');
+   assert.throws(()=>source.parsePage(parseHTML(ambiguous),base,'scavenge'),/score|number/i);
+  }
+  assert.equal(source.parseScore('1,234,567'),1234567);
+  return {rejected:Object.keys(defects),occupiedPageBeyondFailure:true,partial206Rejected:true,contentRangeRejected:true,hiddenDigitsRejected:true,ambiguousScoresRejected:true};
  });
  await check('actual Library full HTML traversal, ID join, ranks and bounded request pool',async()=>{
   const sim=scheduler(),starts=[],requested=new Map(),progress=[];let active=0,peak=0,firstPages=0;

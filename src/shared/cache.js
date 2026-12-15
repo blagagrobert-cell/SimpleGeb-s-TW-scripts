@@ -82,9 +82,9 @@
         async function transaction(mode,operation,signal) {
             const db=await openDatabase(signal);
             return new Promise((resolve,reject)=>{
-                let tx,value,failure=null;
+                let tx,value,failure=null,readTimer;
                 const cancel=()=>{failure=new Error('Ranking cache operation cancelled.');try{tx.abort();}catch(_){/* A committed transaction cannot be rolled back. */}};
-                const cleanup=()=>{signal?.removeEventListener('abort',cancel);db.close();};
+                const cleanup=()=>{if(readTimer!==undefined)window.clearTimeout(readTimer);signal?.removeEventListener('abort',cancel);db.close();};
                 try {
                     aborted(signal);
                     tx=db.transaction(storeName,mode);
@@ -92,6 +92,12 @@
                     tx.onerror=()=>{failure=tx.error || failure;};
                     tx.onabort=()=>{cleanup();reject(failure || tx.error || new Error('Ranking cache transaction aborted.'));};
                     signal?.addEventListener('abort',cancel,{once:true});
+                    // A database can open normally while a different tab holds
+                    // the store lock. Don't keep startup waiting indefinitely.
+                    if(mode==='readonly')readTimer=window.setTimeout(()=>{
+                        failure=new Error('Ranking cache read timed out.');
+                        try{tx.abort();}catch{/* The completion event is already pending. */}
+                    },3000);
                     const request=operation(tx.objectStore(storeName),result=>{value=result;},error=>{failure=error;tx.abort();});
                     if(request){request.onsuccess=()=>{value=request.result;};request.onerror=()=>{failure=request.error;};}
                 } catch(error) {
@@ -102,16 +108,19 @@
         }
         // Keep the original full/previous snapshot intact. Only the small timeline is
         // rewritten on every refresh. Each retained observation has its own IndexedDB key.
-        const hour=3600000,day=24*hour;
+        const hour=3600000,day=24*hour,maxHistoryEntries=256;
+        // Bit order follows the five score columns of the existing packed tuple.
+        const allScores=(1<<PLAYER_SNAPSHOT_SCORES.length)-1;
         function checkedIndex(index,key) {
-            if(index?.schema!==schema || index.key!==key || !Array.isArray(index.entries) || index.entries.length>256)return null;
+            if(index?.schema!==schema || index.key!==key || !Array.isArray(index.entries) || index.entries.length>maxHistoryEntries)return null;
             const entries=[];
             for(const item of index.entries){
                 if(!item || !validTime(item.loadedAt) || !validTime(item.fullLoadedAt) || item.fullLoadedAt>item.loadedAt ||
                     !Number.isInteger(item.count) || item.count<0 || item.count>500000 || typeof item.stats!=='boolean' ||
                     entries.length && entries.at(-1).loadedAt<=item.loadedAt)return null;
-                const {loadedAt,fullLoadedAt,count,stats}=item;
-                entries.push({loadedAt,fullLoadedAt,count,stats});
+                const {loadedAt,fullLoadedAt,count,stats,scoreMask}=item;
+                if(scoreMask!==undefined&&(!Number.isInteger(scoreMask)||scoreMask<0||scoreMask>allScores||Boolean(scoreMask)!==stats))return null;
+                entries.push({loadedAt,fullLoadedAt,count,stats,scoreMask});
             }
             return entries;
         }
@@ -135,7 +144,7 @@
         }
         function observation(rows,loadedAt,fullLoadedAt) {
             const full=loadedAt===fullLoadedAt,ids=new Set();
-            let stats=false;
+            let scoreMask=0;
             if(!Array.isArray(rows) || rows.length>500000)throw new Error('Invalid history roster.');
             // Tuple order is ID, points, ODA, ODD, ODS, OD total and, for full reads,
             // scavenged, plundered, villages, tribe ID. No names, URLs or game context.
@@ -143,23 +152,23 @@
                 if(!row || !validId(row.id) || ids.has(row.id) || row.pending && Object.values(row.pending).some(Boolean))throw new Error('Invalid or duplicate history player.');
                 ids.add(row.id);
                 const values=[row.id];
-                for(const field of PLAYER_SNAPSHOT_SCORES){
+                for(const [i,field] of PLAYER_SNAPSHOT_SCORES.entries()){
                     const value=row[field];
                     if(value!==null && !validSnapshotScore(value))throw new Error('Invalid or incomplete history scores.');
-                    if(value!==null)stats=true;
+                    if(value!==null)scoreMask|=1<<i;
                     values.push(value);
                 }
                 if(full)values.push(row.scavenge,row.loot,row.villages,row.tribe?.id??null);
                 return values;
             });
-            return {meta:{loadedAt,fullLoadedAt,count:data.length,stats},data};
+            return {meta:{loadedAt,fullLoadedAt,count:data.length,stats:Boolean(scoreMask),scoreMask},data};
         }
         function unpack(blob,key,item) {
             const {loadedAt,fullLoadedAt,count}=item,full=loadedAt===fullLoadedAt;
             if(blob?.schema!==schema || blob.key!==key || blob.loadedAt!==loadedAt || blob.fullLoadedAt!==fullLoadedAt ||
                 !Array.isArray(blob.data) || blob.data.length!==count)return null;
             const ids=new Set(),records=[],stats=[];
-            let observed=false;
+            let scoreMask=0;
             for(const values of blob.data){
                 if(!Array.isArray(values) || values.length!==(full?10:6))return null;
                 const id=values[0];
@@ -169,7 +178,7 @@
                 for(const [i,field] of PLAYER_SNAPSHOT_SCORES.entries()){
                     const value=values[i+1];
                     if(value!==null && !validSnapshotScore(value))return null;
-                    if(value!==null)observed=true;
+                    if(value!==null)scoreMask|=1<<i;
                     scores[field]=value;
                 }
                 stats.push(scores);
@@ -184,14 +193,28 @@
                     records.push({id,scavenge,loot,villages,total,rank,tribe:tribe?{id:tribe}:null});
                 }
             }
-            return item.stats===observed?{records,stats,ids}:null;
+            if(item.stats!==Boolean(scoreMask)||item.scoreMask!==undefined&&item.scoreMask!==scoreMask)return null;
+            return {records,stats,ids};
         }
-        function retain(entries,fullLoadedAt,statsLoadedAt) {
+        function retain(entries,fullLoadedAt,statsLoadedAt,previousAt) {
             const keep=new Set([fullLoadedAt,statsLoadedAt]);
-            // Anchor the two timelines separately. Quick scores cannot age out records.
-            for(const full of [true,false]){
-                const buckets=new Set(),latest=full?fullLoadedAt:statsLoadedAt;
-                const source=entries.filter(entry=>full?entry.fullLoadedAt===entry.loadedAt:entry.stats);
+            if(previousAt)keep.add(previousAt);
+            // Quick scores cannot age out records. A score from a different
+            // export cannot fill a gap in a particular category's history.
+            const scores=entries.filter(item=>item.stats);
+            const timelines=[[entries.filter(isFull),fullLoadedAt],[scores,statsLoadedAt]];
+            for(let i=0;i<PLAYER_SNAPSHOT_SCORES.length;i++){
+                const source=scores.filter(item=>item.scoreMask&(1<<i));
+                if(source.length&&source.length!==scores.length)timelines.push([source,statsLoadedAt]);
+            }
+            // Reserve the current comparison windows first in case sparse
+            // categories and legacy observations together hit the index bound.
+            for(const [source,latest] of timelines)for(const days of [1,7,30]){
+                const candidate=source.find(item=>eligible(item.loadedAt,latest,days));
+                if(candidate)keep.add(candidate.loadedAt);
+            }
+            for(const [source,latest] of timelines){
+                const buckets=new Set();
                 let newer=Infinity;
                 for(const [i,entry] of source.entries()){
                     const age=latest-entry.loadedAt;
@@ -208,7 +231,12 @@
                     }
                 }
             }
-            return keep;
+            // Older indexes have only an any-score flag. Keep those existing
+            // compact readings within the horizon without scanning every blob.
+            for(const item of scores){
+                if(item.scoreMask===undefined&&statsLoadedAt-item.loadedAt<=31*day)keep.add(item.loadedAt);
+            }
+            return keep.size<=maxHistoryEntries?keep:new Set([...keep].slice(0,maxHistoryEntries));
         }
         function saveObservation({store,key,entries},next,legacy,previousAt) {
             const additions=new Map([[next.meta.loadedAt,next]]);
@@ -220,8 +248,7 @@
             const combined=entries.filter(item=>!additions.has(item.loadedAt));
             for(const {meta} of additions.values())combined.push(meta);
             combined.sort((a,b)=>b.loadedAt-a.loadedAt);
-            const keep=retain(combined,next.meta.fullLoadedAt,next.meta.loadedAt);
-            if(previousAt)keep.add(previousAt);
+            const keep=retain(combined,next.meta.fullLoadedAt,next.meta.loadedAt,previousAt);
             for(const item of entries)if(!keep.has(item.loadedAt))store.delete([key,item.loadedAt]);
             for(const [time,{meta,data}] of additions){
                 if(keep.has(time))store.put({schema,key,loadedAt:time,fullLoadedAt:meta.fullLoadedAt,data},[key,time]);

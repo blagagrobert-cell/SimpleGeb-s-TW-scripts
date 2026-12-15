@@ -80,16 +80,13 @@
             const next=pageURL(state.type,offset);
             let html;
             for(let attempt=0;;attempt++) {
-            let requestController,timeout,responsePromise,response,slot=false,timedOut=false,retry=null,complete=false;
-            const cancelRequest=()=>requestController.abort();
+            let request,responsePromise,response,slot=false,retry=null;
             try {
                 await scheduleStart(ticket,()=>{
                     activeRequests++;slot=true;
-                    requestController=new AbortController();
-                    runSignal.addEventListener('abort',cancelRequest,{once:true});
-                    timeout=setTimeout(()=>{timedOut=true;cancelRequest();},REQUEST_TIMEOUT_MS);
+                    request=rankingAttempt(runSignal,signal);
                     lastStartedAt=clock();requests++;
-                    try{responsePromise=Promise.resolve(fetchPage(next,{credentials:'same-origin',signal:requestController.signal,redirect:'error'}));}catch(error){responsePromise=Promise.reject(error);}
+                    try{responsePromise=Promise.resolve(fetchPage(next,{credentials:'same-origin',signal:request.signal,redirect:'error'}));}catch(error){responsePromise=Promise.reject(error);}
                     responsePromise.catch(()=>{});
                 });
                 response=await responsePromise;
@@ -101,17 +98,18 @@
                 }
                 if(response.url){let origin;try{origin=new URL(response.url).origin;}catch{throw new Error('Unexpected ranking redirect.');}if(origin!==new URL(url).origin)throw new Error('Unexpected ranking redirect.');}
                 html=await response.text();
-                complete=true;
             } catch(error) {
-                retry=runSignal.aborted?null:recoveryDelay(error,attempt,timedOut);
-                if(retry===null){stop(error);throw error;}
-                ticket.notBefore=clock()+retry;
-                if(error.transientResponse?.status===429||error.transientResponse?.headers?.get?.('Retry-After'))cooldownUntil=Math.max(cooldownUntil,ticket.notBefore);
+                retry=runSignal.aborted?null:recoveryDelay(error,attempt,request?.timedOut);
+                if(retry===null)stop(error);
+                else {
+                    ticket.notBefore=clock()+retry;
+                    if(error.transientResponse?.status===429||error.transientResponse?.headers?.get?.('Retry-After'))cooldownUntil=Math.max(cooldownUntil,ticket.notBefore);
+                }
+                if(request&&!await request.cancelBody(response))stop(error);
+                if(runSignal.aborted)throw error;
             }
             finally {
-                clearTimeout(timeout);
-                runSignal.removeEventListener('abort',cancelRequest);
-                if(!complete){requestController?.abort();try{await response?.body?.cancel?.();}catch{}}
+                request?.close();
                 if(slot){activeRequests--;pump();}
             }
             if(retry===null)break;

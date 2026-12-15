@@ -16,10 +16,10 @@ const records=['Alpha','Beta','Gamma','Delta','No map entry'].map((name,index)=>
     return {id:String(index+1),name,href:url,rank:index+1,tribe:{id:tribe,name:'Tribe '+tribe,href:url},
         points:100,scavenge:total-10,loot:10,total,villages:1,scavengeDate:'today',lootDate:'today',villagesDate:'today'};
 });
-async function openPanel(t,{index=map,origin=village}={}) {
+async function openPanel(t,{index=map,origin=village,player={id:99,ally:5}}={}) {
     const {window}=new JSDOM('<div id="content_value"></div>',{url});
     t.after(()=>window.close());
-    window.game_data={player:{id:99,ally:5},village:origin};
+    window.game_data={player,village:origin};
     let requests=0;
     const unexpected=()=>{requests++;throw Error('Local filtering must not fetch');};
     window.fetch=unexpected;
@@ -189,4 +189,65 @@ test('legacy map data or a missing current village disables distance without dis
         assert.deepEqual(names(),['Beta','Delta']);
         assert.equal(requests(),0);
     }
+});
+
+test('committing a radius after a same-page village change uses the new location without waiting for focus',async t=>{
+    const {panel,field,set,rows,names,requests}=await openPanel(t);
+    const w=panel.ownerDocument.defaultView;
+    field('distance-enabled').click();
+    w.game_data.village={id:8,x:501,y:501};
+    w.history.replaceState({},'',url.replace('village=7','village=8'));
+    set('distance',1);
+    assert.deepEqual(names(),['Alpha']);
+    assert.equal(rows()[0].querySelector('[data-role=distance]').textContent,'0.00');
+    assert.match(field('distance').parentNode.textContent,/501\|501/);
+    w.game_data.village={id:9,x:506,y:408};
+    w.dispatchEvent(new w.PopStateEvent('popstate'));
+    assert.deepEqual(names(),['Delta']);
+    w.game_data.village=null;
+    w.dispatchEvent(new w.Event('focus'));
+    assert.equal(field('distance-enabled').checked,false);
+    assert.deepEqual(names(),records.map(row=>row.name));
+    assert.equal(requests(),0);
+});
+
+for(const mode of ['player','sitter'])test('a same-page '+mode+' switch removes all personal ranking markers and disables jump actions',async t=>{
+    const {panel:current,requests}=await openPanel(t,{player:{id:2,ally:5}});
+    const w=current.ownerDocument.defaultView;
+    const go=current.querySelector('[data-action=self]');
+    const markers=()=>current.querySelectorAll('[data-role=ranking-table] tr:is(.lit,.lit2)');
+    const continents=()=>current.querySelector('[data-field=continent]').textContent;
+    assert.ok(markers().length>0);assert.equal(go.disabled,false);
+    assert.match(continents(),/\(you\)/);
+    if(mode==='player')w.game_data.player={id:3,ally:9};
+    else w.history.replaceState({},'',url+'&t=22');
+    if(mode==='player')go.click();
+    else w.dispatchEvent(new w.Event('focus'));
+    assert.equal(go.disabled,true);
+    assert.equal(markers().length,0);
+    assert.doesNotMatch(continents(),/\(you\)/);
+    assert.doesNotMatch(w.document.activeElement.getAttribute('aria-label')||'',/Your player/);
+    const view=current.querySelector('[data-field=view]');
+    view.value='tribes';view.dispatchEvent(new w.Event('change'));
+    assert.equal(go.disabled,true);
+    assert.equal(markers().length,0);
+    assert.equal(requests(),0);
+});
+
+test('changing a village without navigation updates an idle distance table on the local clock',async t=>{
+    const {panel,field,names,requests}=await openPanel(t);
+    const w=panel.ownerDocument.defaultView;
+    const schedule=w.setTimeout.bind(w);
+    let check;
+    t.mock.method(w,'setTimeout',(fn,delay,...args)=>{
+        if(delay===1000)check=fn;
+        return schedule(fn,delay,...args);
+    });
+    field('distance-enabled').click();
+    assert.deepEqual(names(),['Beta','Gamma','Delta']);
+    w.game_data.village={id:8,x:501,y:501};
+    assert.equal(typeof check,'function');
+    check();
+    assert.deepEqual(names(),['Alpha']);
+    assert.equal(requests(),0);
 });

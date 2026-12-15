@@ -271,6 +271,56 @@ test('legacy personal ranges remain usable while inconsistent category times fai
  }
 });
 
+test('cancel and failure retain the last same-day native score without saving it',async t=>{
+ for(const cancel of [true,false]){
+  let reject;
+  const options={result:new Promise((_,no)=>{reject=no;})};
+  const f=fixture(t,library,options),p=f.mount();
+  const loading=act(p,'refresh-today').onclick();
+  f.w.document.getElementById('serverTime').textContent='10:00:00';
+  if(cancel)act(p,'cancel').click();
+  reject(Error('Offline'));await loading;
+  assert.deepEqual(values(p),['—','—','—','5']);
+  assert.match(status(p),/On page.*09:17:00/);
+  assert.match(status(p),cancel?/cancelled/:/Offline/);
+  assert.equal(f.w.localStorage.length,0);
+ }
+});
+
+test('a failed personal reread keeps an unsaved complete reading with its original age',async t=>{
+ let now=Date.now();t.mock.method(Date,'now',()=>now);
+ const options={},f=fixture(t,development,options);
+ Object.defineProperty(f.w,'localStorage',{get(){throw Error('Storage disabled');}});
+ const p=f.mount();
+ await act(p,'refresh-today').onclick();
+ options.fail=true;now+=12*60000;
+ await act(p,'refresh-today').onclick();
+ assert.deepEqual(values(p),['150','110','0','40']);
+ assert.match(status(p),/09:05:00–09:05:04.*Offline/);
+ assert.equal(p.querySelector('[data-role=personal-today] [data-age]').textContent,'12m');
+});
+
+test('a cancelled read cannot bring back a native reading from another server day',async t=>{
+ let reject;
+ const f=fixture(t,library,{result:new Promise((_,no)=>{reject=no;})}),p=f.mount();
+ const loading=act(p,'refresh-today').onclick();
+ f.w.document.getElementById('serverDate').textContent='16/12/2026';
+ act(p,'cancel').click();reject(Error('Cancelled'));await loading;
+ assert.deepEqual(values(p),['—','—','—','—']);
+});
+
+test('a changed native category replaces a standalone score without inventing a full reading',async t=>{
+ const f=fixture(t,library),p=f.mount();
+ const select=f.w.document.querySelector('#content_value > select');
+ select.add(new f.w.Option('Villages','loot_vil'));select.value='loot_vil';
+ f.w.history.replaceState({},'',base+'&type=loot_vil');
+ f.w.document.querySelector('#content_value > p').outerHTML='<p>My score today: <b>12</b></p>';
+ await tick();
+ assert.deepEqual(values(p),['—','—','12','—']);
+ assert.equal(f.w.localStorage.length,0);
+ assert.deepEqual(f.calls,[]);
+});
+
 test('a rejected abort after Cancel does not clear a newer queued native score',async t=>{
  let reject;
  const options={result:new Promise((_,no)=>{reject=no;})};
@@ -312,6 +362,29 @@ test('switching account or sitter between launches cannot relabel a previous nat
   assert.deepEqual(values(p),['—','—','—','9']);
   assert.deepEqual(f.calls,[]);
   assert.equal(f.w.localStorage.length,0);
+ }
+});
+
+test('a rejected native score cannot be replayed under the original identity on relaunch',async t=>{
+ for(const change of [id=>({player:id,url:base}),id=>({player:42,url:id===42?base:base+'&t=89'})]){
+  const f=fixture(t,development),first=f.mount();
+  const switchTo=id=>{
+   const next=change(id);
+   f.w.game_data.player={id:next.player,name:'Player '+next.player};
+   f.w.history.replaceState({},'',next.url);
+  };
+  const label=f.w.document.querySelector('#content_value > p b');
+  switchTo(43);label.textContent='86';await tick();
+  assert.match(status(first),/context changed/i);
+  f.close();switchTo(42);
+  const p=f.mount(library);
+  assert.deepEqual(values(p),['—','—','—','—']);
+  label.textContent='86';await tick();
+  assert.deepEqual(values(p),['—','—','—','—']);
+  label.textContent='9';await tick();
+  assert.deepEqual(values(p),['—','—','—','9']);
+  assert.equal(f.w.localStorage.length,0);
+  assert.deepEqual(f.calls,[]);
  }
 });
 

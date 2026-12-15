@@ -29,7 +29,7 @@
         }
         const summary=add('div',undefined,mast);summary.dataset.role='status-line';
         const statusCopy=add('div',undefined,summary);statusCopy.dataset.role='status-copy';
-        const status=add('span','Ready. Load rankings to calculate totals.',statusCopy);status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+        const status=add('span','',statusCopy);status.setAttribute('role','status');status.setAttribute('aria-live','polite');
         const worldStatus=add('span',undefined,buttons);worldStatus.dataset.role='world-refresh';worldStatus.style.cssText=`display:${EDITION.worldRefreshInterval?'block':'none'};font-size:90%;`;worldStatus.hidden=!EDITION.worldRefreshInterval;buttons.prepend(worldStatus);
         const snapshotInfo=add('span',undefined,statusCopy);snapshotInfo.dataset.role='snapshot';snapshotInfo.hidden=true;snapshotInfo.style.display='none';
         const historyBar=add('div',undefined,mast);historyBar.dataset.role='history-bar';historyBar.hidden=true;
@@ -112,9 +112,13 @@
         let renderedContinentIndex,renderedOrigin,distances=null;
         const coordinate=value=>/^([0-9]{1,3})$/.test(String(value))?Number(value):NaN;
         const validRadius=()=>Number.isFinite(radius.valueAsNumber)&&radius.validity.valid;
-        const updateContinents=()=>{
+        const activeVillage=()=>{
             const village=window.game_data?.village,x=coordinate(village?.x),y=coordinate(village?.y);
             const origin=Number.isInteger(x)&&Number.isInteger(y)?x+'|'+y:'';
+            return {x,y,origin};
+        };
+        const updateContinents=()=>{
+            const {x,y,origin}=activeVillage();
             const distanceAvailable=Boolean(origin&&continentIndex?.positions);
             if(renderedContinentIndex!==continentIndex||origin!==renderedOrigin){
                 renderedOrigin=origin;distances=null;
@@ -152,7 +156,8 @@
         requestInterval.onchange=()=>{const value=Number(requestInterval.value);if(!controller&&!todayController&&!continentController&&!editionControls.busy&&EDITION.delayOptions.includes(value)){requestDelay=value;saveSettings();}requestInterval.value=String(requestDelay);};
         maximumRequests.onchange=()=>{const value=Number(maximumRequests.value);if(!controller&&!todayController&&!continentController&&!editionControls.busy&&EDITION.concurrencyOptions.includes(value)){requestMaximum=value;saveSettings();}maximumRequests.value=String(requestMaximum);};
         const queries={players:'',tribes:''},drafts={players:'',tribes:''};
-        const viewer=window.game_data?.player,currentURL=window.location.href;
+        const currentURL=window.location.href;
+        let viewer=window.game_data?.player;
         const settingsURL=new URL(currentURL),settingsWorld=/^[a-z0-9_-]{1,40}$/i.test(window.game_data?.world||'')?window.game_data.world:settingsURL.hostname;
         const settingsKey=`${EDITION.settingsNamespace}:${settingsURL.origin}:${settingsWorld}`;
         let savedSettings=null;
@@ -173,7 +178,7 @@
         add('summary','Comparison info',comparisonInfo).style.cursor='pointer';const comparisonText=add('p',undefined,comparisonInfo);comparisonText.style.margin='4px 0';
         todayHeading.append(todayRefresh);
         const todayCache=createTodayCache(window,settingsWorld);
-        let pendingPageScore=null,todayContextExpired=false;
+        let pendingPageScore=null,priorToday=null,todayContextExpired=false;
         let todayReadAt=null,todayEnabled=nativeTodayContext,todayData=null,todayPhase='idle',todayReason='',todayCells=null;
         const updateToday=()=>{
             if(todayEnabled&&!todayCells){
@@ -214,19 +219,25 @@
             todayRefresh.disabled=true;
             if(!todayContextExpired){
                 todayContextExpired=true;
+                invalidateNativeToday(document);
                 todayController?.abort();
-                pendingPageScore=null;todayData=null;todayReadAt=null;
+                pendingPageScore=null;priorToday=null;todayData=null;todayReadAt=null;
                 todayPhase='unavailable';todayReason='Player context changed. Reload the page.';
                 todayAge.hidden=true;todayAge.textContent='';todayAge.removeAttribute('aria-label');
                 if(todayCells)todayCells[0].element.parentElement.cells[0].textContent='—';
                 updateToday();
+                clearViewer();
             }
             return false;
         };
         const mergePageScore=(data,part)=>{
             const key={loot_res:'loot',loot_vil:'villages',scavenge:'scavenge'}[part.type];
             if(!key)return data;
-            if(!data||data.date<part.date)return {[key]:part.value,date:part.date,time:part.time,pageOnly:true};
+            // A standalone label belongs to its current category. Switching
+            // categories must not assemble a complete row out of page fragments.
+            if(!data||data.date<part.date||data.pageOnly&&data.date===part.date&&!Object.hasOwn(data,key)){
+                return {[key]:part.value,date:part.date,time:part.time,pageOnly:true};
+            }
             if(data.date!==part.date||part.time<personalTime(data,key))return data;
             const next={...data,[key]:part.value};
             if(validSnapshotScore(next.loot)&&validSnapshotScore(next.scavenge)){
@@ -243,8 +254,14 @@
         const setToday=(phase,data=null,reason='')=>{
             if(!checkTodayContext())return;
             const now=Date.now(),day=serverDay(document);
-            if(phase==='loading')pendingPageScore=null;
-            else if(phase==='ready'&&day&&day!==data.date){
+            // Only an interrupted read can restore the in-memory display. Never
+            // revive it after a rejected server day or a superseding tab write.
+            const fallback=phase==='unavailable'&&day&&priorToday?.data.date===day?priorToday:null;
+            let retainedAt=null;
+            if(phase==='loading'){
+                priorToday=todayPhase==='ready'?{data:todayData,readAt:todayReadAt}:null;
+                pendingPageScore=null;
+            }else if(phase==='ready'&&day&&day!==data.date){
                 phase='unavailable';data=null;reason='Server day changed. Use Refresh today.';
             }else if(phase==='ready'&&!data.cached&&!data.pageOnly){
                 const result=todayCache.save(data,now);
@@ -254,8 +271,11 @@
             }
             if(phase==='unavailable'){
                 const saved=todayCache.read();
-                if(saved){phase='ready';data={...saved,cached:true};}
+                if(fallback&&(!saved||!fallback.data.cached&&fallback.readAt>saved.readAt)){
+                    phase='ready';data=fallback.data;retainedAt=fallback.readAt;
+                }else if(saved){phase='ready';data={...saved,cached:true};}
             }
+            if(phase!=='loading')priorToday=null;
             // A live change may have arrived while another category was pending.
             // Apply it to the display only, after handling the complete reading.
             if(pendingPageScore&&pendingPageScore.date===day){
@@ -265,7 +285,7 @@
             pendingPageScore=null;
             if(phase==='ready')todayEnabled=true;
             todayPhase=phase;todayData=data;todayReason=reason;
-            todayReadAt=phase==='ready'&&!data.pageOnly?(data.cached?data.readAt:now):null;
+            todayReadAt=phase==='ready'&&!data.pageOnly?(retainedAt??(data.cached?data.readAt:now)):null;
             todayAge.hidden=!todayReadAt;
             if(todayReadAt)updateAge(todayAge,'',todayReadAt,now);
             updateToday();
@@ -300,7 +320,14 @@
                 aborted(signal);
             }
         };
-        const ownTribe=viewer?.ally!=null && /^[1-9]\d*$/.test(String(viewer.ally))?String(viewer.ally):null;
+        let ownTribe=viewer?.ally!=null && /^[1-9]\d*$/.test(String(viewer.ally))?String(viewer.ally):null;
+        function clearViewer(){
+            // Never reuse a previous account's highlighted rows, self jump or
+            // ownership labels after the personal data context has expired.
+            viewer=null;ownTribe=null;
+            rowCache=null;tribeOptionsState=null;renderedContinentIndex=undefined;
+            if(panel.isConnected)render();
+        }
         let selectedTribe=savedSettings?savedSettings.selectedTribe:ownTribe||'';
         const saveSettings=()=>{
             try{window.localStorage.setItem(settingsKey,JSON.stringify({version:1,pageSize,view:viewName,comparison:compare.value,tribeOnly,selectedTribe,includeVillages:includeVillages.checked,requestDelay,requestMaximum}));}
@@ -340,14 +367,16 @@
         const refreshReport=createRefreshReport(window,add,statusCopy,settings);
         const modeMatches=()=>lastComplete?.includeVillages===includeVillages.checked;
         const quickReady=()=>!restoring&&modeMatches()&&lastComplete.saved&&lastComplete.rows.length>0;
-        const worldBlocked=()=>worldGatePending||worldGateError!==''||Date.now()<worldNextAllowedAt;
+        // Finish restoring the fallback before offering an hourly collection.
+        const waitingForSnapshot=()=>Boolean(EDITION.worldRefreshInterval&&restoring);
+        const worldBlocked=()=>waitingForSnapshot()||worldGatePending||worldGateError!==''||Date.now()<worldNextAllowedAt;
         const approved=action=>!EDITION.worldRefreshInterval||confirmCollection(window,action,includeVillages.checked);
         function updateClock(){
             const now=Date.now();
             if(EDITION.worldRefreshInterval){
                 const remaining=worldNextAllowedAt-now;
                 const text=worldGatePending?'Checking world refresh…':worldGateError||
-                    (remaining>0?'Refresh in '+formatRemaining(remaining):'Refresh ready');
+                    (remaining>0?'Refresh in '+formatRemaining(remaining):waitingForSnapshot()?'Reading saved rankings…':'Refresh ready');
                 if(worldStatus.textContent!==text)worldStatus.textContent=text;
                 worldStatus.dataset.state=worldGateError?'error':remaining>0?'waiting':'ready';
             }
@@ -388,10 +417,11 @@
             const remaining=worldNextAllowedAt-Date.now();
             worldTimer=window.setTimeout(()=>{
                 if(!panel.isConnected)return;
+                if(distanceEnabled.checked&&viewName==='players')syncVillage();
                 if(remaining>0&&Date.now()>=worldNextAllowedAt)updateActions();
                 else updateClock();
                 scheduleWorldAvailability();
-            },remaining>0?Math.min(remaining,1000):30000);
+            },remaining>0?Math.min(remaining,1000):distanceEnabled.checked&&viewName==='players'?1000:30000);
         }
         let gateRead=0;
         async function readWorldAvailability(){
@@ -495,6 +525,7 @@
             radiusTimer=null;
         };
         const render=()=>{
+            if(!todayContextExpired&&!checkTodayContext())return;
             cancelRadius();
             renderedRadius=radius.value;updateRadiusRows=null;
             const previousSearch=search;
@@ -680,7 +711,11 @@
                 if(self.disabled)self.title=viewerHidden?`${isTribe?'Your tribe':'Your player'} is hidden by the current filters.`:isTribe?(!viewer?.ally||String(viewer.ally)==='0'?'Current tribe identity is unavailable.':preview?'Your tribe has not loaded yet.':'Your tribe is not listed in these records.'):(viewer?.id==null?'Current player identity is unavailable.':preview?'Your player has not loaded yet.':'Your player is not listed in these records.');
             }
             updateSelf();
-            self.onclick=()=>{if(viewerIndex<0)return;const row=navigate(Math.floor(viewerIndex/pageSize));row?.scrollIntoView?.({block:'center',behavior:'smooth'});row?.focus({preventScroll:true});};
+            self.onclick=()=>{
+                if(!checkTodayContext()||viewerIndex<0)return;
+                const row=navigate(Math.floor(viewerIndex/pageSize));
+                row?.scrollIntoView?.({block:'center',behavior:'smooth'});row?.focus({preventScroll:true});
+            };
             if(search.value!==drafts[viewName])search.value=drafts[viewName];search.placeholder=isTribe?'Tribe tag':'Player or tribe';clearSearch.disabled=!drafts[viewName]&&!queries[viewName]&&!columns.hasFilters(viewName);
             const error=add('span','',controls);error.dataset.role='page-error';error.setAttribute('role','alert');
             jump.noValidate=true;jump.onsubmit=event=>{event.preventDefault();const value=Number(input.value);if(!input.value.trim()||!Number.isInteger(value)||value<1||value>pages){error.textContent=` Enter a whole page number between 1 and ${pages}.`;return;}navigate(value-1);};
@@ -688,7 +723,7 @@
             // Keep the sorted/filtered list, heading controls and table attached
             // when only the page or page size changes.
             function navigate(target,resized=false){
-                if(!table.isConnected)return;
+                if(!table.isConnected||syncVillage())return;
                 columns.close();dates.hide();error.textContent='';
                 if(resized)pages=Math.max(1,Math.ceil(entries.length/pageSize));
                 target=Math.max(0,Math.min(pages-1,target));
@@ -721,11 +756,11 @@
         continentSelect.onchange=()=>{selectedContinent=continentSelect.value;page=0;render();};
         distanceEnabled.onchange=()=>{
             page=0;render();
-            if(!radius.disabled){radius.focus();radius.select();}
+            if(!radius.disabled){scheduleWorldAvailability();radius.focus();radius.select();}
         };
         const flushRadius=()=>{
             cancelRadius();
-            if(panel.isConnected&&!radius.disabled&&radius.value!==renderedRadius)updateRadiusRows?.();
+            if(panel.isConnected&&!syncVillage()&&!radius.disabled&&radius.value!==renderedRadius)updateRadiusRows?.();
         };
         radius.oninput=()=>{
             cancelRadius();
@@ -735,7 +770,11 @@
         radius.onchange=flushRadius;
         radius.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();flushRadius();}};
         tribeSelect.onchange=()=>{selectedTribe=tribeSelect.value;page=0;saveSettings();render();};
-        view.onchange=()=>{if(model&&model.datasets[view.value]){viewName=view.value;page=0;saveSettings();render();}};
+        view.onchange=()=>{
+            if(!model||!model.datasets[view.value])return;
+            viewName=view.value;page=0;saveSettings();render();
+            if(!radius.disabled)scheduleWorldAvailability();
+        };
         let comparisonEpoch=0;
         function applyComparison(){
             const target=model,version=++comparisonEpoch;
@@ -994,11 +1033,13 @@
         let opening=true;
         // The document may outlive a player or sitter switch. Do not reuse the
         // old native score on relaunch. A changed native score is still eligible.
-        const nativeOwner=Symbol.for('sg-combined-records:native-owner:v1');
+        let needsChange=document[nativeOwner]&&!document[nativeOwner]();
+        if(needsChange)invalidateNativeToday(document);
         const stopObservation=observePageToday(window,panel,(part,replayed)=>{
             // A placeholder can resolve after opening with the same old value.
             const initial=opening||replayed;
-            if(!checkTodayContext()||initial&&document[nativeOwner]&&!document[nativeOwner]())return;
+            if(!checkTodayContext())return false;
+            if(needsChange){needsChange=false;return false;}
             document[nativeOwner]=todayCache.sameContext;
             if(!initial||todayPhase==='idle')acceptPageScore(part);
         });
@@ -1038,7 +1079,7 @@
                 if(!current())return;
                 // The selected mode can be an empty preference for the next Full
                 // Refresh. Continue synchronizing the ranking still on screen.
-                const fallback=lastComplete?.includeVillages??false;
+                const fallback=lastComplete?.includeVillages??!requested;
                 if(!cleanup&&(startup||fromTab)&&!saved&&!unsavedRankings.has(requested)&&requested!==fallback){
                     requested=fallback;
                     saved=await cache.read(currentURL,{includeVillages:requested});
@@ -1058,6 +1099,9 @@
                 }else if(saved)unsavedRankings.delete(requested);
                 if(!saved)return;
                 if(lastComplete&&lastComplete.includeVillages===(saved.includeVillages!==false)){
+                    // A cleanup queued during Full Refresh may predate the new
+                    // snapshot. Trust its committed previous reading on reread.
+                    if(cleanup==='scoped'&&saved.previous?.loadedAt!==lastComplete.previous?.loadedAt)refreshHistory=true;
                     const full=saved.loadedAt-lastComplete.loadedAt;
                     const scores=(saved.quick?.loadedAt||saved.loadedAt)-(lastComplete.statsLoadedAt||lastComplete.loadedAt);
                     if(full<0||full===0&&(scores<0||scores===0&&!refreshHistory))return;
@@ -1070,7 +1114,15 @@
                     notice(`Saved rankings unavailable: ${error.message}. Manual loading is still available.`);
                 }
             }
-            finally{if(version===restoreVersion){restoring=false;if(panel.isConnected)updateActions();}}
+            finally{
+                if(version===restoreVersion){
+                    restoring=false;
+                    if(panel.isConnected){
+                        if(!status.textContent)status.textContent='Load rankings to calculate totals.';
+                        updateActions();
+                    }
+                }
+            }
         };
         includeVillages.onchange=()=>{if(isBusy())return;saveSettings();epoch++;updateSnapshotInfo();restoreCached();};
         diagnostics.clear.onclick=async()=>{
@@ -1130,12 +1182,21 @@
             pendingSync.add(type==='full'||type==='quick'?'scores':type);
             syncTabs();
         });
+        function syncVillage(){
+            if(!panel.isConnected||activeVillage().origin===renderedOrigin)return false;
+            page=0;render();return true;
+        }
+        function onNavigation(){
+            if(!panel.isConnected)return;
+            checkTodayContext();syncVillage();
+        }
         function onFocus(){
             if(!panel.isConnected)return;
             readWorldAvailability();syncTabs();
-            const old=renderedOrigin;updateContinents();
-            if(renderedOrigin!==old)render();
+            syncVillage();
         }
+        window.addEventListener('popstate',onNavigation);
+        window.addEventListener('hashchange',onNavigation);
         window.addEventListener('focus',onFocus);
         let disposed=false;
         const dispose=()=>{
@@ -1145,6 +1206,8 @@
             if(worldTimer!==null)window.clearTimeout(worldTimer);
             worldTimer=null;cancelRadius();tabs.close();refreshReport.close();tableFit.close();stopToday?.();
             window.removeEventListener('focus',onFocus);
+            window.removeEventListener('popstate',onNavigation);
+            window.removeEventListener('hashchange',onNavigation);
             lifetime?.disconnect();
         };
         // A game page can replace the content container without clicking Close.

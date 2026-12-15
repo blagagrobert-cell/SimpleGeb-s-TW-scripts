@@ -362,3 +362,69 @@ test('a partial ranking response leaves a specific failure reason after reopenin
     assert.deepEqual(calls,['/game.php']);
     assert.equal(action(p,'refresh').disabled,true);
 });
+
+for(const [name,source] of [['development',development],['Library',library]]){
+    test(name+' waits for the saved ranking before allowing a full refresh to spend the hour',async t=>{
+        const {w,cache,gate,calls}=await fixture(t,source,{fail:()=>429});
+        let release,confirms=0;
+        w.confirm=()=>{confirms++;return true;};
+        const read=cache.read;
+        cache.read=async(...args)=>{
+            const snapshot=await read(...args);
+            await new Promise(resolve=>{release=resolve;});
+            return snapshot;
+        };
+        source.mount(w,cache);
+        const p=w.document.getElementById('sg-combined-records');
+        await until(()=>release&&!role(p,'world-refresh').textContent.includes('Checking world'));
+        assert.ok(action(p,'load').disabled);
+        await action(p,'load').onclick();
+        assert.equal(confirms,0);
+        assert.equal((await gate.read()).nextAllowedAt,0);
+        assert.deepEqual(calls,[]);
+        release();
+        await until(()=>!action(p,'refresh').disabled&&!action(p,'refresh').hidden);
+        await action(p,'refresh').onclick();
+        assert.equal(confirms,1);
+        assert.deepEqual(calls,['/game.php']);
+        assert.equal(role(p,'player-points').textContent,'30');
+        assert.equal((await gate.read()).nextAllowedAt,stamp+hour);
+    });
+}
+
+test('reopening with Villages off restores an available Villages-on ranking and keeps the selected preference',async t=>{
+    const {open,calls}=await fixture(t,library);
+    const toggle=p=>p.querySelector('[data-field=include-villages]');
+    let p=await open();
+    await action(p,'quick-refresh').onclick();
+    toggle(p).checked=false;
+    await toggle(p).onchange();
+    assert.equal(role(p,'player-points').firstChild.textContent,'152');
+    p=await open();
+    assert.equal(toggle(p).checked,false);
+    assert.match(role(p,'snapshot').textContent,/Villages on.*Next refresh: village counts not loaded/);
+    assert.equal(role(p,'player-points').firstChild.textContent,'152');
+    assert.equal(action(p,'quick-refresh').disabled,true);
+    assert.equal(calls.length,6);
+});
+
+test('a blocked ranking read times out without losing the saved snapshot or spending the hour',async t=>{
+    const {w,cache,calls,gate}=await fixture(t,library);
+    const transaction=IDBDatabase.prototype.transaction;
+    const schedule=w.setTimeout.bind(w);
+    let reading=false;
+    const hook=t.mock.method(IDBDatabase.prototype,'transaction',function(...args){
+        const tx=transaction.apply(this,args);
+        if(this.name==='sg-combined-ranking-cache'&&args[1]==='readonly')reading=true;
+        return tx;
+    });
+    const timer=t.mock.method(w,'setTimeout',(fn,delay,...args)=>{
+        if(reading&&delay===3000)queueMicrotask(fn);
+        return schedule(fn,delay,...args);
+    });
+    try{await assert.rejects(cache.read(base),/read timed out/i);}
+    finally{timer.mock.restore();hook.mock.restore();}
+    assert.equal((await cache.read(base)).loadedAt,old);
+    assert.deepEqual(calls,[]);
+    assert.equal((await gate.read()).nextAllowedAt,0);
+});

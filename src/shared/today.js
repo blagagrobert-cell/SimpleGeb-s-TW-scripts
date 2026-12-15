@@ -142,17 +142,23 @@
         const part={type,value:parseScore(score.textContent),date,time};
         return {part,score,date};
     }
+    const nativeOwner=Symbol.for('sg-combined-records:native-owner:v1');
+    const nativeReading=Symbol.for('sg-combined-records:native-reading:v1');
+    function invalidateNativeToday(document){
+        // The markup may still belong to the previous account, even after
+        // switching back. Wait for a new number before attributing it again.
+        document[nativeOwner]=()=>false;
+        delete document[nativeReading];
+    }
     function observePageToday(window,panel,callback) {
-        const document=window.document,select=personalRankingSelect(document);
-        if(!select||panel.contains(select)||!TYPES.includes(select.value))return ()=>{};
-        // A category selection alone is not evidence that the game replaced the score.
-        const type=select.value;
+        const document=window.document;
         // A new launch may see the same markup with a later clock or a different
         // selection. Keep the last reading on this document only, never in storage.
         const pageDay=Symbol.for('sg-combined-records:native-day:v1');
-        const pageReading=Symbol.for('sg-combined-records:native-reading:v1');
-        let last;
+        let last,unconfirmed;
         return observeNativeLabel(window,panel,()=>{
+            const select=personalRankingSelect(document),type=select?.value;
+            if(!TYPES.includes(type)||panel.contains(select))return null;
             let reading;
             try {reading=readPersonalToday(document,type,true);}
             catch {return null;}
@@ -162,17 +168,27 @@
             if(document[pageDay]!==date)return null;
             const label=score.parentElement;
             if(!part)return label;
-            const previous=document[pageReading];
-            if(!last&&previous?.value===part.value){
-                if(previous.type!==type)return label;
-                last=previous;
-                callback({...previous},true);
+            // A browser can restore a different select value before the game
+            // replaces the score. Require a matching URL when it names a
+            // category and a changed number before trusting a new selection.
+            const urlType=new URL(window.location.href).searchParams.get('type');
+            const initial=select.querySelector('option[selected]')?.value??(urlType||select.options[0]?.value);
+            const previous=last||document[nativeReading];
+            const changed=last?last.value!==part.value:unconfirmed!==undefined&&unconfirmed!==part.value;
+            const staleCategory=previous&&previous.type!==type&&previous.value===part.value;
+            const restoredSelection=initial&&initial!==type&&previous?.type!==type&&!changed;
+            if(urlType&&urlType!==type||unconfirmed===part.value||staleCategory||restoredSelection){
+                unconfirmed=part.value;
                 return label;
             }
+            unconfirmed=undefined;
             // Reformatting a number or advancing the clock cannot make an old score newer.
-            if(!last||(part.date===last.date&&part.time>=last.time&&part.value!==last.value)){
-                document[pageReading]=last={...part};
-                callback(part);
+            if(previous&&part.time<previous.time)return label;
+            if(previous?.value===part.value){
+                if(!last){last=previous;callback({...previous},true);}
+            }else{
+                last={...part};
+                if(callback(part)!==false)document[nativeReading]=last;
             }
             return label;
         });
@@ -213,17 +229,15 @@
             let html,notBefore=0;
             try{
                 for(let attempt=0;;attempt++){
-                let requestController,timeout,responsePromise,response,timedOut=false,retry=null,complete=false;
-                const cancelRequest=()=>requestController.abort();
+                let request,responsePromise,response,retry=null;
                 const start=startGate.then(async()=>{
                     aborted(runSignal);
                     while(true){const remaining=Math.max(lastStartedAt===null?0:delay-(clock()-lastStartedAt),cooldownUntil-clock(),notBefore-clock());if(remaining<=0)break;await wait(remaining,runSignal);aborted(runSignal);}
                     aborted(runSignal);
-                    requestController=new AbortController();runSignal.addEventListener('abort',cancelRequest,{once:true});
-                    timeout=setTimeout(()=>{timedOut=true;cancelRequest();},REQUEST_TIMEOUT_MS);
+                    request=rankingAttempt(runSignal,signal);
                     const next=gameURL(url,{screen:'ranking',mode:'in_a_day',type,offset:0});
                     lastStartedAt=clock();
-                    try{responsePromise=Promise.resolve(fetchPage(next,{credentials:'same-origin',redirect:'error',cache:'no-store',signal:requestController.signal}));}catch(error){responsePromise=Promise.reject(error);}
+                    try{responsePromise=Promise.resolve(fetchPage(next,{credentials:'same-origin',redirect:'error',cache:'no-store',signal:request.signal}));}catch(error){responsePromise=Promise.reject(error);}
                     responsePromise.catch(()=>{});
                 });
                 startGate=start;
@@ -234,14 +248,17 @@
                     if(partialRankingResponse(response))throw new Error('Today values unavailable: partial ranking response.');
                     if(response.url){let origin;try{origin=new URL(response.url).origin;}catch{throw new Error('Unexpected today ranking redirect.');}if(origin!==new URL(url).origin)throw new Error('Unexpected today ranking redirect.');}
                     html=await response.text();
-                    complete=true;
                 }catch(error){
-                    retry=runSignal.aborted?null:recoveryDelay(error,attempt,timedOut);
-                    if(retry===null){stop(error);throw error;}
-                    notBefore=clock()+retry;
-                    if(error.transientResponse?.status===429||error.transientResponse?.headers?.get?.('Retry-After'))cooldownUntil=Math.max(cooldownUntil,notBefore);
+                    retry=runSignal.aborted?null:recoveryDelay(error,attempt,request?.timedOut);
+                    if(retry===null)stop(error);
+                    else{
+                        notBefore=clock()+retry;
+                        if(error.transientResponse?.status===429||error.transientResponse?.headers?.get?.('Retry-After'))cooldownUntil=Math.max(cooldownUntil,notBefore);
+                    }
+                    if(request&&!await request.cancelBody(response))stop(error);
+                    if(runSignal.aborted)throw error;
                 }
-                finally{clearTimeout(timeout);runSignal.removeEventListener('abort',cancelRequest);if(!complete){requestController?.abort();try{await response?.body?.cancel?.();}catch{}}}
+                finally{request?.close();}
                 if(retry===null)break;
                 }
                 aborted(runSignal);values.set(type,parsePersonalToday(parseHTML(html),type));

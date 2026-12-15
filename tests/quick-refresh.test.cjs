@@ -388,6 +388,26 @@ test('a local cleanup installs a newer Quick reading missed by this tab',async t
  assert.equal(read(p,'points-change'),'+50');
  assert.deepEqual(calls,[]);
 });
+test('a cleanup queued during Full Refresh preserves the newly committed comparison',async t=>{
+ t.mock.method(Date,'now',()=>stamp+2*hour);
+ const db=new IDBFactory(),other=open(t,library,db);
+ let release,channel;
+ const {w,mount,cache}=open(t,development,db,{loader:()=>new Promise(resolve=>{release=()=>resolve([row(152)]);})});
+ w.BroadcastChannel=class{constructor(){channel=this;}postMessage(){}close(){}};
+ await seed(cache);
+ const p=mount();
+ p.querySelector('[data-role=settings]').open=true;
+ await until(()=>!action(p,'clear-history').disabled&&!action(p,'refresh').disabled);
+ const loading=action(p,'refresh').onclick();
+ await until(()=>!!release);
+ await other.cache.clearHistory(base,{fullLoadedAt:stamp});
+ channel.onmessage({data:'cleanup:villages'});
+ release();await loading;
+ await until(()=>read(p,'local-storage').includes('2 readings')&&!action(p,'clear-history').disabled);
+ assert.equal((await cache.read(base)).previous.loadedAt,stamp);
+ assert.equal(read(p,'total-change'),'+52');
+ assert.equal(read(p,'points-change'),'+52');
+});
 test('a committed cleanup invalidates displayed deltas even when cache readback fails',async t=>{
  const {cache,mount}=open(t,library);
  await seed(cache);

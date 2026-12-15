@@ -143,6 +143,41 @@ test('partial Today responses are released without parsing an otherwise valid pa
     }
 });
 
+test('a restored selection cannot reclassify the score from the initial ranking page',async t=>{
+    for(const [explicitType,marked] of [[true,true],[false,true],[false,false]]){
+        const {window,watch,find,parts}=page(t);
+        if(!explicitType)window.history.replaceState({},'','?screen=ranking&mode=in_a_day');
+        if(!marked)find('option[selected]').removeAttribute('selected');
+        find('select').value='loot_vil';
+        const stop=watch();
+        find('p b').textContent='1,200';
+        await tick();
+        assert.deepEqual(parts,[]);
+        if(explicitType){
+            find('p b').textContent='1201';await tick();
+            assert.deepEqual(parts,[],'the URL still identifies another category');
+            window.history.replaceState({},'','?screen=ranking&mode=in_a_day&type=loot_vil');
+        }
+        find('p b').textContent='13';await tick();
+        assert.deepEqual(parts.map(({type,value})=>[type,value]),[['loot_vil',13]]);
+        stop();
+    }
+});
+
+test('a native category switch requires a new score and follows subsequent updates',async t=>{
+    const {window,watch,find,parts}=page(t);
+    const stop=watch();
+    find('select').value='loot_vil';
+    window.history.replaceState({},'','?screen=ranking&mode=in_a_day&type=loot_vil');
+    find('p').outerHTML='<p>My score today: <b>1,200</b></p>';
+    await tick();
+    assert.equal(parts.length,1);
+    find('p b').textContent='17';await tick();
+    find('p b').textContent='18';await tick();
+    assert.deepEqual(parts.map(({type,value})=>[type,value]),[['scavenge',1200],['loot_vil',17],['loot_vil',18]]);
+    stop();
+});
+
 test('unverified markup, category changes and detached panels cannot publish a personal score',async t=>{
     for(const markup of ['','<p>My score today: <b>?</b></p>','<p>Today: <b>2</b> Other: <b>3</b></p>',
         '<p>Today: <b>2</b></p><p>Best: <b>3</b></p>','<p>Today: <b><a href="#">2</a></b></p>']) {

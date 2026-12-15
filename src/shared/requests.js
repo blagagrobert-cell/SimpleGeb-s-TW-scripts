@@ -19,6 +19,34 @@
         }
         return Math.max(1000*2**attempt,retryAfter,0);
     }
+    // One deadline covers the request, its body and any rejected-body cleanup.
+    // A fatal response stops the pool immediately. Keep its original error and
+    // wait for cleanup only until the caller cancels or the attempt expires.
+    function rankingAttempt(runSignal,callerSignal) {
+        const controller=new AbortController();
+        const abort=()=>controller.abort();
+        let timedOut=false,interrupt;
+        runSignal.addEventListener('abort',abort,{once:true});
+        const timer=setTimeout(()=>{timedOut=true;abort();interrupt?.();},REQUEST_TIMEOUT_MS);
+        return {
+            signal:controller.signal,
+            get timedOut(){return timedOut;},
+            async cancelBody(response){
+                abort();
+                if(!response?.body?.cancel)return true;
+                const interrupted=new Promise(resolve=>{interrupt=()=>resolve(false);});
+                callerSignal?.addEventListener('abort',interrupt,{once:true});
+                if(timedOut||callerSignal?.aborted)interrupt();
+                try{return await Promise.race([response.body.cancel(),interrupted])!==false;}
+                catch{return true;} // The body may already be locked or errored after abort.
+            },
+            close(){
+                clearTimeout(timer);
+                runSignal.removeEventListener('abort',abort);
+                if(interrupt)callerSignal?.removeEventListener('abort',interrupt);
+            }
+        };
+    }
     function partialRankingResponse(response) {
         return response.status===206 || response.headers?.get?.('content-range')!=null;
     }

@@ -202,6 +202,72 @@ test('thinning preserves the only observations bridging sparse 24-hour lookup wi
     }
 });
 
+function partialScores(field,value){
+    return roster(10).map(row=>({...row,points:null,oda:null,odd:null,ods:null,odTotal:null,[field]:value}));
+}
+for(const legacy of [false,true])test('thinning keeps a sole comparable zero among partial '+(legacy?'legacy':'current')+' exports',async()=>{
+    const {cache,raw}=setup();
+    const target=start,now=target+7*day;
+    const old=partialScores('oda',15),zero=partialScores('points',0),currentRows=partialScores('points',50);
+    for(const [hours,rows] of [[3,old],[2,zero],[1,old]]){
+        await cache.write(base,rows,target-hours*hour,{complete:true});
+    }
+    if(legacy){
+        const key=world+'|history',index=await raw(store=>store.get(key));
+        for(const entry of index.entries)delete entry.scoreMask;
+        await raw(store=>store.put(index,key));
+    }
+    await cache.write(base,currentRows,now,{complete:true});
+    const options={days:7,fullLoadedAt:now,statsLoadedAt:now,currentRows};
+    const {records,stats}=await cache.readHistory(base,options);
+    assert.equal(records.loadedAt,target-hour);
+    assert.equal(stats?.loadedAt,target-2*hour);
+    assert.equal(stats.rows[0].points,0);
+    assert.equal((await cache.describe(base,options)).periods[7].stats,target-2*hour);
+});
+
+test('thinning protects a Quick score category when newer observations lack it',async()=>{
+    const {cache}=setup();
+    const fullLoadedAt=start-4*hour,statsLoadedAt=start+30*day;
+    const partial=partialScores('odd',25),currentRows=partialScores('odTotal',100);
+    await cache.write(base,partial,fullLoadedAt,{complete:true});
+    for(const [hours,rows] of [[3,partial],[2,partialScores('odTotal',20)],[1,partial]]){
+        await cache.writeQuick(base,rows,start-hours*hour,{fullLoadedAt});
+    }
+    await cache.writeQuick(base,currentRows,statsLoadedAt,{fullLoadedAt});
+    const {records,stats}=await cache.readHistory(base,{days:30,fullLoadedAt,statsLoadedAt,currentRows});
+    assert.equal(records,null);
+    assert.equal(stats?.loadedAt,start-2*hour);
+    assert.equal(stats.rows[0].odTotal,20);
+});
+
+test('upgrading a full legacy index keeps current comparison windows within the 256-entry bound',async()=>{
+    const {cache,full,raw,history}=setup(),now=start+31*day;
+    await full(now-2*hour);
+    const key=world+'|history',index=await raw(store=>store.get(key));
+    const sample=await raw(store=>store.get([world,now-2*hour]));
+    // Populate the old format in a single transaction, with both ends of
+    // the 30-day window present near the tail of the index.
+    const ages=[...Array.from({length:254},(_,i)=>(i+1)*2*hour),30*day,31*day];
+    index.entries=ages.map(age=>({loadedAt:now-age,fullLoadedAt:now-age,count:2,stats:true}));
+    await raw(store=>{
+        for(const {loadedAt} of index.entries){
+            store.put({...sample,loadedAt,fullLoadedAt:loadedAt},[world,loadedAt]);
+        }
+        return store.put(index,key);
+    });
+    await full(now,50);
+    const after=await raw(store=>store.get(key));
+    assert.ok(after.entries.length<=256);
+    assert.equal((await cache.read(base)).previous.loadedAt,now-2*hour);
+    for(const days of [1,7,30]){
+        const {records,stats}=await history(now,now,days);
+        assert.equal(records?.loadedAt,now-days*day);
+        assert.equal(stats?.loadedAt,records?.loadedAt);
+    }
+    assert.equal((await raw(store=>store.getAllKeys())).length,after.entries.length+2);
+});
+
 test('older or repeated full writes cannot rotate a newer full snapshot or delete a quick overlay',async()=>{
     const {full,quick,raw}=setup();
     await full(start);

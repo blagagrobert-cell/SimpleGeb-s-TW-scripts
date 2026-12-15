@@ -1,7 +1,7 @@
     function parseScore(value) {
         const text = value.trim();
-        if (!/^(?:\d+|\d{1,3}(?:([.,\s\u00a0\u202f])\d{3})+)$/.test(text)) throw new Error('Invalid resource score.');
-        const n = Number(text.replace(/[.,\s\u00a0\u202f]/g, ''));
+        if (!/^(?:\d+|\d{1,3}([.,\p{Zs}])\d{3}(?:\1\d{3})*)$/u.test(text)) throw new Error('Invalid resource score.');
+        const n = Number(text.replace(/[.,\p{Zs}]/gu, ''));
         if (!Number.isSafeInteger(n) || n < 0) throw new Error('Resource score is outside the supported range.');
         return n;
     }
@@ -22,7 +22,8 @@
             visible?.add(node);
         }
         if(element.childElementCount)for(const child of element.querySelectorAll('*')){
-            if(hidden(child))return true;
+            // A line break would concatenate separate values in textContent.
+            if(child.tagName==='BR'||child.tagName==='HR'||hidden(child))return true;
             // Detached HTML has no computed style. Never merge digit fragments
             // inside a nested element with digits outside it. Native thousands
             // separators and a single wrapper around the full number are fine.
@@ -68,7 +69,7 @@
             const tribe = safeLink(cells[2].querySelector('a[href]'), base, 'info_ally');
             const date = cells[4].textContent.trim();
             if (!date) throw new Error('Missing record date.');
-            if(hiddenScoreText(cells[0],visible)||hiddenScoreText(cells[3],visible))throw new Error('Hidden ranking position or score.');
+            if(hiddenScoreText(cells[0],visible)||hiddenScoreText(cells[3],visible))throw new Error('Hidden or ambiguous ranking position or score.');
             const rankText=cells[0].textContent.trim();
             let sourceRank=null;
             try {sourceRank=parseScore(rankText);} catch (_) { /* Invalid ordinal evidence leaves count discovery unknown. */ }
