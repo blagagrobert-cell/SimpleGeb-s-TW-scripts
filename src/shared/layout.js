@@ -66,8 +66,8 @@
 #sg-combined-records #sg-daily-history [data-sign="loss"] { color:#982d21; }
 #sg-combined-records #sg-daily-history details { margin:4px 0; }
 #sg-combined-records [data-role="daily-privacy"] span { flex:1 1 22em; font-size:93%; }
-#sg-combined-records .sg-player > :first-child { display:inline-block; max-width:calc(100% - 20px); vertical-align:middle; }
-#sg-combined-records button[data-action="player-history"] { vertical-align:middle; width:18px; height:18px; margin:0 0 0 2px; border-radius:2px; }
+#sg-combined-records .sg-player > :is(a,span) { display:inline-block; max-width:calc(100% - 20px); vertical-align:middle; }
+#sg-combined-records button[data-action="player-history"] { vertical-align:middle; width:18px; height:18px; margin:0 2px 0 0; border-radius:2px; }
 #sg-combined-records button[data-action="player-history"] svg { width:100%; height:100%; display:block; }
 #sg-combined-records button[data-action="player-history"]:is(:hover,:focus-visible,[aria-expanded="true"]) { color:#fff9de; background:#664019; }
 #sg-combined-records [data-role="player-history"] > td:first-child { background:#f8eaca; padding:6px 9px; text-align:left; border-block:1px solid #ba914d; }

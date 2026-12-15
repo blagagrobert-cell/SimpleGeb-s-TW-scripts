@@ -120,6 +120,9 @@ test('player expansion is local, one at a time, ignores late results and resets 
     assert.equal(buttons().length,2);
     assert.equal(requests.length,0);
     const [first,second]=buttons();
+    assert.equal(first.parentElement.firstElementChild,first);
+    assert.equal(first.nextElementSibling?.textContent,'First');
+    assert.equal(first.nextElementSibling?.tagName,'A');
     first.click();await tick();
     assert.equal(requests[0].id,'1');
     assert.equal(first.getAttribute('aria-expanded'),'true');

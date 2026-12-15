@@ -128,7 +128,7 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
             return input;
         }
         const metric=select('history-metric','Chart metric',metrics,'points');
-        const range=select('history-range','Chart range',[[1,'24 hours'],[7,'7 days'],[30,'30 days']],'30');
+        const range=select('history-range','Chart range',[[1,'24 hours'],[7,'7 days'],[30,'30 days']],'1');
         const graphic=add(plot,'div');graphic.className='sg-history-graphic';
         const reading=add(plot,'div',undefined,'history-reading');
         const hint=add(plot,'div');hint.className='sg-history-hint';
@@ -143,16 +143,21 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
             const key=metric.value,label=metric.selectedOptions[0].textContent;
             for(const [name,tr] of rows)tr.toggleAttribute('data-selected',name===key);
             graphic.replaceChildren();reading.replaceChildren();hint.textContent='';
-            const at=sourceTime(key),end=at||model.loadedAt,start=end-Number(range.value)*day;
+            const at=sourceTime(key),end=at||model.loadedAt,cutoff=end-Number(range.value)*day;
             const points=[];
-            let gap=true;
+            let gap=true,earlier=false;
             const observe=(time,value,full,saved)=>{
                 if(value===null){gap=true;return;}
                 points.push({time,value,full,saved,gap});gap=false;
             };
             for(const sample of samples){
-                if(sample.loadedAt<start||sample.loadedAt>=end||(!statistic(key)&&!sample.full))continue;
-                observe(sample.loadedAt,sample.valid===false?null:field(sample,key),sample.full,true);
+                if(sample.loadedAt>=end||(!statistic(key)&&!sample.full))continue;
+                const value=sample.valid===false?null:field(sample,key);
+                if(sample.loadedAt<cutoff){
+                    if(value!==null)earlier=true;
+                    continue;
+                }
+                observe(sample.loadedAt,value,sample.full,true);
             }
             // The displayed value is authoritative at its own timestamp, including
             // an unsaved full ranking. Quick reads never create new record points.
@@ -171,6 +176,29 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
                 role:points.length>1?'slider':'img',tabindex:0,'aria-label':label+' history'});
             const line=(x1,y1,x2,y2,stroke)=>svgElement(svg,'line',{x1,y1,x2,y2,stroke});
             const text=(x,y,anchor,label)=>svgElement(svg,'text',{x,y,fill:'#704824','text-anchor':anchor,'font-size':11},label);
+            const value=add(reading,'strong'),details=add(reading,'span');
+            function describe(point){
+                value.textContent=point.value.toLocaleString();
+                details.textContent=date(point.time)+' · '+(!point.saved?'Unsaved':point.full?'Full':'Quick');
+                return label+' '+value.textContent+' · '+details.textContent;
+            }
+            // A single observation has no time span or change to plot. Keep
+            // just the measured value, without a line, cursor or invented zero.
+            if(points.length===1){
+                const first=points[0],title=earlier?'Only reading in range':'Starting point';
+                svg.setAttribute('aria-label',title+' · '+describe(first));
+                svg.style.cursor='default';
+                svgElement(svg,'circle',{cx:20,cy:84,r:5,fill:'#487341','data-at':first.time,'data-index':0});
+                const caption=text(36,78,'start',title);
+                caption.setAttribute('font-weight','bold');
+                const amount=text(36,98,'start',label+' · '+value.textContent);
+                amount.setAttribute('font-size','15');
+                amount.setAttribute('fill','#325b35');
+                hint.textContent='One reading in this period. '+(earlier?'Try a longer range.':'A second reading will show the change.');
+                return;
+            }
+            // Use the first observed time within the selected range as the origin.
+            const start=points[0].time;
             const height=value=>max===min?(top+bottom)/2:top+(high-value)/(high-low)*(bottom-top);
             const ticks=[high,low];
             if(max-min>=2)ticks.push(min+Math.floor((max-min)/2));
@@ -191,7 +219,6 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
             points.forEach((point,index)=>svgElement(svg,'circle',{cx:point.x,cy:point.y,r:points.length>60?1.8:3,
                 fill:'#487341','data-at':point.time,'data-index':index}));
             const marker=svgElement(svg,'circle',{r:4.5,stroke:'#345928','stroke-width':2,fill:'#fff8e9','pointer-events':'none'});
-            const value=add(reading,'strong'),details=add(reading,'span');
             let selected;
             function inspect(index){
                 if(index===selected)return;
@@ -199,40 +226,31 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
                 const point=points[index];
                 guide.setAttribute('x1',point.x);guide.setAttribute('x2',point.x);
                 marker.setAttribute('cx',point.x);marker.setAttribute('cy',point.y);
-                value.textContent=point.value.toLocaleString();
-                details.textContent=date(point.time)+' · '+(!point.saved?'Unsaved':point.full?'Full':'Quick');
-                const description=label+' '+value.textContent+' · '+details.textContent;
-                if(points.length===1)svg.setAttribute('aria-label',description);
-                else{
-                    svg.setAttribute('aria-valuenow',index+1);
-                    svg.setAttribute('aria-valuetext',description);
-                }
+                svg.setAttribute('aria-valuenow',index+1);
+                svg.setAttribute('aria-valuetext',describe(point));
             }
-            hint.textContent='One reading in this period.';
-            if(points.length>1){
-                hint.textContent=points.length+' readings · Hover, tap or use ← and →.';
-                svg.setAttribute('aria-valuemin',1);svg.setAttribute('aria-valuemax',points.length);
-                svg.addEventListener('keydown',event=>{
-                    const next={ArrowLeft:selected-1,ArrowDown:selected-1,ArrowRight:selected+1,ArrowUp:selected+1,
-                        Home:0,End:points.length-1};
-                    if(!Object.hasOwn(next,event.key))return;
-                    event.preventDefault();
-                    inspect(Math.max(0,Math.min(points.length-1,next[event.key])));
-                });
-                function pointAt(event){
-                    if(event.target.dataset.index!==undefined)return inspect(Number(event.target.dataset.index));
-                    const box=svg.getBoundingClientRect();
-                    if(!box.width)return;
-                    const x=(event.clientX-box.left)*width/box.width;
-                    let nearest=0;
-                    for(let i=1;i<points.length;i++){
-                        if(Math.abs(x-points[i].x)<Math.abs(x-points[nearest].x))nearest=i;
-                    }
-                    inspect(nearest);
+            hint.textContent=points.length+' readings · Hover, tap or use ← and →.';
+            svg.setAttribute('aria-valuemin',1);svg.setAttribute('aria-valuemax',points.length);
+            svg.addEventListener('keydown',event=>{
+                const next={ArrowLeft:selected-1,ArrowDown:selected-1,ArrowRight:selected+1,ArrowUp:selected+1,
+                    Home:0,End:points.length-1};
+                if(!Object.hasOwn(next,event.key))return;
+                event.preventDefault();
+                inspect(Math.max(0,Math.min(points.length-1,next[event.key])));
+            });
+            function pointAt(event){
+                if(event.target.dataset.index!==undefined)return inspect(Number(event.target.dataset.index));
+                const box=svg.getBoundingClientRect();
+                if(!box.width)return;
+                const x=(event.clientX-box.left)*width/box.width;
+                let nearest=0;
+                for(let i=1;i<points.length;i++){
+                    if(Math.abs(x-points[i].x)<Math.abs(x-points[nearest].x))nearest=i;
                 }
-                svg.addEventListener('pointermove',pointAt);
-                svg.addEventListener('click',pointAt);
+                inspect(nearest);
             }
+            svg.addEventListener('pointermove',pointAt);
+            svg.addEventListener('click',pointAt);
             inspect(points.length-1);
         }
         draw();

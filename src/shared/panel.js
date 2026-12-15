@@ -289,26 +289,28 @@
             syncProfiles();
         };
         for(const event of ['click','auxclick','contextmenu'])panel.addEventListener(event,checkProfile,true);
-        const mergePageScore=(data,part)=>{
+        const mergePageScore=(data,part,initial=false)=>{
             const key={loot_res:'loot',loot_vil:'villages',scavenge:'scavenge'}[part.type];
             if(!key)return data;
+            // Only changes observed after opening can overlay a complete row
+            // restored from another tab. Initial or replayed markup may be stale.
+            const liveCategories=initial?undefined:{...(data?.date===part.date?data.liveCategories:{}),[key]:part};
             // A standalone label belongs to its current category. Switching
             // categories must not assemble a complete row out of page fragments.
             if(!data||data.date<part.date||data.pageOnly&&data.date===part.date&&!Object.hasOwn(data,key)){
-                return {[key]:part.value,date:part.date,time:part.time,pageOnly:true};
+                return {[key]:part.value,date:part.date,time:part.time,pageOnly:true,liveCategories};
             }
             // A complete read wins a tie with a native label. Consecutive
             // native changes for one category have an observable order.
             const previousTime=personalTime(data,key);
             if(data.date!==part.date||part.time<previousTime||
                 part.time===previousTime&&!data.pageOnly&&!data.liveCategories?.[key])return data;
-            const next={...data,[key]:part.value};
+            const next={...data,[key]:part.value,liveCategories};
             if(validSnapshotScore(next.loot)&&validSnapshotScore(next.scavenge)){
                 if(!validSnapshotScore(next.loot+next.scavenge))return data;
                 next.total=next.loot+next.scavenge;
             }
             next.mixed=!next.pageOnly;
-            if(next.mixed)next.liveCategories={...data.liveCategories,[key]:part};
             if(data.serverTimes){
                 next.serverTimes={...data.serverTimes,[key]:part.time};
                 next.time=personalTimeRange(next.serverTimes);
@@ -366,7 +368,7 @@
             if(todayReadAt)updateAge(todayAge,'',todayReadAt,now);
             updateToday();
         };
-        const acceptPageScore=part=>{
+        const acceptPageScore=(part,initial)=>{
             if(!nativeTodayContext)return;
             if(todayPhase==='loading'){
                 // Repeated categories move to the end in observation order.
@@ -374,7 +376,7 @@
                 pendingPageScores.set(part.type,part);
                 return;
             }
-            const next=mergePageScore(todayData,part);
+            const next=mergePageScore(todayData,part,initial);
             if(next===todayData)return;
             if(next.pageOnly)setToday('ready',next);
             else{todayData=next;updateToday();}
@@ -1230,7 +1232,7 @@
             if(!checkTodayContext())return false;
             if(needsChange){needsChange=false;return false;}
             document[nativeOwner]=todayCache.sameContext;
-            if(!initial||todayPhase==='idle')acceptPageScore(part);
+            if(!initial||todayPhase==='idle')acceptPageScore(part,initial);
         });
         window.addEventListener('focus',checkTodayContext);
         const stopToday=()=>{

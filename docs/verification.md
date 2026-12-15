@@ -430,3 +430,11 @@ The review packet records separate offline checks of the pinned Library script. 
 The new regression failed on both v0.11.0 editions. A score change with the graph open left the total at 325 instead of 395. Both v0.11.1 editions displayed 395 and a projection of 760 while preserving the graph. All 55 focused tests passed across the performance panel, passive updates, Today cache and personal score layout. Both standalone builds passed the freshness and syntax checks.
 
 In offline Chrome, both editions restored a cached reading with 3,996 synthetic players. With a player graph open, a change from 3,219,523 to 3,500,000 scavenged updated the estimate from 11,106,210 to 11,521,779. A further change with Scavenged selected on the graph and another after closing it also updated Today. No extra requests were made. Live gameplay remains unverified.
+
+## v0.11.2 player graph and two-tab Today recovery
+
+Both standalone builds passed the freshness and syntax checks. All 81 focused tests passed for player history, the personal panel and cache, native scores, tribes, sorting and distance. The new tests reproduced the graph order, range and first-reading issues and the two-tab score rollback in v0.11.1. Failure and cancellation now keep newer verified changes. Replayed markup, same-second ties and older values leave a newer saved reading intact.
+
+Offline Chrome used 3,996 synthetic players at widths of 945 and 395 pixels. The icon preceded the profile link, the graph opened on 24 hours and the single reading showed one marker without a line. Both widths fit without horizontal overflow. In a separate two-tab Library check, a failed refresh kept the newer 80,000 scavenged, 190,000 total and 492,227 estimate. The original complete 155,000 reading remained in the daily log until a successful refresh.
+
+All observations were synthetic. Live gameplay remains unverified.

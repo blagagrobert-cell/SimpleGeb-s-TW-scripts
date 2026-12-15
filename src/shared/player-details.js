@@ -71,7 +71,7 @@
             path.setAttribute('d','M1.5 2v12H15 M4 10l3-4 3 2 4-5');
             path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');
             path.setAttribute('stroke-width','1.65');path.setAttribute('stroke-linejoin','round');
-            svg.append(path);button.append(svg);
+            svg.append(path);button.append(svg);cell.prepend(button);
             button.onclick=()=>toggle(button,row.id);
             button.onkeydown=escape;
         }

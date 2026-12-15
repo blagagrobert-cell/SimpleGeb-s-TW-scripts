@@ -80,7 +80,7 @@ test('the chart uses real timestamps, keeps gaps, and supports pointer, keyboard
     ];
     const {w,find,role,choose}=setup(t,development,samples);
     assert.equal(find('select[data-field=history-metric]').value,'points');
-    choose('range','1');
+    assert.equal(find('select[data-field=history-range]').value,'1','open on the last 24 hours');
     const svg=role('history-chart');
     const dots=[...svg.querySelectorAll('circle[data-at]')];
     assert.equal(dots.length,4,'current Quick is not duplicated and the older reading is out of range');
@@ -107,10 +107,34 @@ test('the chart uses real timestamps, keeps gaps, and supports pointer, keyboard
 test('no prior samples, absent values and unsaved readings do not fabricate history',t=>{
     const {body,role,choose,value}=setup(t,development,[],{saved:false,statsLoadedAt:full});
     assert.match(role('history-reading').textContent,/not saved|unsaved/i);
-    assert.equal(role('history-chart').querySelectorAll('circle[data-at]').length,1);
+    const first=role('history-chart');
+    assert.equal(first.querySelectorAll('circle').length,1);
+    assert.equal(first.querySelector('circle').dataset.at,String(full));
+    assert.equal(first.querySelector('path, line'),null,'no trend or vertical guide before the next observation');
+    assert.match(first.textContent,/starting point/i);
+    assert.match(first.getAttribute('aria-label'),/100/);
+    assert.ok(role('history-reading').textContent.includes(new Date(full).toLocaleString()));
     assert.match(body.textContent,/one reading/i);
     assert.equal(value('points',1),'—');
     choose('metric','ods');
     assert.match(body.textContent,/no .*readings/i);
+    assert.equal(role('history-chart'),null,'a missing metric cannot manufacture a starting point');
     assert.doesNotMatch(body.textContent,/NaN|undefined|invalid date/i);
+});
+
+test('a short history starts with the first real score and keeps the original timestamps',t=>{
+    const {role,choose}=setup(t,library,[
+        sample(quick-2*day,{points:70}),score(quick-3*hour,{points:null}),
+        score(quick-2*hour,{points:80}),score(quick-hour,{points:90})
+    ]);
+    const graph=role('history-chart'),dots=[...graph.querySelectorAll('circle[data-at]')];
+    assert.deepEqual(dots.map(dot=>Number(dot.dataset.at)),[quick-2*hour,quick-hour,quick]);
+    const [start,middle,end]=dots.map(dot=>Number(dot.getAttribute('cx')));
+    assert.ok(start<100&&end>300,'plot starts at the first observed score');
+    assert.equal(middle,(start+end)/2);
+    choose('range','30');
+    assert.equal(role('history-chart').querySelectorAll('circle[data-at]').length,4);
+    choose('range','1');choose('metric','total');
+    assert.equal(role('history-chart').querySelectorAll('circle').length,1);
+    assert.match(role('history-chart').textContent,/only reading/i);
 });

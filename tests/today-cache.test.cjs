@@ -447,6 +447,56 @@ test('a failed personal reread compares earlier native changes with each newly s
  assert.equal(store.getItem(key),saved);
 });
 
+for(const outcome of ['failure','cancel'])test('a standalone change survives '+outcome+' when another tab saved an older Today row',async t=>{
+ let reject;
+ const options=outcome==='cancel'?{result:new Promise((_,no)=>{reject=no;})}:{fail:true};
+ const f=fixture(t,outcome==='cancel'?library:development,options);
+ const other=fixture(t,outcome==='cancel'?development:library,{result:await timedReading(45,'09:15:00','09:15:01','09:15:02')});
+ const store=f.w.localStorage;
+ Object.defineProperty(other.w,'localStorage',{value:store});
+ other.w.indexedDB=f.w.indexedDB;
+ const time=f.w.document.getElementById('serverTime');
+ time.textContent='09:14:00';
+ const p=f.mount();
+ await act(other.mount(),'refresh-today').onclick();
+ const key=store.key(0),saved=store.getItem(key);
+ time.textContent='09:17:00';
+ f.w.document.querySelector('#content_value > p b').textContent='80';await tick();
+ assert.deepEqual(values(p),['—','—','—','80']);
+ const loading=act(p,'refresh-today').onclick();
+ if(reject){act(p,'cancel').click();reject(Error('Cancelled'));}
+ await loading;
+ assert.deepEqual(values(p),['190','110','0','80']);
+ assert.match(status(p),/Cached.*page.*09:15:01–09:17:00/);
+ assert.match(status(p),reject?/cancelled/i:/Offline/);
+ assert.equal(store.getItem(key),saved);
+ act(p,'daily-history').click();
+ const logged=()=>p.querySelector('[data-role=daily-log] tbody tr');
+ for(let i=0;i<80&&!logged();i++)await tick();
+ assert.equal(logged().cells[2].textContent,'155','history keeps the complete reading');
+ f.close();
+ assert.deepEqual(values(f.mount()),['155','110','0','45'],'the standalone change is display-only');
+});
+
+test('standalone initial and replayed scores, ties and older changes cannot override another tab’s Today row',async t=>{
+ for(const scenario of ['initial','replayed','tie','newer']){
+  const f=fixture(t,library,{fail:true});
+  const stamp=scenario==='newer'?'09:18:00':scenario==='tie'?'09:17:00':'09:15:00';
+  const other=fixture(t,development,{result:await timedReading(45,stamp,stamp,stamp)});
+  Object.defineProperty(other.w,'localStorage',{value:f.w.localStorage});
+  const score=f.w.document.querySelector('#content_value > p b');
+  if(scenario==='initial')score.textContent='80';
+  let p=f.mount();
+  if(scenario!=='initial'){score.textContent='80';await tick();}
+  if(scenario==='replayed'){f.close();p=f.mount();}
+  assert.deepEqual(values(p),['—','—','—','80']);
+  await act(other.mount(),'refresh-today').onclick();
+  await act(p,'refresh-today').onclick();
+  assert.deepEqual(values(p),['155','110','0','45'],scenario);
+  assert.doesNotMatch(status(p),/\+ page/);
+ }
+});
+
 test('a failed personal reread keeps an unsaved complete reading with its original age',async t=>{
  let now=Date.now();t.mock.method(Date,'now',()=>now);
  const options={},f=fixture(t,development,options);

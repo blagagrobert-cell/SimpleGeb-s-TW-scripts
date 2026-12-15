@@ -143,10 +143,14 @@ async function checkPlayerScores(source,worldExports){
    assert.deepEqual(order('points','ascending'),rankOrder);
    assert.deepEqual(order('rank','ascending'),rankOrder);
    assert.equal(requests.length,types.length+worldExports.length,'column sorting must stay local');
-   panel.querySelector('[data-action=player-history]').click();
+   const graphButton=panel.querySelector('[data-action=player-history]');
+   assert.equal(graphButton.parentElement.firstElementChild,graphButton);
+   assert.equal(graphButton.nextElementSibling.tagName,'A');
+   graphButton.click();
    await until(()=>panel.querySelector('[data-role=history-chart]'));
    const details=panel.querySelector('[data-role=player-history]');
    assert.equal(details.querySelector('[data-metric=points] [data-days="0"]').textContent,'0');
+   assert.equal(details.querySelector('[data-field=history-range]').value,'1');
    assert.equal(details.querySelectorAll('circle[data-index]').length,2);
    change(dom,details.querySelector('[data-field=history-metric]'),'odTotal');
    assert.equal(details.querySelector('[data-role=history-reading] strong').textContent,'211');
@@ -461,6 +465,10 @@ async function main(){
    find('[data-action=player-history]').click();
    await until(()=>find('[data-role=history-chart]'));
    const graph=find('[data-role=history-chart]');
+   assert.equal(find('[data-field=history-range]').value,'1');
+   assert.match(graph.textContent,/Starting point/);
+   assert.equal(graph.querySelectorAll('circle').length,1);
+   assert.equal(graph.querySelector('path, line'),null);
    find('#serverTime').textContent='16:00:01';
    find('#content_value > p b').textContent='168';
    await tick();
@@ -471,8 +479,35 @@ async function main(){
    assert.equal(find('[data-role=history-chart]'),graph);
    assert.equal(w.localStorage.getItem('sg-combined-records:today:v1:synthetic:42'),saved);
    assert.equal(requests,3);
-   return {total:624,projectedTotal:936,chartPreserved:true,completeCacheUnchanged:true,additionalRequests:0};
+   return {total:624,projectedTotal:936,defaultRangeHours:24,singleStartingPoint:true,chartPreserved:true,completeCacheUnchanged:true,additionalRequests:0};
   }finally{w.close();}
+ });
+ await check('A failed Today refresh preserves a newer standalone score when another tab saved a complete reading',async()=>{
+  const open=()=>new JSDOM('<div id="content_value">'+ownHTML('scavenge','15:59:00')+'</div>',{url:base}).window;
+  const first=open(),second=open(),store=first.localStorage;
+  try{
+   Object.defineProperty(second,'localStorage',{value:store});
+   first.indexedDB=second.indexedDB=new IDBFactory();
+   first.game_data=second.game_data={world:'synthetic',player:{id:42}};
+   first.fetch=async url=>({ok:true,status:200,url,text:async()=>ownHTML(new URL(url).searchParams.get('type'),'16:00:00')});
+   second.fetch=async url=>({ok:false,status:400,url});
+   source.mount(first);source.mount(second);
+   const find=selector=>second.document.querySelector(selector);
+   await first.document.querySelector('[data-action=refresh-today]').onclick();
+   const key='sg-combined-records:today:v1:synthetic:42',saved=store.getItem(key);
+   assert.equal(JSON.parse(saved).scavenge,123);
+   find('#serverTime').textContent='16:00:01';
+   find('#content_value > p b').textContent='168';await tick();
+   const cells=find('[data-role=personal-today] tbody tr').cells;
+   assert.equal(cells[4].firstChild.textContent,'168');
+   await find('[data-action=refresh-today]').onclick();
+   assert.match(find('[data-role=today-status]').textContent,/Cached.*page.*400/);
+   assert.equal(cells[4].firstChild.textContent,'168');
+   assert.equal(cells[1].firstChild.textContent,'624');
+   assert.match(find('[data-role=today-projection] strong').textContent,/936/);
+   assert.equal(store.getItem(key),saved);
+   return {updatedTotal:624,projectedTotal:936,completeCacheUnchanged:true};
+  }finally{first.close();second.close();}
  });
  await check('actual Library Today own values and H:mm:ss normalization',async()=>{
   let now=0;const starts=[];const result=await source.loadPersonalToday({url:base,delay:25,clock:()=>now,wait:async ms=>{now+=ms;},parseHTML,fetch:async(url,options)=>{assert.equal(new URL(url).origin,new URL(base).origin);assert.equal(options.credentials,'same-origin');starts.push(now);return {ok:true,url,text:async()=>ownHTML(new URL(url).searchParams.get('type'))};}});

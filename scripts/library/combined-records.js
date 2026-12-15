@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.11.1
+/* Simple Geb — Combined daily records v0.11.2
  * UNAPPROVED Script Library acceptance candidate.
  * Configurable review profile: default 50 ms/32 requests; minimum 25 ms/maximum 64; not approved limits.
  * Same-origin ranking reads only. Today reads require an explicit button press.
@@ -6,7 +6,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.11.1';
+    const VERSION='0.11.2';
     const EDITION=Object.freeze({"maximumConcurrency":64,"minimumDelay":25,"defaultDelay":50,"defaultConcurrency":32,"delayOptions":[300,100,50,25],"concurrencyOptions":[64,32,18,6,3],"settingsNamespace":"sg-combined-records:library-settings:v1","worldRefreshInterval":3600000});
     // Source: src/library/panel-controls.js
     function prepareExistingPanel(window,existing){existing.scrollIntoView?.();return false;}
@@ -1912,8 +1912,8 @@
 #sg-combined-records #sg-daily-history [data-sign="loss"] { color:#982d21; }
 #sg-combined-records #sg-daily-history details { margin:4px 0; }
 #sg-combined-records [data-role="daily-privacy"] span { flex:1 1 22em; font-size:93%; }
-#sg-combined-records .sg-player > :first-child { display:inline-block; max-width:calc(100% - 20px); vertical-align:middle; }
-#sg-combined-records button[data-action="player-history"] { vertical-align:middle; width:18px; height:18px; margin:0 0 0 2px; border-radius:2px; }
+#sg-combined-records .sg-player > :is(a,span) { display:inline-block; max-width:calc(100% - 20px); vertical-align:middle; }
+#sg-combined-records button[data-action="player-history"] { vertical-align:middle; width:18px; height:18px; margin:0 2px 0 0; border-radius:2px; }
 #sg-combined-records button[data-action="player-history"] svg { width:100%; height:100%; display:block; }
 #sg-combined-records button[data-action="player-history"]:is(:hover,:focus-visible,[aria-expanded="true"]) { color:#fff9de; background:#664019; }
 #sg-combined-records [data-role="player-history"] > td:first-child { background:#f8eaca; padding:6px 9px; text-align:left; border-block:1px solid #ba914d; }
@@ -3130,7 +3130,7 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
             return input;
         }
         const metric=select('history-metric','Chart metric',metrics,'points');
-        const range=select('history-range','Chart range',[[1,'24 hours'],[7,'7 days'],[30,'30 days']],'30');
+        const range=select('history-range','Chart range',[[1,'24 hours'],[7,'7 days'],[30,'30 days']],'1');
         const graphic=add(plot,'div');graphic.className='sg-history-graphic';
         const reading=add(plot,'div',undefined,'history-reading');
         const hint=add(plot,'div');hint.className='sg-history-hint';
@@ -3145,16 +3145,21 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
             const key=metric.value,label=metric.selectedOptions[0].textContent;
             for(const [name,tr] of rows)tr.toggleAttribute('data-selected',name===key);
             graphic.replaceChildren();reading.replaceChildren();hint.textContent='';
-            const at=sourceTime(key),end=at||model.loadedAt,start=end-Number(range.value)*day;
+            const at=sourceTime(key),end=at||model.loadedAt,cutoff=end-Number(range.value)*day;
             const points=[];
-            let gap=true;
+            let gap=true,earlier=false;
             const observe=(time,value,full,saved)=>{
                 if(value===null){gap=true;return;}
                 points.push({time,value,full,saved,gap});gap=false;
             };
             for(const sample of samples){
-                if(sample.loadedAt<start||sample.loadedAt>=end||(!statistic(key)&&!sample.full))continue;
-                observe(sample.loadedAt,sample.valid===false?null:field(sample,key),sample.full,true);
+                if(sample.loadedAt>=end||(!statistic(key)&&!sample.full))continue;
+                const value=sample.valid===false?null:field(sample,key);
+                if(sample.loadedAt<cutoff){
+                    if(value!==null)earlier=true;
+                    continue;
+                }
+                observe(sample.loadedAt,value,sample.full,true);
             }
             // The displayed value is authoritative at its own timestamp, including
             // an unsaved full ranking. Quick reads never create new record points.
@@ -3173,6 +3178,29 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
                 role:points.length>1?'slider':'img',tabindex:0,'aria-label':label+' history'});
             const line=(x1,y1,x2,y2,stroke)=>svgElement(svg,'line',{x1,y1,x2,y2,stroke});
             const text=(x,y,anchor,label)=>svgElement(svg,'text',{x,y,fill:'#704824','text-anchor':anchor,'font-size':11},label);
+            const value=add(reading,'strong'),details=add(reading,'span');
+            function describe(point){
+                value.textContent=point.value.toLocaleString();
+                details.textContent=date(point.time)+' · '+(!point.saved?'Unsaved':point.full?'Full':'Quick');
+                return label+' '+value.textContent+' · '+details.textContent;
+            }
+            // A single observation has no time span or change to plot. Keep
+            // just the measured value, without a line, cursor or invented zero.
+            if(points.length===1){
+                const first=points[0],title=earlier?'Only reading in range':'Starting point';
+                svg.setAttribute('aria-label',title+' · '+describe(first));
+                svg.style.cursor='default';
+                svgElement(svg,'circle',{cx:20,cy:84,r:5,fill:'#487341','data-at':first.time,'data-index':0});
+                const caption=text(36,78,'start',title);
+                caption.setAttribute('font-weight','bold');
+                const amount=text(36,98,'start',label+' · '+value.textContent);
+                amount.setAttribute('font-size','15');
+                amount.setAttribute('fill','#325b35');
+                hint.textContent='One reading in this period. '+(earlier?'Try a longer range.':'A second reading will show the change.');
+                return;
+            }
+            // Use the first observed time within the selected range as the origin.
+            const start=points[0].time;
             const height=value=>max===min?(top+bottom)/2:top+(high-value)/(high-low)*(bottom-top);
             const ticks=[high,low];
             if(max-min>=2)ticks.push(min+Math.floor((max-min)/2));
@@ -3193,7 +3221,6 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
             points.forEach((point,index)=>svgElement(svg,'circle',{cx:point.x,cy:point.y,r:points.length>60?1.8:3,
                 fill:'#487341','data-at':point.time,'data-index':index}));
             const marker=svgElement(svg,'circle',{r:4.5,stroke:'#345928','stroke-width':2,fill:'#fff8e9','pointer-events':'none'});
-            const value=add(reading,'strong'),details=add(reading,'span');
             let selected;
             function inspect(index){
                 if(index===selected)return;
@@ -3201,40 +3228,31 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
                 const point=points[index];
                 guide.setAttribute('x1',point.x);guide.setAttribute('x2',point.x);
                 marker.setAttribute('cx',point.x);marker.setAttribute('cy',point.y);
-                value.textContent=point.value.toLocaleString();
-                details.textContent=date(point.time)+' · '+(!point.saved?'Unsaved':point.full?'Full':'Quick');
-                const description=label+' '+value.textContent+' · '+details.textContent;
-                if(points.length===1)svg.setAttribute('aria-label',description);
-                else{
-                    svg.setAttribute('aria-valuenow',index+1);
-                    svg.setAttribute('aria-valuetext',description);
-                }
+                svg.setAttribute('aria-valuenow',index+1);
+                svg.setAttribute('aria-valuetext',describe(point));
             }
-            hint.textContent='One reading in this period.';
-            if(points.length>1){
-                hint.textContent=points.length+' readings · Hover, tap or use ← and →.';
-                svg.setAttribute('aria-valuemin',1);svg.setAttribute('aria-valuemax',points.length);
-                svg.addEventListener('keydown',event=>{
-                    const next={ArrowLeft:selected-1,ArrowDown:selected-1,ArrowRight:selected+1,ArrowUp:selected+1,
-                        Home:0,End:points.length-1};
-                    if(!Object.hasOwn(next,event.key))return;
-                    event.preventDefault();
-                    inspect(Math.max(0,Math.min(points.length-1,next[event.key])));
-                });
-                function pointAt(event){
-                    if(event.target.dataset.index!==undefined)return inspect(Number(event.target.dataset.index));
-                    const box=svg.getBoundingClientRect();
-                    if(!box.width)return;
-                    const x=(event.clientX-box.left)*width/box.width;
-                    let nearest=0;
-                    for(let i=1;i<points.length;i++){
-                        if(Math.abs(x-points[i].x)<Math.abs(x-points[nearest].x))nearest=i;
-                    }
-                    inspect(nearest);
+            hint.textContent=points.length+' readings · Hover, tap or use ← and →.';
+            svg.setAttribute('aria-valuemin',1);svg.setAttribute('aria-valuemax',points.length);
+            svg.addEventListener('keydown',event=>{
+                const next={ArrowLeft:selected-1,ArrowDown:selected-1,ArrowRight:selected+1,ArrowUp:selected+1,
+                    Home:0,End:points.length-1};
+                if(!Object.hasOwn(next,event.key))return;
+                event.preventDefault();
+                inspect(Math.max(0,Math.min(points.length-1,next[event.key])));
+            });
+            function pointAt(event){
+                if(event.target.dataset.index!==undefined)return inspect(Number(event.target.dataset.index));
+                const box=svg.getBoundingClientRect();
+                if(!box.width)return;
+                const x=(event.clientX-box.left)*width/box.width;
+                let nearest=0;
+                for(let i=1;i<points.length;i++){
+                    if(Math.abs(x-points[i].x)<Math.abs(x-points[nearest].x))nearest=i;
                 }
-                svg.addEventListener('pointermove',pointAt);
-                svg.addEventListener('click',pointAt);
+                inspect(nearest);
             }
+            svg.addEventListener('pointermove',pointAt);
+            svg.addEventListener('click',pointAt);
             inspect(points.length-1);
         }
         draw();
@@ -3313,7 +3331,7 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
             path.setAttribute('d','M1.5 2v12H15 M4 10l3-4 3 2 4-5');
             path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');
             path.setAttribute('stroke-width','1.65');path.setAttribute('stroke-linejoin','round');
-            svg.append(path);button.append(svg);
+            svg.append(path);button.append(svg);cell.prepend(button);
             button.onclick=()=>toggle(button,row.id);
             button.onkeydown=escape;
         }
@@ -3611,26 +3629,28 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
             syncProfiles();
         };
         for(const event of ['click','auxclick','contextmenu'])panel.addEventListener(event,checkProfile,true);
-        const mergePageScore=(data,part)=>{
+        const mergePageScore=(data,part,initial=false)=>{
             const key={loot_res:'loot',loot_vil:'villages',scavenge:'scavenge'}[part.type];
             if(!key)return data;
+            // Only changes observed after opening can overlay a complete row
+            // restored from another tab. Initial or replayed markup may be stale.
+            const liveCategories=initial?undefined:{...(data?.date===part.date?data.liveCategories:{}),[key]:part};
             // A standalone label belongs to its current category. Switching
             // categories must not assemble a complete row out of page fragments.
             if(!data||data.date<part.date||data.pageOnly&&data.date===part.date&&!Object.hasOwn(data,key)){
-                return {[key]:part.value,date:part.date,time:part.time,pageOnly:true};
+                return {[key]:part.value,date:part.date,time:part.time,pageOnly:true,liveCategories};
             }
             // A complete read wins a tie with a native label. Consecutive
             // native changes for one category have an observable order.
             const previousTime=personalTime(data,key);
             if(data.date!==part.date||part.time<previousTime||
                 part.time===previousTime&&!data.pageOnly&&!data.liveCategories?.[key])return data;
-            const next={...data,[key]:part.value};
+            const next={...data,[key]:part.value,liveCategories};
             if(validSnapshotScore(next.loot)&&validSnapshotScore(next.scavenge)){
                 if(!validSnapshotScore(next.loot+next.scavenge))return data;
                 next.total=next.loot+next.scavenge;
             }
             next.mixed=!next.pageOnly;
-            if(next.mixed)next.liveCategories={...data.liveCategories,[key]:part};
             if(data.serverTimes){
                 next.serverTimes={...data.serverTimes,[key]:part.time};
                 next.time=personalTimeRange(next.serverTimes);
@@ -3688,7 +3708,7 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
             if(todayReadAt)updateAge(todayAge,'',todayReadAt,now);
             updateToday();
         };
-        const acceptPageScore=part=>{
+        const acceptPageScore=(part,initial)=>{
             if(!nativeTodayContext)return;
             if(todayPhase==='loading'){
                 // Repeated categories move to the end in observation order.
@@ -3696,7 +3716,7 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
                 pendingPageScores.set(part.type,part);
                 return;
             }
-            const next=mergePageScore(todayData,part);
+            const next=mergePageScore(todayData,part,initial);
             if(next===todayData)return;
             if(next.pageOnly)setToday('ready',next);
             else{todayData=next;updateToday();}
@@ -4552,7 +4572,7 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
             if(!checkTodayContext())return false;
             if(needsChange){needsChange=false;return false;}
             document[nativeOwner]=todayCache.sameContext;
-            if(!initial||todayPhase==='idle')acceptPageScore(part);
+            if(!initial||todayPhase==='idle')acceptPageScore(part,initial);
         });
         window.addEventListener('focus',checkTodayContext);
         const stopToday=()=>{
