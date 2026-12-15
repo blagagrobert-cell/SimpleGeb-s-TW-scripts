@@ -1,0 +1,725 @@
+#!/usr/bin/env node
+'use strict';
+// Offline integration against the submitted standalone bytes; never imports development output.
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),{spawnSync}=require('node:child_process');
+const {JSDOM}=require('jsdom'),{IDBFactory}=require('fake-indexeddb');
+const root=path.resolve(__dirname,'..'),version=require('../package.json').version;
+const packet=path.join(root,'docs/submissions/tribal-chronicle-v'+version);
+const manifestPath=path.join(packet,'candidate.json');
+const args=process.argv.slice(2);assert.ok(args.length===0 || args.length===2&&args[0]==='--artifact','Usage: node tools/validate-submission.cjs [--artifact path]');
+let artifactPath,expected;
+const started=performance.now(),cpuStart=process.cpuUsage(),log=[],cases=[];
+const report={schema:'combined-daily-records-offline-validation/v1',candidateManifest:path.relative(root,manifestPath),artifact:{},environment:{node:process.version,platform:process.platform,arch:process.arch,jsdom:require('jsdom/package.json').version,fakeIndexedDB:JSON.parse(fs.readFileSync(path.join(root,'node_modules/fake-indexeddb/package.json'),'utf8')).version},command:'node tools/validate-submission.cjs'+(args.length?' --artifact '+args[1]:''),scope:'OFFLINE synthetic integration; no real game/server/browser compatibility claim',cases,limitations:['This tool does not read or assess Beta zz1 in-game rules; see submission requirements for separately recorded review.','No authenticated game access or live requests; no live performance, language/world compatibility, permission or approval verified.','Synthetic HTML, fake-indexeddb and jsdom are controlled substitutes, not a real browser/game.','Configurable 25–300 ms intervals and 3–64 maximum requests, defaulting to 50 ms/32, are unapproved candidate settings for review.','Virtual pacing excludes wall-clock network time; offline process elapsed/CPU measurements are separate.']};
+function say(value){log.push(value);console.log(value);}
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+async function until(check){for(let i=0;i<2000;i++){if(check())return;await tick();}assert.fail('UI did not settle within 2000 event-loop turns');}
+async function check(name,run){const start=performance.now();const evidence=await run();cases.push({name,status:'passed',offlineElapsedMs:Math.round(performance.now()-start),...evidence});say('PASS '+name);}
+const base='https://synthetic-world.invalid/game.php?village=88&screen=ranking&mode=in_a_day',types=['scavenge','loot_res','loot_vil'],players=3350,pages=134;
+function ownHTML(type,time='0:08:43',date='03/12/2026') {return `<select>${types.map(t=>`<option value="${t}"${t===type?' selected':''}>${t}</option>`).join('')}</select><p>My score today: <b>${{scavenge:123,loot_res:456,loot_vil:7}[type]}</b></p><table id="in_a_day_ranking_table"><tr>${'<th>x</th>'.repeat(5)}</tr></table><span id="serverDate">${date}</span><span id="serverTime">${time}</span>`;}
+function rankingHTML(type,offset){
+ // Beyond-end requests simulate native terminal-page clamping. Distinct category orderings test ID joins.
+ const actual=Math.min(offset,(pages-1)*25),scores={scavenge:100000,loot_res:200000,loot_vil:10000};
+ const rows=Array.from({length:25},(_,i)=>{const ordinal=actual+i+1,id=type==='scavenge'?ordinal:players+1-ordinal,score=type==='scavenge'?scores[type]-2*id:scores[type]+id;return `<tr><td>${ordinal}</td><td><a href="?screen=info_player&id=${id}">Synthetic Player ${id}</a></td><td><a href="?screen=info_ally&id=${id%2?5:9}">Synthetic Tribe ${id%2?5:9}</a></td><td>${score}</td><td>03.12.2026</td></tr>`;}).join('');
+ const next=actual<(pages-1)*25?`<a href="?screen=ranking&mode=in_a_day&type=${type}&offset=${actual+25}">next</a>`:'';
+ return `<select>${types.map(t=>`<option value="${t}"${t===type?' selected':''}>${t}</option>`).join('')}</select><table id="in_a_day_ranking_table"><tr>${'<th>x</th>'.repeat(5)}</tr>${rows}</table><table><tr><td>${next}</td></tr></table>`;
+}
+function scheduler(){let now=0;const events=[];return {clock:()=>now,wait:(ms,signal)=>new Promise((resolve,reject)=>{if(signal?.aborted)return reject(Error('Loading cancelled.'));const event={time:now+ms,resolve:()=>{signal?.removeEventListener('abort',cancel);resolve();}};const cancel=()=>{const index=events.indexOf(event);if(index>=0)events.splice(index,1);reject(Error('Loading cancelled.'));};signal?.addEventListener('abort',cancel,{once:true});events.push(event);}),async drive(promise){let done=false,value,error;promise.then(v=>{value=v;done=true;},e=>{error=e;done=true;});for(let i=0;!done;i++){assert.ok(i<20000,'virtual simulation must settle');await tick();if(done)break;events.sort((a,b)=>a.time-b.time);assert.ok(events.length,'reader stalled without scheduled work');now=events[0].time;while(events[0]?.time===now)events.shift().resolve();}if(error)throw error;assert.equal(events.length,0,'no leftover virtual timers');return value;}};}
+function change(dom,element,value){if(element.type==='checkbox')element.checked=value;else element.value=value;element.dispatchEvent(new dom.window.Event('change'));}
+function sortRanking(panel,key,direction){
+ const currentTable=()=>panel.querySelector('[data-role="ranking-table"]');
+ const selector=`thead button[data-sort="${key}"]`;
+ const button=currentTable().querySelector(selector);
+ assert.ok(button,'sortable '+key+' header');
+ button.click();
+ // Rendering replaces the table, so inspect the active header and rows after each click.
+ const table=currentTable();
+ assert.equal(table.querySelector(selector).closest('th').getAttribute('aria-sort'),direction);
+ return [...table.tBodies[0].rows];
+}
+const recordDates={scavenge:'01.12.2026',loot_res:'02.12.2026',loot_vil:'03.12.2026'};
+function smallRanking(type,offset,count,next,defect){
+ const records=Array.from({length:count},(_,i)=>{
+  const id=offset+i+1,rank=defect==='tied probe'?offset+1:defect==='rank gap'&&i===1?id+1:id;
+  return `<tr><td>${rank}</td><td><a href="?screen=info_player&id=${id}">Player ${id}</a></td><td></td><td>${100-id}</td><td>${recordDates[type]}</td></tr>`;
+ }).join('');
+ const rows=defect==='notice'?'<tr><td colspan="5">Temporarily unavailable</td></tr>':defect==='empty'?'':records;
+ const link=next?`<a href="?screen=ranking&mode=in_a_day&type=${type}&offset=${next}${defect==='invalid offset'?'x':''}">Next</a>`:'';
+ return `<select><option selected value="${type}"></option></select><table id="in_a_day_ranking_table"><tr>${'<th>x</th>'.repeat(5)}</tr>${rows}</table><table><tr><td>${link}</td></tr></table>`;
+}
+async function checkPlayerScores(source,worldExports){
+ const database=new IDBFactory(),requests=[];
+ const exportsByPath={
+  '/map/player.txt':'2,Two,8,1,12345,1\n1,One,8,1,0,2\n',
+  '/map/kill_att.txt':'1,2,240\n2,1,120\n',
+  '/map/kill_def.txt':'1,2,131\n2,1,63\n',
+  '/map/kill_sup.txt':'1,1,5\n2,2,0\n',
+  // Use totals different from the three components to prove that kill_all is read independently.
+  '/map/kill_all.txt':'1,2,387\n2,1,211\n',
+  '/map/village.txt':'1,Town,555,555,1,1,0\n2,Other,600,551,2,1,0'
+ };
+ assert.deepEqual(worldExports,Object.keys(exportsByPath));
+ const previous=[
+  {points:9,oda:110,odd:63,ods:0,odTotal:180},
+  {points:12340}, // Older snapshots can contain points only.
+  {points:1,oda:2,odd:3,ods:4,odTotal:9} // The new exports omit this player.
+ ].map((scores,i)=>({id:String(i+1),name:'Player '+(i+1),scavenge:99-i,loot:99-i,total:198-2*i,villages:99-i,
+  scavengeDate:recordDates.scavenge,lootDate:recordDates.loot_res,villagesDate:recordDates.loot_vil,...scores}));
+ const scoreKeys=['points','oda','odd','ods','odTotal'];
+ const expected=[[0,120,63,5,211],[12345,240,131,0,387],[null,null,null,null,null]];
+ const changes=[['-9','+10','0','+5','+31'],['+5',null,null,null,null],[null,null,null,null,null]];
+ for(const restoring of [false,true]){
+  const dom=new JSDOM('<span id="rank_points">4321</span><div id="content_value"></div>',{url:base});
+  const win=dom.window;
+  win.indexedDB=database;win.confirm=()=>true;
+  win.game_data={player:{id:1,ally:0},village:{x:552,y:551},world:'synthetic'};
+  let mapProgress;
+  win.fetch=async(url,options)=>{
+   const u=new URL(url),type=u.searchParams.get('type');
+   requests.push({url,credentials:options.credentials});
+   if(u.pathname==='/map/village.txt'){
+    mapProgress={
+     status:win.document.querySelector('[data-role="status-copy"] [role="status"]').textContent,
+     cancellable:!win.document.querySelector('[data-action="cancel"]').hidden
+    };
+   }
+   const body=u.pathname==='/game.php'?smallRanking(type,0,3,null):exportsByPath[u.pathname];
+   return {ok:true,status:200,url,text:async()=>body};
+  };
+  try{
+   const cache=source.createRankingCache(win);
+   if(!restoring)await cache.write(base,previous,Date.now()-3600000,{complete:true,includeVillages:true});
+   source.mount(win);
+   const panel=win.document.getElementById('sg-combined-records');
+   await until(()=>panel.querySelector('[data-role=ranking-table] tbody tr'));
+   if(!restoring){
+    const refresh=panel.querySelector('[data-action="refresh"]');
+    await until(()=>!refresh.disabled);
+    assert.equal(requests.length,0);
+    refresh.click();
+    // Let the real panel pace the three category pages and six export requests.
+    const deadline=Date.now()+5000;
+    while(!panel.querySelector('[data-action="cancel"]').hidden&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,10));
+    assert.ok(panel.querySelector('[data-action="cancel"]').hidden,'map export work must have settled');
+    assert.equal(mapProgress?.cancellable,true);
+    assert.match(mapProgress.status,/Ranking saved.*Updating the map/i);
+    assert.doesNotMatch(mapProgress.status,/Complete:/);
+    assert.match(panel.querySelector('[data-role="status-copy"] [role="status"]').textContent,/^Complete: 3 players/);
+    assert.equal(panel.querySelector('[data-action="refresh"]').disabled,true);
+   }
+   assert.equal(requests.length,types.length+worldExports.length,'one request per category and export, none on reopening');
+   assert.equal(panel.querySelector('[data-role="header"] [data-role="signature"]').textContent,'Made by Simple Geb');
+   assert.equal(panel.querySelector('[data-role="page-points"]'),null);
+   const table=panel.querySelector('[data-role="ranking-table"]');
+   const headers=[...table.tHead.rows[0].cells].map(cell=>cell.querySelector('button[data-sort]').textContent.trim());
+   assert.deepEqual(headers,['Rank','Points','Player','Tribe','Combined','Plundered','Villages plundered','Scavenged','ODA','ODD','ODS','OD total']);
+   const cached=await cache.read(base);
+   assert.deepEqual(cached.rows.map(row=>[row.id,row.rank,row.total]),[['1',1,198],['2',2,196],['3',3,194]]);
+   assert.deepEqual(cached.rows.map(row=>scoreKeys.map(key=>row[key]??null)),expected);
+   assert.deepEqual(cached.previous.rows.map(row=>scoreKeys.map(key=>row[key]??null)),previous.map(row=>scoreKeys.map(key=>row[key]??null)));
+   const rendered=[...table.tBodies[0].rows];
+   assert.equal(rendered.length,expected.length);
+   rendered.forEach((row,i)=>{
+    assert.equal(row.cells[2].textContent,'Player '+(i+1));
+    scoreKeys.forEach((key,j)=>{
+     const cell=row.cells[[1,8,9,10,11][j]];
+     assert.equal(cell.firstChild.textContent.trim(),expected[i][j]?.toLocaleString()??'—',key+' score');
+     assert.equal(cell.querySelector(`[data-role="${key}-change"]`)?.textContent.trim()??null,changes[i][j],key+' change');
+    });
+   });
+   assert.equal(rendered[0].querySelector('[data-role=odd-change]').dataset.unchanged,'true');
+   assert.equal(rendered[0].querySelector('[data-role=oda-change]').dataset.unchanged,undefined);
+   assert.match(rendered[0].cells[4].textContent,/198 \(100%\)/);
+   const first=cached.rows[0];
+   assert.deepEqual([first.lootDate,first.villagesDate,first.scavengeDate],[recordDates.loot_res,recordDates.loot_vil,recordDates.scavenge]);
+   for(const [column,date] of [[5,first.lootDate],[6,first.villagesDate],[7,first.scavengeDate]]){
+    const button=rendered[0].cells[column].querySelector('button[data-record-date]');
+    assert.ok(button,headers[column]+' has a date control');
+    button.focus();
+    const tooltip=panel.querySelector('[data-role="record-date"][role="tooltip"]');
+    assert.ok(!tooltip.hidden&&tooltip.textContent.includes(date),headers[column]+' reveals its own date');
+    if(column!==6){
+     assert.doesNotMatch(button.textContent,/%/);
+     assert.match(tooltip.textContent,/100% of player leader/);
+    }
+    button.blur();
+   }
+   const order=(key,direction)=>sortRanking(panel,key,direction).map(row=>[row.cells[0].firstChild.textContent,row.cells[2].textContent]);
+   const rankOrder=[['1','Player 1'],['2','Player 2'],['3','Player 3']];
+   // Player 2 has 12,345 points, Player 1 has zero and Player 3 is missing.
+   assert.deepEqual(order('points','descending'),[rankOrder[1],rankOrder[0],rankOrder[2]]);
+   assert.deepEqual(order('points','ascending'),rankOrder);
+   assert.deepEqual(order('rank','ascending'),rankOrder);
+   assert.ok(panel.querySelector('h2').textContent.startsWith('Tribal Chronicle v'+version));
+   const picker=panel.querySelector('[data-role=column-picker]');
+   const pointsHeader=panel.querySelector('[data-sort=points]').closest('th');
+   picker.querySelector('[data-column=points]').click();
+   assert.ok(pointsHeader.hidden);
+   picker.querySelector('[data-action=reset-columns]').click();
+   assert.ok(!pointsHeader.hidden);
+   const toggleToday=panel.querySelector('[data-action=toggle-today]');
+   const todayBody=panel.querySelector('[data-role=today-body]');
+   toggleToday.click();
+   assert.ok(todayBody.hidden);
+   assert.equal(toggleToday.getAttribute('aria-expanded'),'false');
+   toggleToday.click();
+   assert.ok(!todayBody.hidden);
+   assert.equal(requests.length,types.length+worldExports.length,'sorting and layout changes must stay local');
+   const graphButton=panel.querySelector('[data-action=player-history]');
+   assert.equal(graphButton.parentElement.firstElementChild,graphButton);
+   assert.equal(graphButton.nextElementSibling.tagName,'A');
+   graphButton.click();
+   await until(()=>panel.querySelector('[data-role=history-chart]'));
+   const details=panel.querySelector('[data-role=player-history]');
+   assert.equal(details.querySelector('[data-metric=points] [data-days="0"]').textContent,'0');
+   assert.equal(details.querySelector('[data-field=history-range]').value,'1');
+   const points=details.querySelectorAll('circle[data-index]');
+   assert.equal(points.length,2);
+   const step=()=>details.querySelector('[data-role=history-step]').textContent;
+   assert.equal(step(),'-9');
+   points[0].dispatchEvent(new win.MouseEvent('pointermove',{bubbles:true}));
+   assert.equal(step(),'');
+   points[1].dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+   assert.equal(step(),'-9');
+   change(dom,details.querySelector('[data-field=history-metric]'),'odTotal');
+   assert.equal(details.querySelector('[data-role=history-reading] strong').textContent,'211');
+   change(dom,details.querySelector('[data-field=history-metric]'),'oda');
+   change(dom,details.querySelector('[data-field=history-range]'),'7');
+   assert.equal(details.querySelector('[data-role=history-reading] strong').textContent,'120');
+   panel.querySelectorAll('[data-action=player-history]')[1].click();
+   await until(()=>panel.querySelector('[data-role=history-chart]'));
+   const nextGraph=panel.querySelector('[data-role=player-history]');
+   assert.equal(nextGraph.querySelector('[data-field=history-metric]').value,'oda');
+   assert.equal(nextGraph.querySelector('[data-field=history-range]').value,'7');
+   assert.equal(nextGraph.querySelector('[data-role=history-baseline] strong').textContent,'7d');
+   assert.equal(nextGraph.querySelector('[data-role=history-reading] strong').textContent,'240');
+   nextGraph.querySelector('[data-action=close-player-history]').click();
+   assert.equal(requests.length,types.length+worldExports.length,'player history must stay local');
+   const selectField=(field,value)=>change(dom,panel.querySelector('[data-field="'+field+'"]'),value);
+   const button=key=>panel.querySelector('[data-action="'+key+'"]');
+   const stars=()=>panel.querySelectorAll('[data-action=favorite]');
+   const names=()=>[...panel.querySelectorAll('.sg-player a')].map(a=>a.textContent);
+   assert.equal(stars()[0].closest('td').cellIndex,0,'star in the first column');
+   stars()[0].click();stars()[1].click();
+   selectField('gains','points');
+   assert.deepEqual(names(),['Player 2','Player 1','Player 3'],'gains then losses then missing');
+   selectField('view','favorites');
+   assert.deepEqual(names(),['Player 2','Player 1']);
+   button('compare-players').click();
+   panel.querySelector('[data-field=compare-player]').click();
+   button('compare-self').click();
+   button('show-comparison').click();
+   await until(()=>panel.querySelector('[data-role=comparison-chart]'));
+   assert.equal(panel.querySelector('[data-field=comparison-metric]').value,'oda');
+   assert.deepEqual([...panel.querySelectorAll('[data-role=comparison-latest]')].map(n=>n.textContent),['240','120']);
+   selectField('comparison-metric','points');
+   assert.deepEqual([...panel.querySelectorAll('[data-role=comparison-latest]')].map(n=>n.textContent),[(12345).toLocaleString(),'0']);
+   button('player-history').click();
+   await until(()=>panel.querySelector('[data-role=history-chart]'));
+   const graphChoice=key=>panel.querySelector('[data-field="'+key+'"]').value;
+   const comparisonGraph=panel.querySelector('[data-role=comparison-chart]');
+   comparisonGraph.dispatchEvent(new win.KeyboardEvent('keydown',{key:'End'}));
+   assert.deepEqual([...panel.querySelectorAll('[data-role=comparison-step]')].map(n=>n.textContent),['+5','-9']);
+   selectField('history-range','30');
+   selectField('history-metric','oda');
+   assert.equal(graphChoice('comparison-range'),'30');
+   assert.equal(graphChoice('comparison-metric'),'oda');
+   assert.deepEqual([...panel.querySelectorAll('[data-role=comparison-latest]')].map(n=>n.textContent),['240','120']);
+   selectField('comparison-metric','points');
+   selectField('comparison-range','7');
+   assert.equal(graphChoice('history-metric'),'points');
+   assert.equal(graphChoice('history-range'),'7');
+   button('close-player-history').click();
+   selectField('view','players');
+   panel.querySelector('[data-field=compare-player][data-id="3"]').click();
+   await until(()=>panel.querySelector('[data-role=comparison-legend] tr[data-player="3"]'));
+   assert.equal(graphChoice('comparison-metric'),'points');
+   assert.equal(graphChoice('comparison-range'),'7');
+   button('compare-players').click();
+   selectField('view','favorites');
+   stars()[0].click();assert.deepEqual(names(),['Player 1']);
+   stars()[0].click();assert.deepEqual(names(),[]);
+   selectField('view','players');selectField('gains','');
+   assert.deepEqual(names(),['Player 1','Player 2','Player 3']);
+   assert.equal(requests.length,types.length+worldExports.length,'favorites, gains and comparison must stay local');
+   const area=panel.querySelector('[data-field="continent"]');
+   const toggle=panel.querySelector('[data-field="distance-enabled"]');
+   const radius=panel.querySelector('[data-field="distance"]');
+   await until(()=>!toggle.disabled);
+   assert.equal(area.querySelector('[value="distance"]'),null);
+   assert.equal(toggle.type,'checkbox');
+   assert.equal(toggle.checked,false);
+   assert.equal(radius.disabled,true);
+   change(dom,area,'55');
+   toggle.click();
+   assert.equal(radius.disabled,false);
+   assert.equal(area.value,'55');
+   const distance=panel.querySelector('td[data-role="distance"]');
+   assert.equal(distance.textContent,'5.00');
+   assert.equal(distance.parentNode.cells[2].textContent,'Player 1');
+   radius.value='4.99';radius.dispatchEvent(new win.Event('change'));
+   assert.equal(panel.querySelectorAll('td[data-role="distance"]').length,0);
+   toggle.click();
+   assert.equal(radius.disabled,true);
+   assert.equal(area.value,'55');
+   assert.equal(panel.querySelector('td[data-role="distance"]'),null);
+   assert.equal(panel.querySelectorAll('[data-role="ranking-table"] tbody tr').length,1);
+   change(dom,area,'');
+   assert.equal(panel.querySelectorAll('[data-role="ranking-table"] tbody tr').length,3);
+   change(dom,radius,'50');
+   toggle.click();
+   const ranks=()=>[...panel.querySelectorAll('[data-role="ranking-table"] tbody tr')]
+    .map(tr=>[tr.cells[2].textContent,tr.cells[0].firstChild.textContent]);
+   assert.deepEqual(ranks(),[['Player 1','1'],['Player 2','2']]);
+   panel.querySelector('[data-field="search"]').value='Player 2';
+   panel.querySelector('[data-action="search"]').click();
+   assert.deepEqual(ranks(),[['Player 2','1']]);
+   panel.querySelector('[data-action="clear-search"]').click();
+   panel.querySelector('[data-filter="name"]').click();
+   panel.querySelector('[data-bound="text"]').value='Player 2';
+   panel.querySelector('[data-action="apply-column"]').click();
+   assert.deepEqual(ranks(),[['Player 2','1']]);
+   assert.equal(requests.length,types.length+worldExports.length,'dates and distance filters stay local');
+  }finally{win.close();}
+ }
+ for(const req of requests){assert.equal(new URL(req.url).origin,new URL(base).origin);assert.equal(req.credentials,'same-origin');}
+ assert.deepEqual(requests.slice(types.length).map(req=>req.url),worldExports.map(path=>new URL(path,base).href));
+ // A separate world database exercises Quick on the frozen Library build without
+ // resetting the full collection's persistent start record.
+ const quickDom=new JSDOM('<div id="content_value"></div>',{url:base});
+ const w=quickDom.window,quickPaths=[],hour=3600000,day=24*hour,stamp=Date.now()-2*hour;
+ try{
+  w.indexedDB=new IDBFactory();w.confirm=()=>true;
+  w.fetch=async(url,options)=>{
+   const route=new URL(url);
+   assert.equal(route.origin,new URL(base).origin);assert.equal(options.credentials,'same-origin');
+   quickPaths.push(route.pathname);
+   return {ok:true,status:200,url,text:async()=>exportsByPath[route.pathname]};
+  };
+  const cache=source.createRankingCache(w);
+  for(const days of [30,7,1,0]){
+   const samples=previous.map(row=>({...row,points:days+5}));
+   const tribeRoster=[['1','8',1,5,110,63,0,180],['2','9',1,5,null,null,null,null],['3','8',1,5,2,3,4,9]];
+   await cache.write(base,samples,stamp-days*day,{complete:true,tribeRoster});
+   await cache.writeTribeMap(base,{loadedAt:stamp-days*day,positions:{1:[555555],2:[600551],3:[500500]}});
+  }
+  source.mount(w);
+  const panel=w.document.querySelector('#sg-combined-records'),quick=panel.querySelector('[data-action="quick-refresh"]');
+  await until(()=>!quick.disabled);
+  let promptText='';
+  w.confirm=message=>{promptText=message;return false;};
+  await quick.onclick();
+  assert.match(promptText,/six public files/);assert.match(promptText,/next hour/);
+  assert.equal((await source.createWorldRefreshGate(w).read()).nextAllowedAt,0);
+  w.confirm=()=>true;
+  assert.equal(quickPaths.length,0);
+  await quick.onclick();
+  assert.deepEqual(quickPaths,worldExports);
+  assert.equal((await cache.read(base)).loadedAt,stamp);
+  assert.equal((await cache.read(base)).rows[0].points,5);
+  assert.equal((await cache.read(base)).quick.rows[0].points,0);
+  for(const action of ['quick-refresh','refresh','refresh-continents'])assert.ok(panel.querySelector('[data-action="'+action+'"]').disabled);
+  assert.match(panel.querySelector('[data-role="world-refresh"]').textContent,/Refresh in \d\d:\d\d:\d\d/);
+  for(const days of [1,7,30,0]){
+   change(quickDom,panel.querySelector('[data-field="comparison"]'),days?String(days):'full');
+   await until(()=>panel.querySelector('[data-role="points-change"]')?.textContent.trim()===String(-days-5));
+  }
+  const view=panel.querySelector('[data-field=view]');
+  const tribe=key=>panel.querySelector('[data-role="tribe-'+key+'"]');
+  change(quickDom,view,'tribes');
+  panel.querySelector('[data-action=tribe-performance]').click();
+  await until(()=>tribe('points'));
+  assert.equal(tribe('points').textContent,(12345).toLocaleString()+'+'+(12335).toLocaleString());
+  assert.equal(tribe('stable').textContent,'-5');
+  assert.equal(tribe('average').textContent,'-5');
+  assert.equal(tribe('odTotal').firstChild.textContent,'598');
+  assert.equal(tribe('owned').textContent,'2+1  −1');
+  panel.querySelector('[data-action=tribe-breakdown]').click();
+  assert.match(tribe('joined').textContent,/Player 2/);
+  assert.match(tribe('left').textContent,/Player 3/);
+  change(quickDom,view,'players');
+  panel.querySelector('[data-role="record-info"]').open=true;
+  panel.querySelector('[data-role="settings"]').open=true;
+  const clear=panel.querySelector('[data-action="clear-history"]');
+  await until(()=>!clear.disabled);
+  assert.match(panel.querySelector('[data-role="coverage"]').textContent,/ODA 2 \/ 3/);
+  assert.match(panel.querySelector('[data-role="periods"]').textContent,/30 days/);
+  assert.match(panel.querySelector('[data-role="local-storage"]').textContent,/5 readings/);
+  const gate=source.createWorldRefreshGate(w),before=await gate.read();
+  w.confirm=message=>{assert.match(message,/cannot be undone/);return true;};
+  await clear.onclick();
+  const saved=await cache.read(base);
+  assert.equal(saved.previous,undefined);assert.equal(saved.loadedAt,stamp);
+  assert.equal(saved.quick.rows[0].points,0);
+  assert.deepEqual(await gate.read(),before);
+  assert.deepEqual(quickPaths,worldExports,'comparisons and cleanup are local');
+ }finally{w.close();}
+ return {rankingPages:3,worldExports,requestsOnRestore:0,scoresByPlayerId:scoreKeys,changesComparedWithPriorSnapshot:true,
+  quickRefreshExports:quickPaths.length,quickPreservesFullSnapshot:true,quickBlocksAllWorldActions:true,localHistoryPeriods:['24h','7d','30d','full'],
+  declinedRefreshUsesNoAdmission:true,coverageAndHistorySummary:true,cleanupPreservesQuickFullAndCooldown:true,
+  panelTitleVerified:true,columnVisibility:true,collapsibleToday:true,tribePerformance:true,tribeRosterMoves:true,tribeSameMembers:true,tribeVillageOwnership:true,
+  starsInRankCell:true,historyPointChange:true,comparisonPointChange:true,
+  combinedPercentageVisible:true,resourcePercentagesOnFocus:true,unchangedDeltasMarked:true,
+  openChartsStayInSync:true,chartChoicesRetainedWhenAddingPlayer:true,
+  favorites:true,biggestGains:true,playerComparison:true,playerHistoryChart:true,chartChoicesRetainedBetweenPlayers:true,historyRequests:0,pointsSortBothDirections:true,missingPointsLast:true,rankOrderRestored:true,sortRequests:0,
+  independentODTotal:true,zeroDistinctFromMissing:true,olderSnapshotWithoutOD:true,recordDatesPreserved:true,recordDatesOnFocus:3,
+  completionWaitsForMap:true,headerSignatureVerified:true,cachedDistanceFilterVerified:true,independentDistanceCheckbox:true,matchingSearchAndColumnRanks:true,resourceTotalsUnchanged:true,hourlyGuardActive:true};
+}
+async function main(){
+ const candidate=JSON.parse(fs.readFileSync(manifestPath,'utf8'));expected=candidate.artifact.sha256;assert.match(expected,/^[a-f0-9]{64}$/);assert.match(candidate.sourceCommit,/^[a-f0-9]{40}$/);report.version=candidate.version;report.sourceCommit=candidate.sourceCommit;
+ report.guidelines={status:'recorded separately; not assessed by this offline tool',...candidate.guidelines};report.liveRuntimeVerification=candidate.liveRuntimeVerification;
+ artifactPath=path.resolve(root,args[1]||candidate.artifact.path);report.artifact={path:path.relative(root,artifactPath),expectedSha256:expected};
+ const bytes=fs.readFileSync(artifactPath);report.artifact.sha256=crypto.createHash('sha256').update(bytes).digest('hex');assert.equal(report.artifact.sha256,expected,'artifact must match frozen bytes');
+ const blob=spawnSync('git',['show',candidate.sourceCommit+':'+candidate.artifact.path],{cwd:root,maxBuffer:2*1024*1024});assert.equal(blob.status,0,'source commit artifact must be readable from local Git');assert.equal(crypto.createHash('sha256').update(blob.stdout).digest('hex'),expected,'source commit blob must match the frozen artifact');report.artifact.sourceGitBlobVerified=true;
+ const artifact=bytes.toString('utf8');const source=require(artifactPath);let blockedNetwork=0;
+ global.fetch=async()=>{blockedNetwork++;throw Error('Real network forbidden in offline validator');};
+ for(const mod of ['node:http','node:https'])for(const method of ['request','get'])require(mod)[method]=()=>{blockedNetwork++;throw Error('Real network forbidden in offline validator');};
+ assert.equal(candidate.version,version);
+ assert.equal(candidate.name,'Tribal Chronicle');
+ assert.ok(artifact.startsWith('/* Simple Geb — Tribal Chronicle v'+version+'\n'));
+ await check('frozen artifact identity and external updater exclusion',async()=>{assert.match(artifact,/UNAPPROVED/);assert.doesNotMatch(artifact,/api\.github|cdn\.jsdelivr|UPDATE_LAUNCH|LATEST_LAUNCH|updateLaunch|createElement\(['"]script/);return {sha256:expected,externalHostAndUpdaterSignaturesAbsent:true};});
+ await check('actual Library hourly world admission persists and serializes tabs',async()=>{
+  const indexedDB=new IDBFactory(),hour=3600000;let now=1000;const surface={location:{href:base},indexedDB};
+  const gate=()=>source.createWorldRefreshGate(surface,hour,()=>now);
+  assert.equal((await gate().read()).nextAllowedAt,0);const competing=await Promise.allSettled([gate().claim(),gate().claim()]);assert.equal(competing.filter(result=>result.status==='fulfilled').length,1);assert.equal(competing.find(result=>result.status==='rejected').reason.code,'WORLD_REFRESH_COOLDOWN');
+  assert.equal((await gate().read()).nextAllowedAt,1000+hour);now+=hour-1;await assert.rejects(gate().claim(),{code:'WORLD_REFRESH_COOLDOWN'});now++;assert.equal((await gate().claim()).nextAllowedAt,now+hour);
+  const controller=new AbortController();controller.abort();const other={location:{href:base.replace('synthetic-world','another-synthetic-world')},indexedDB};const otherGate=source.createWorldRefreshGate(other,hour,()=>now);await assert.rejects(otherGate.claim({signal:controller.signal}),{code:'ABORT_ERR'});assert.equal((await otherGate.read()).nextAllowedAt,0);await otherGate.claim();
+  await assert.rejects(source.createWorldRefreshGate({location:{href:base}},hour,()=>now).claim(),{code:'WORLD_REFRESH_STORAGE'});
+  return {intervalMs:hour,atomicAdmissions:1,competingTabDenied:true,persistsAcrossInstances:true,exactDeadlineAllowed:true,separateOriginAllowed:true,abortedAdmissionNotPersisted:true,unavailableStorageFailsClosed:true,networkRequests:0};
+ });
+ const parserDOM=new JSDOM(''),parser=new parserDOM.window.DOMParser();const parseHTML=text=>parser.parseFromString(text,'text/html');let rows;
+ try {
+ await check('Library scores, favorites, gains, player comparison, shared hourly collection and local restore',()=>checkPlayerScores(source,candidate.requestProfile.worldExports));
+ await check('Map-only retry clears a failed Full map warning in the open panel',async()=>{
+  const {window:w}=new JSDOM('<div id="content_value"></div>',{url:base});
+  const realNow=Date.now,paths=[],mapPath='/map/village.txt';
+  try{
+   w.indexedDB=new IDBFactory();w.confirm=()=>true;
+   w.game_data={player:{id:1},village:{x:500,y:500}};
+   let failMap=true;
+   w.fetch=async url=>{
+    const {pathname,searchParams}=new URL(url);
+    paths.push(pathname);
+    if(pathname===mapPath&&failMap)return {url,status:503,ok:false};
+    const body=pathname==='/game.php'?smallRanking(searchParams.get('type'),0,1,null):
+     pathname===mapPath?'1,Town,503,504,1,152,1':pathname==='/map/player.txt'?'1,One,0,1,152,1':'1,1,20';
+    return {ok:true,status:200,url,text:async()=>body};
+   };
+   const cache=source.createRankingCache(w),gate=source.createWorldRefreshGate(w);
+   source.mount(w,cache);
+   const panel=w.document.getElementById('sg-combined-records');
+   const load=panel.querySelector('[data-action="load"]'),retry=panel.querySelector('[data-action="refresh-continents"]');
+   const status=()=>panel.querySelector('[data-role="status-copy"] [role="status"]').textContent;
+   await until(()=>!load.disabled);
+   await load.onclick();
+   assert.match(status(),/Map update failed/);
+   assert.ok(retry.disabled);
+   const ranking=await cache.read(base),before=paths.length,{nextAllowedAt}=await gate.read();
+   assert.equal(ranking.rows[0].total,198);
+   // Advance the simulated browser clock to the existing hourly deadline.
+   Date.now=()=>nextAllowedAt;
+   w.dispatchEvent(new w.Event('focus'));
+   await until(()=>!retry.disabled);
+   failMap=false;
+   await retry.onclick();
+   assert.deepEqual(paths.slice(before),[mapPath]);
+   assert.deepEqual(await cache.read(base),ranking);
+   assert.equal((await source.createContinentCache(w).read(base)).loadedAt,nextAllowedAt);
+   assert.equal((await gate.read()).nextAllowedAt,nextAllowedAt+3600000);
+   assert.doesNotMatch(status(),/Map update failed/);
+   assert.match(status(),/Complete: 1 player.*Loaded in/);
+   assert.ok(panel.querySelector('[data-role="refresh-warning"]').hidden);
+   panel.querySelector('[data-field="distance-enabled"]').click();
+   assert.equal(panel.querySelector('[data-role="distance"]').textContent,'5.00');
+   return {retryRequests:paths.slice(before),staleWarningCleared:true,rankingUnchanged:true,hourlyLimitPreserved:true,distanceFields:5};
+  }finally{Date.now=realNow;w.close();}
+ });
+ await check('Full Refresh stops at a verification page with village counts off',async()=>{
+  const dom=new JSDOM('<div id="content_value"></div>',{url:base});
+  const w=dom.window,requests=[],mode={includeVillages:false},savedAt=Date.now()-7200000;
+  try{
+   w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={player:{id:1}};
+   w.fetch=async url=>{
+    const route=new URL(url),type=route.searchParams.get('type');
+    requests.push(type||route.pathname);
+    const body=type==='loot_vil'?'<div id="bot_check"></div>':
+     smallRanking(type,0,1,null).replace('<table id=', '<p>My score today: <b>10</b></p><table id=')+
+     '<span id="serverDate">03/12/2026</span><span id="serverTime">12:00:00</span>';
+    return {ok:true,status:200,url,text:async()=>body};
+   };
+   const cache=source.createRankingCache(w);
+   await cache.write(base,[{id:'1',name:'Player 1',scavenge:10,loot:10,total:20,villages:0,
+    scavengeDate:'yesterday',lootDate:'yesterday',villagesDate:'—'}],savedAt,{...mode,complete:true});
+   source.mount(w,cache);
+   const panel=w.document.getElementById('sg-combined-records'),refresh=panel.querySelector('[data-action="refresh"]');
+   await until(()=>!refresh.hidden&&!refresh.disabled);
+   const villages=panel.querySelector('[data-field="include-villages"]');
+   villages.checked=false;await villages.onchange();
+   await until(()=>!refresh.disabled);
+   await refresh.onclick();
+   assert.deepEqual(requests.slice(0,2).sort(),['loot_res','scavenge']);
+   assert.deepEqual(requests.slice(2),['loot_vil']);
+   assert.match(panel.querySelector('[data-role="refresh-warning"]').textContent,/Failed during Today.*verification/i);
+   assert.equal((await cache.read(base,mode)).loadedAt,savedAt);
+   assert.ok((await source.createWorldRefreshGate(w).read()).nextAllowedAt>Date.now());
+   return {requests,requestsAfterVerification:0,previousSnapshotPreserved:true,committedCooldownRetained:true};
+  }finally{w.close();}
+ });
+ await check('Library rejects interrupted rankings before publishing totals',async()=>{
+  const defects={notice:/Unsupported ranking row/i,empty:/Incomplete ranking/i,'tied probe':/Incomplete ranking.*probe offset=8/i,'invalid offset':/Invalid ranking navigation offset/i,'rank gap':/ranking.*(gap|position)/i};
+  for(const [defect,message] of Object.entries(defects)){
+   const sim=scheduler(),offsets=[];
+   const job=source.loadRankings({url:base,includeVillages:false,delay:50,concurrency:32,clock:sim.clock,wait:sim.wait,parseHTML,fetch:async url=>{
+    const params=new URL(url).searchParams,type=params.get('type'),offset=Number(params.get('offset'));
+    if(type==='scavenge')offsets.push(offset);
+    let issue=null;
+    if(type==='scavenge'){
+     if(offset===6)issue=defect==='tied probe'?'empty':defect;
+     if(offset===8&&defect==='tied probe')issue=defect;
+    }
+    const html=smallRanking(type,offset,2,offset<8?offset+2:null,issue);
+    return {ok:true,url,text:async()=>html};
+   }});
+   await assert.rejects(sim.drive(job),message);
+   assert.ok(offsets.includes(8)&&offsets.indexOf(8)<offsets.indexOf(6),'discovery already saw the later occupied page');
+  }
+  for(const partial of [{status:206},{status:200,headers:new Headers({'Content-Range':'bytes 0-127/1024'})}]){
+   const sim=scheduler();
+   const job=source.loadRankings({url:base,includeVillages:false,clock:sim.clock,wait:sim.wait,parseHTML,
+    fetch:async url=>({url,ok:true,...partial,text:async()=>smallRanking(new URL(url).searchParams.get('type'),0,0,null)})});
+   await assert.rejects(sim.drive(job),{code:'PARTIAL_RANKING'});
+  }
+  for(const cut of ['header','pagination']){
+   const interrupted=scheduler();
+   const truncated=source.loadRankings({url:base,includeVillages:false,clock:interrupted.clock,wait:interrupted.wait,parseHTML,
+    fetch:async url=>({url,ok:true,status:200,text:async()=>{
+     const type=new URL(url).searchParams.get('type');
+     if(type!=='scavenge')return smallRanking(type,0,1,null);
+     const page=smallRanking(type,0,1,1);
+     return page.slice(0,cut==='header'?page.indexOf('</tr>')+5:page.indexOf('<a href="?screen=ranking'));
+    }})});
+   await assert.rejects(interrupted.drive(truncated),{code:'PARTIAL_RANKING'});
+  }
+  const hidden=smallRanking('scavenge',0,1,null).replace('>99<','>9<span hidden>9</span><');
+  assert.throws(()=>source.parsePage(parseHTML(hidden),base,'scavenge'),/hidden/i);
+  for(const score of ['12<br>99','1,234.567']){
+   const ambiguous=smallRanking('scavenge',0,1,null).replace('>99<','>'+score+'<');
+   assert.throws(()=>source.parsePage(parseHTML(ambiguous),base,'scavenge'),/score|number/i);
+  }
+  assert.equal(source.parseScore('1,234,567'),1234567);
+  return {rejected:Object.keys(defects),occupiedPageBeyondFailure:true,partial206Rejected:true,truncated200Rejected:true,truncatedPaginationRejected:true,contentRangeRejected:true,hiddenDigitsRejected:true,ambiguousScoresRejected:true};
+ });
+ await check('actual Library full HTML traversal, ID join, ranks and bounded request pool',async()=>{
+  const sim=scheduler(),starts=[],requested=new Map(),progress=[];let active=0,peak=0,firstPages=0;
+  rows=await sim.drive(source.loadRankings({url:base,concurrency:64,delay:25,clock:sim.clock,wait:sim.wait,parseHTML,onProgress:p=>progress.push(p),onFirstPage:()=>firstPages++,fetch:async(url,options)=>{
+   const u=new URL(url);assert.equal(u.origin,new URL(base).origin);assert.equal(options.credentials,'same-origin');const type=u.searchParams.get('type'),offset=Number(u.searchParams.get('offset'));assert.ok(types.includes(type));starts.push(sim.clock());requested.set(type+':'+offset,(requested.get(type+':'+offset)||0)+1);active++;peak=Math.max(peak,active);
+   return {ok:true,url,text:async()=>{await sim.wait(1200,options.signal);active--;return rankingHTML(type,offset);}};
+  }}));
+  assert.equal(active,0);assert.ok(peak>3&&peak<=64,'restored pool must allow more than three body-inclusive requests without exceeding 64');assert.equal(Math.min(...starts.slice(1).map((time,i)=>time-starts[i])),25,'restored fastest interval must reach 25 ms');assert.ok(starts.slice(1).every((time,i)=>time-starts[i]>=25));assert.equal(rows.length,players);assert.equal(new Set(rows.map(r=>r.id)).size,players);
+  rows.forEach((row,i)=>{const id=i+1;assert.equal(row.id,String(id));assert.equal(row.scavenge,100000-2*id);assert.equal(row.loot,200000+id);assert.equal(row.villages,10000+id);assert.equal(row.total,300000-id);assert.equal(row.rank,id);assert.equal(row.tribe.id,id%2?'5':'9');});
+  for(const type of types)for(let page=0;page<pages;page++)assert.ok(requested.has(type+':'+page*25),'every native record page fetched');
+  const last=progress.at(-1);assert.equal(last.overallPages,402);assert.equal(last.overallTotalPages,402);for(const category of last.categoryProgress){assert.equal(category.pages,134);assert.equal(category.total,134);assert.equal(category.done,true);}assert.equal(firstPages,3);
+  return {syntheticWorld:'synthetic-world.invalid',htmlParser:'one jsdom DOMParser for all responses',players:rows.length,recordPages:402,pagesPerCategory:134,rowsPerPage:25,actualRequestAttempts:starts.length,distinctRequestedOffsets:requested.size,beyondEndProbeRequests:[...requested].filter(([key])=>Number(key.split(':')[1])>=players).reduce((sum,[,count])=>sum+count,0),minStartSpacingMs:Math.min(...starts.slice(1).map((time,i)=>time-starts[i])),peakBodyInclusiveRequests:peak,virtualElapsedMs:sim.clock(),bodyLatencyMs:1200,requestedDelayMs:25,requestedConcurrency:64,sourceCounts:last.categoryProgress};
+ });
+ await check('Today midnight estimate, private daily comparisons and independent cleanup',async()=>{
+  const dom=new JSDOM('<div id="content_value">'+ownHTML('scavenge','16:00:00')+'</div>',{url:base});
+  const w=dom.window;
+  w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={world:'synthetic',player:{id:42}};
+  const find=selector=>w.document.querySelector(selector);
+  let requests=0;
+  try{
+   w.fetch=async url=>{
+    requests++;
+    const type=new URL(url).searchParams.get('type');
+    return {ok:true,status:200,url,text:async()=>ownHTML(type,'16:00:00',find('#serverDate').textContent)};
+   };
+   source.mount(w);
+   const refresh=find('[data-action=refresh-today]'),history=find('[data-action=daily-history]');
+   await refresh.onclick();history.click();
+   await until(()=>find('[data-role=daily-log]'));
+   history.click();find('#serverDate').textContent='04/12/2026';
+   await refresh.onclick();history.click();
+   await until(()=>find('[data-role=daily-log] tbody')?.rows.length===2);
+   const total=find('[data-role=daily-comparison] [data-metric=total]');
+   assert.deepEqual([...total.cells].slice(1,5).map(cell=>cell.textContent),['579','579','579','0%']);
+   assert.match(find('[data-role=today-projection] strong').textContent,/869/);
+   find('[data-action=clear-personal-history]').click();
+   await until(()=>!find('[data-role=daily-log]'));
+   assert.match(find('[data-role=today-projection] strong').textContent,/869/);
+   assert.equal(await source.createRankingCache(w).read(base),null);
+   assert.equal(requests,6);
+   return {completeDays:2,manualReads:2,additionalRequests:0,clearPreservedToday:true};
+  }finally{w.close();}
+ });
+ await check('Native Today score and midnight estimate update while player history stays open',async()=>{
+  const dom=new JSDOM('<div id="content_value">'+ownHTML('scavenge','16:00:00')+'</div>',{url:base});
+  const w=dom.window,find=selector=>w.document.querySelector(selector);
+  w.indexedDB=new IDBFactory();w.game_data={world:'synthetic',player:{id:42}};
+  let requests=0;
+  try{
+   w.fetch=async url=>{
+    requests++;
+    return {ok:true,status:200,url,text:async()=>ownHTML(new URL(url).searchParams.get('type'),'16:00:00')};
+   };
+   await source.createRankingCache(w).write(base,[{id:'42',name:'Example',points:100,loot:600,scavenge:300,total:900,villages:12,
+    lootDate:'yesterday',scavengeDate:'yesterday',villagesDate:'yesterday'}],Date.now()-60000,{complete:true});
+   source.mount(w);
+   await until(()=>find('[data-action=player-history]'));
+   await find('[data-action=refresh-today]').onclick();
+   assert.equal(requests,3);
+   const saved=w.localStorage.getItem('sg-combined-records:today:v1:synthetic:42');
+   assert.ok(saved);
+   find('[data-action=player-history]').click();
+   await until(()=>find('[data-role=history-chart]'));
+   const graph=find('[data-role=history-chart]');
+   assert.equal(find('[data-field=history-range]').value,'1');
+   assert.match(graph.textContent,/Starting point/);
+   assert.equal(graph.querySelectorAll('circle').length,1);
+   assert.equal(graph.querySelector('path, line'),null);
+   find('#serverTime').textContent='16:00:01';
+   find('#content_value > p b').textContent='168';
+   await tick();
+   const cells=find('[data-role=personal-today] tbody tr').cells;
+   assert.equal(cells[4].firstChild.textContent,'168');
+   assert.equal(cells[1].firstChild.textContent,'624');
+   const projection=find('[data-role=today-projection]');
+   assert.equal(projection.closest('[hidden]'),null);
+   assert.match(projection.textContent,/Est. by midnight.*total.*plundered.*scavenged/);
+   assert.match(projection.querySelector('strong').textContent,/936/);
+   assert.equal(find('[data-role=history-chart]'),graph);
+   assert.equal(w.localStorage.getItem('sg-combined-records:today:v1:synthetic:42'),saved);
+   assert.equal(requests,3);
+   return {total:624,projectedTotal:936,fullProjectionVisible:true,defaultRangeHours:24,singleStartingPoint:true,chartPreserved:true,completeCacheUnchanged:true,additionalRequests:0};
+  }finally{w.close();}
+ });
+ await check('A failed Today refresh preserves a newer standalone score when another tab saved a complete reading',async()=>{
+  const open=()=>new JSDOM('<div id="content_value">'+ownHTML('scavenge','15:59:00')+'</div>',{url:base}).window;
+  const first=open(),second=open(),store=first.localStorage;
+  try{
+   Object.defineProperty(second,'localStorage',{value:store});
+   first.indexedDB=second.indexedDB=new IDBFactory();
+   first.game_data=second.game_data={world:'synthetic',player:{id:42}};
+   first.fetch=async url=>({ok:true,status:200,url,text:async()=>ownHTML(new URL(url).searchParams.get('type'),'16:00:00')});
+   second.fetch=async url=>({ok:false,status:400,url});
+   source.mount(first);source.mount(second);
+   const find=selector=>second.document.querySelector(selector);
+   await first.document.querySelector('[data-action=refresh-today]').onclick();
+   const key='sg-combined-records:today:v1:synthetic:42',saved=store.getItem(key);
+   assert.equal(JSON.parse(saved).scavenge,123);
+   find('#serverTime').textContent='16:00:01';
+   find('#content_value > p b').textContent='168';await tick();
+   const cells=find('[data-role=personal-today] tbody tr').cells;
+   assert.equal(cells[4].firstChild.textContent,'168');
+   await find('[data-action=refresh-today]').onclick();
+   assert.match(find('[data-role=today-status]').textContent,/Cached.*page.*400/);
+   assert.equal(cells[4].firstChild.textContent,'168');
+   assert.equal(cells[1].firstChild.textContent,'624');
+   const projection=find('[data-role=today-projection]');
+   assert.equal(projection.closest('[hidden]'),null);
+   assert.match(projection.textContent,/Est. by midnight.*total.*plundered.*scavenged/);
+   assert.match(projection.querySelector('strong').textContent,/936/);
+   assert.equal(store.getItem(key),saved);
+   return {updatedTotal:624,projectedTotal:936,completeCacheUnchanged:true};
+  }finally{first.close();second.close();}
+ });
+ await check('actual Library Today own values and H:mm:ss normalization',async()=>{
+  let now=0;const starts=[];const result=await source.loadPersonalToday({url:base,delay:25,clock:()=>now,wait:async ms=>{now+=ms;},parseHTML,fetch:async(url,options)=>{assert.equal(new URL(url).origin,new URL(base).origin);assert.equal(options.credentials,'same-origin');starts.push(now);return {ok:true,url,text:async()=>ownHTML(new URL(url).searchParams.get('type'))};}});
+  assert.equal(result.time,'00:08:43');assert.equal(result.date,'2026-12-03');assert.equal(result.scavenge,123);assert.equal(result.loot,456);assert.equal(result.villages,7);assert.equal(result.total,579);assert.deepEqual(starts,[0,25,50]);
+  await assert.rejects(source.loadPersonalToday({url:base,parseHTML,clock:()=>now,wait:async ms=>{now+=ms;},fetch:async url=>({ok:true,url,text:async()=>ownHTML(new URL(url).searchParams.get('type'),'0:08:43',new URL(url).searchParams.get('type')==='loot_vil'?'04/12/2026':'03/12/2026')})}),/server day changed/);
+  const historical=ownHTML('scavenge').replace('My score today:','Your personal best:');
+  assert.throws(()=>source.parsePersonalToday(parseHTML(historical),'scavenge'),/score|today|personal/i);
+  const personal=new JSDOM('<div id="content_value">'+ownHTML('scavenge')+'</div>',{url:base});
+  const w=personal.window;w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={world:'synthetic',player:{id:42}};
+  let personalRequests=0;
+  try{
+   w.fetch=async url=>{
+    personalRequests++;
+    const type=new URL(url).searchParams.get('type');
+    return {ok:true,status:200,url,text:async()=>ownHTML(type)};
+   };
+   const open=()=>{source.mount(w);return w.document.getElementById('sg-combined-records');};
+   const close=p=>p.querySelector('[data-action="close"]').click();
+   const row=p=>Array.from(p.querySelectorAll('[data-role="personal-today"] tbody td')).slice(1).map(cell=>cell.firstChild.textContent);
+   const first=open();
+   assert.equal(personalRequests,0);
+   await first.querySelector('[data-action="refresh-today"]').onclick();
+   assert.equal(personalRequests,3);
+   assert.equal(first.querySelector('[data-role=today-projection] strong'),null,'no early projection');
+   close(first);
+   const restored=open();await tick();
+   assert.deepEqual(row(restored),['579','456','7','123']);
+   assert.match(restored.querySelector('[data-role="today-status"]').textContent,/Cached/);
+   assert.match(restored.querySelector('[data-role="today-comparison-info"]').textContent,/00:08:43/);
+   assert.equal(await source.createRankingCache(w).read(base),null);
+   const key='sg-combined-records:today:v1:synthetic:42';
+   const saved=w.localStorage.getItem(key);
+   assert.ok(saved);
+   w.document.getElementById('serverTime').textContent='00:08:50';
+   w.document.querySelector('#content_value > p b').textContent='150';await tick();
+   assert.deepEqual(row(restored),['606','456','7','150']);
+   w.fetch=async url=>{personalRequests++;return {ok:false,status:400,url};};
+   await restored.querySelector('[data-action="refresh-today"]').onclick();
+   assert.match(restored.querySelector('[data-role="today-status"]').textContent,/400/);
+   assert.deepEqual(row(restored),['606','456','7','150']);
+   assert.equal(w.localStorage.getItem(key),saved);
+   close(restored);
+   w.game_data.player.id=43;
+   const other=open();assert.equal(row(other)[0],'—');close(other);
+   w.game_data.player.id=42;
+   w.document.getElementById('serverDate').textContent='04/12/2026';
+   const tomorrow=open();assert.equal(row(tomorrow)[0],'—');close(tomorrow);
+   assert.equal(personalRequests,4);
+  }finally{w.close();}
+  return {date:result.date,time:result.time,total:579,ownValues:{scavenge:123,loot:456,villages:7},sameDayRequired:true,startTimesMs:starts,
+   historicalLabelRejected:true,restoredTodayWithoutRequests:true,newerPageScoreSurvivesFailure:true,completeTodayCacheUnchanged:true,playerIsolated:true,serverDayRollover:true,publicCacheUnchanged:true};
+ });
+ const dom=new JSDOM('<div id="content_value"></div>',{url:base});dom.window.indexedDB=new IDBFactory();dom.window.confirm=()=>true;dom.window.game_data={world:'synthetic',player:{id:1,ally:5}};dom.window.fetch=()=>{blockedNetwork++;throw Error('Panel opening must be local-only');};
+ try {
+  const cache=source.createRankingCache(dom.window),stamp=Date.UTC(2026,11,3,12);
+  await check('actual IndexedDB complete snapshot roundtrip and cancellation protection',async()=>{
+   await cache.write(base,rows,stamp,{complete:true,includeVillages:true});const restored=await cache.read(base);assert.equal(restored.rows.length,rows.length);restored.rows.forEach((row,i)=>{for(const key of ['id','name','href','scavenge','loot','total','villages','rank','scavengeDate','lootDate','villagesDate'])assert.equal(row[key],rows[i][key]);assert.equal(row.tribe.id,rows[i].tribe.id);});assert.equal(restored.loadedAt,stamp);
+   const controller=new AbortController();controller.abort();await assert.rejects(cache.write(base,rows,stamp+1000,{complete:true,signal:controller.signal}),/cancelled/);await assert.rejects(cache.write(base,rows,stamp+1000,{complete:false}),/complete/);assert.equal((await cache.read(base)).loadedAt,stamp);
+   return {cacheSchema:1,rows:restored.rows.length,cancelledWritePreservedSnapshot:true,incompleteWriteRejected:true};
+  });
+  await check('actual Library mount local restore, player/tribe views, filters, own marks and cancelled refresh',async()=>{
+   let rankCalls=0,todayCalls=0,mapCalls=0,writes=0,cancelledRankingRequests=0,cancelledBodies=0;const cancelledSim=scheduler();const backing={read:(...args)=>cache.read(...args),write:(...args)=>{writes++;return cache.write(...args);}};
+   const index={continents:['00','54','99'],players:{'1':['00','54'],'2':['54'],'3':['00']}};
+   source.mount(dom.window,backing,options=>{rankCalls++;return source.loadRankings({...options,url:base,parseHTML,clock:cancelledSim.clock,wait:cancelledSim.wait,fetch:async(url,request)=>{cancelledRankingRequests++;return {ok:true,url,text:async()=>{try{await cancelledSim.wait(1200,request.signal);return rankingHTML(new URL(url).searchParams.get('type'),Number(new URL(url).searchParams.get('offset')));}catch(error){cancelledBodies++;throw error;}}};}});},()=>{todayCalls++;throw Error('Unexpected Today read');},null,{cache:{read:async()=>({schema:1,world:new URL(base).origin,loadedAt:stamp,...index}),write:async()=>{}},loader:async()=>{mapCalls++;return index;}});
+   const panel=dom.window.document.getElementById('sg-combined-records');await until(()=>panel.querySelector('tbody tr'));await tick();assert.equal(rankCalls,0);assert.equal(todayCalls,0);assert.equal(mapCalls,0);assert.equal(blockedNetwork,0);assert.equal(panel.querySelector('[data-action="update"]'),null);assert.match(panel.querySelector('[data-role=record-info]').textContent,/Saved in this browser/);
+   const interval=panel.querySelector('[data-field="request-interval"]'),maximum=panel.querySelector('[data-field="maximum-requests"]');assert.equal(interval.value,'50');assert.equal(maximum.value,'32');assert.deepEqual([...interval.options].map(option=>Number(option.value)),[300,100,50,25]);assert.deepEqual([...maximum.options].map(option=>Number(option.value)),[64,32,18,6,3]);
+   assert.equal(panel.querySelector('tbody tr').getAttribute('aria-label'),'Your player');const continent=panel.querySelector('[data-field="continent"]');assert.equal(continent.querySelector('option[value="54"]').textContent,'K54 (you)');assert.equal(continent.querySelector('option[value="54"]').style.fontWeight,'bold');
+   // The final player starts well beyond the first visible page in this 3,350-player fixture.
+   assert.equal(sortRanking(panel,'rank','descending')[0].cells[2].textContent,'Synthetic Player '+players);
+   assert.equal(sortRanking(panel,'rank','ascending')[0].cells[2].textContent,'Synthetic Player 1');
+   assert.equal(rankCalls+todayCalls+mapCalls+blockedNetwork,0,'sorting across pages must stay local');
+   change(dom,continent,'54');assert.equal(panel.querySelectorAll('tbody tr').length,2);change(dom,panel.querySelector('[data-field="tribe"]'),'5');change(dom,panel.querySelector('[data-field="tribe-only"]'),true);assert.equal(panel.querySelectorAll('tbody tr').length,1);
+   change(dom,panel.querySelector('[data-field="tribe-only"]'),false);const search=panel.querySelector('[data-field="search"]');search.value='Synthetic Player 2';panel.querySelector('[data-role="search-form"]').dispatchEvent(new dom.window.Event('submit',{cancelable:true}));assert.equal(panel.querySelectorAll('tbody tr').length,1);assert.equal(panel.querySelector('tbody tr').cells[0].textContent,'2');assert.match(panel.querySelector('[data-action="self"]').title,/hidden by the current filters/);
+   panel.querySelector('[data-action="clear-search"]').click();
+   const gains=panel.querySelector('[data-field="gains"]');
+   change(dom,gains,'total');
+   change(dom,panel.querySelector('[data-field="view"]'),'tribes');assert.equal(panel.querySelector('[data-role="continent-filter"]').hidden,true);assert.equal(panel.querySelectorAll('tbody tr').length,2);const own=panel.querySelector('tr[aria-label="Your tribe"]');assert.ok(own);assert.match(own.textContent,/Synthetic Tribe 5/);assert.match(own.cells[2].textContent,/499,694,375/); // sum over odd player IDs
+   sortRanking(panel,'name','ascending');
+   change(dom,panel.querySelector('[data-field="view"]'),'players');
+   assert.equal(gains.value,'total','tribe headings preserve the player gains order');
+   sortRanking(panel,'total','descending');
+   assert.equal(gains.value,'','a player heading turns off gains');
+   assert.equal(continent.value,'54');assert.equal(panel.querySelectorAll('tbody tr').length,2);
+   await until(()=>!panel.querySelector('[data-action="refresh"]').disabled);panel.querySelector('[data-action="refresh"]').click();await until(()=>rankCalls===1);await until(()=>cancelledRankingRequests>0);panel.querySelector('[data-action="cancel"]').click();await until(()=>panel.querySelector('[data-action="cancel"]').hidden);assert.match(panel.textContent,/Cancelled/);assert.equal(writes,0);assert.ok(cancelledBodies>0);assert.equal((await cache.read(base)).loadedAt,stamp);assert.equal(panel.querySelectorAll('tbody tr').length,2);assert.equal(panel.querySelector('[data-action="refresh"]').disabled,true);assert.equal(panel.querySelector('[data-action="refresh-continents"]').disabled,true);
+   panel.querySelector('[data-action="close"]').click();
+   source.mount(dom.window,backing);
+   const reopened=dom.window.document.getElementById('sg-combined-records');
+   await until(()=>reopened.querySelector('tbody tr')&&reopened.querySelector('[data-role="world-refresh"]').textContent.includes('Refresh in'));
+   const warning=reopened.querySelector('[data-role="refresh-warning"]');
+   assert.equal(warning.hidden,false);
+   assert.match(warning.textContent,/Full Refresh.*Cancelled/);
+   assert.match(reopened.querySelector('[data-role="last-refresh"]').textContent,/Full Refresh.*Cancelled/);
+   assert.equal(reopened.querySelector('[data-action="refresh"]').disabled,true);
+   assert.equal(blockedNetwork,0);
+   reopened.querySelector('[data-action="close"]').click();
+   return {restoredCancellationReason:true,restoredRows:players,sortedAcrossPages:true,tribeSortPreservesGains:true,openingNetworkCalls:0,openingRankingCalls:0,openingTodayCalls:0,openingMapCalls:0,defaultRequestIntervalMs:50,defaultMaximumRequests:32,requestIntervalOptionsMs:[300,100,50,25],maximumRequestOptions:[64,32,18,6,3],cancelledRefreshWrites:writes,cancelledRankingRequests,cancelledBodies,cancellationKeepsHourlyRankingAndMapGate:true,playerView:true,tribeAggregateAndOwnMarks:true,continentAndTribeAndSearchIntersection:true,globalRankPreserved:true,continentOwnershipMarks:true};
+  });
+ } finally {dom.window.close();}
+ } finally {parserDOM.window.close();}
+ await check('existing actual Library artifact tests',async()=>{assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(root,'scripts/library/combined-records.js'))).digest('hex'),expected,'existing tests must import the same frozen artifact');const result=spawnSync(process.execPath,['--test','--test-reporter=tap','tests/library-artifact.test.cjs'],{cwd:root,encoding:'utf8',timeout:60000});log.push(result.stdout,result.stderr);assert.equal(result.status,0,result.stdout+result.stderr);const passed=Number(result.stdout.match(/# pass (\d+)/)?.[1]);assert.ok(passed>=5);return {command:'node --test --test-reporter=tap tests/library-artifact.test.cjs',passed,failed:0,note:'Existing tests import checked source artifact whose SHA is verified separately; new integrations above import --artifact directly.'};});
+ assert.equal(blockedNetwork,0);report.realNetworkAttempts=blockedNetwork;report.status='passed';
+}
+main().catch(error=>{report.status='failed';report.error={name:error.name,message:error.message.slice(0,4000),stack:error.stack.slice(0,6000)};say('FAIL '+error.stack.slice(0,6000));process.exitCode=1;}).finally(()=>{const cpu=process.cpuUsage(cpuStart);report.measurements={offlineProcessElapsedMs:Math.round(performance.now()-started),offlineCpuUserMs:Math.round(cpu.user/1000),offlineCpuSystemMs:Math.round(cpu.system/1000),childCpuIncluded:false,note:'Process elapsed includes jsdom parsing, IndexedDB/UI and existing test child; CPU covers this process only. Virtual pacing is recorded separately in ranking case.'};fs.mkdirSync(packet,{recursive:true});fs.writeFileSync(path.join(packet,'validation.json'),JSON.stringify(report,null,2)+'\n');fs.writeFileSync(path.join(packet,'validation-log.txt'),log.join('\n')+'\n');say('Report: '+path.relative(root,path.join(packet,'validation.json')));});

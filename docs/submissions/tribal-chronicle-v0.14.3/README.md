@@ -1,0 +1,81 @@
+# Tribal Chronicle v0.14.3
+
+**Unapproved review candidate.** Simple Geb prepared this version on the [development branch](https://github.com/blagagrobert-cell/SimpleGeb-s-TW-scripts/tree/codex/combined-records). Packaging the file leaves the acceptance and live channels unchanged.
+
+## Red section bars in v0.14.3
+
+The title, Today and Rankings bars use a red texture with gold edges. Red ranking headings use gold sort markers and highlighted active filters. The comparison controls, ranking rows and player history keep light backgrounds. The texture is embedded in the script and uses no external service.
+
+## Single-line names in v0.14.2
+
+The panel uses available space beside the game column to keep ranking names on one line. The rest of the game keeps its width. On smaller screens the ranking compacts or stacks its values. Exceptionally long names can end in an ellipsis. Resizing uses no game requests.
+
+## New name in v0.14.1
+
+Tribal Chronicle is the new name for Combined daily records. Both editions still use the same script paths and browser storage keys. Existing snapshots, favorites, personal history and display preferences remain available. The file inside the ZIP keeps the name `combined-records.js`.
+
+## Panel changes in v0.14.0
+
+The header groups refresh actions with the hourly countdown. The status row shows the age of records, statistics and map data. Open **Record information** for exact times. Collapse **Your resources today** to keep the available total and refresh action above the rankings.
+
+The **Rankings** row contains list filters. The comparison period, player tools and **Columns** sit together above search and paging. The panel adapts to narrow screens and uses the game's parchment colors and table styling.
+
+**Columns** controls the visible scores in each complete table. Rank and the player or tribe name remain visible. Hiding a column clears any sort, filter or Biggest gains selection for that column. Selecting a hidden score for gains reveals it while in use. **Show all** restores the current table. The browser saves layout choices per origin, world and edition. The four tables keep separate column choices. These actions make no game requests.
+
+## Tribe performance
+
+In **Tribes**, select **Performance** to see total points, growth, changes for continuing members, average growth, ODA, ODD, ODS and OD total. The expanded row shows arrivals, departures, coverage and score changes by metric. **Records** retains the original contributor ranking.
+
+The public player export supplies the roster and owned village counts. Comparing two paired village maps gives observed gains and losses of locations, including changes due to membership. Transfers within the tribe cancel. This does not establish how the locations changed hands. Older snapshots may cover only listed contributors.
+
+Full and Quick Refresh reuse the existing export reads. Membership, scores and paired public map positions are stored locally with the corresponding ranking history. Switching between tables uses no requests and leaves the hourly allowance unchanged.
+
+## Player tools
+
+**Favorites** adds a star to each player. Select Favorites in the Rankings menu or click the star count. Both editions share only starred player IDs in localStorage for the same game origin, world and viewing player. Stars are temporary when sitting, when player identity is missing or when storage is unavailable.
+
+**Biggest gains** sorts the filtered Players or Favorites list by the selected change. Points and opponents defeated use statistics readings. Record improvements use full ranking snapshots. Zero is a valid change. Players without a comparison appear last.
+
+**Compare players** lets the viewer choose two to five listed players across pages and views, including their own player with Add me. Show graph displays the players on common axes. Select a metric and range, highlight a player or inspect a shared date. The legend compares that observation with the latest reading. Graph selection stays in memory.
+
+All three features use the existing data and leave the hourly world allowance and request profile unchanged.
+
+## Personal performance and player history
+
+**Your resources today** estimates the midnight total using each resource's measured average pace since server midnight. The estimate starts with readings from 01:00 onward. Bursts of activity and breaks can change the outcome.
+
+**Daily history** compares a complete reading with yesterday and up to seven previous server days, using one reading per day at or up to an hour before the displayed time. It shows the sample count and the last observed values per day. Earlier days can be incomplete. A separate local database keeps the latest complete observation per hour for today and the previous 30 days. Players can clear that history while keeping Today and their public snapshots.
+
+The graph before each player name in a complete ranking opens current values, comparison dates and 24-hour, 7-day and 30-day changes. Choose a metric to inspect the saved readings. World rank stays independent of distance order. The village metric is the villages plundered record. Only public statistics use Quick Refresh observations.
+
+Both editions open without requesting game data. Each world collection requires the player’s confirmation and shares one hourly limit across both editions, ranking modes and tabs. **Refresh today** explicitly reads up to three personal category pages. A full ranking collection can reuse the personal scores on its first pages. Quick Refresh and map-only operations do not request Today data. A server pause during a public export stops further downloads in that collection.
+
+## Comparisons
+
+**Since last full snapshot** is the default. Record changes use the two most recent complete readings for the same world and village-count mode. An in-memory reference is labelled as unsaved. After a Quick Refresh, statistics compare with the latest full snapshot. A change requires a score for the same player and category in both readings. Quick Refresh never advances the record comparison.
+
+For **24 hours**, **7 days** or **30 days**, the panel counts back from the latest record and statistics observations separately. It selects the nearest eligible reading at or before each target, up to 24 hours earlier. Statistics need at least one player with a value for the same score category in both observations. Zero counts. Missing data stays unavailable.
+
+The personal score parser recognizes known historical phrases such as “personal best”, “personal record”, “record personnel”, “persoonlijk record” and “自己ベスト”. Current-day score labels can still be localized. The checks do not establish coverage of every translation.
+
+## Review the exact file
+
+In the ZIP, **`combined-records.js`** contains the readable standalone Library code. `candidate.json` identifies its Git commit, path and SHA-256. Verify that digest before review. Any changes to the code require a new artifact hash and validation.
+
+[Submission text](submission-message.md) describes the requests and local storage. [Requirements](requirements.md) tracks pending decisions. [Guidelines notes](guidelines-notes.md) summarize the rules observed on 3 December 2026.
+
+Consult the generated `validation.json` and `validation-log.txt` for the tested bytes and results of the offline cases. Verify them before review. Live testing, licence acceptance, submission and game-team approval remain pending.
+
+## Reproduce the packet
+
+From a checkout containing the source commit and packet, use the project's Node.js dependencies and Python 3.
+
+```sh
+python3 tools/prepare-submission.py --stage
+node tools/validate-submission.cjs --artifact artifacts/submissions/tribal-chronicle-v0.14.3/combined-records.js
+python3 tools/prepare-submission.py
+```
+
+The validator writes fresh measurements to this directory. The final command verifies the evidence against the manifest and writes `artifacts/submissions/tribal-chronicle-v0.14.3-submission.zip`. Rebuilding from the same committed evidence requires only the final command.
+
+Before submission, check the current rules and testing permissions, verify the exact artifact in an authorized environment and confirm the request profile with reviewers. The author must review and accept the licence and submit manually. Record approval and its scope under the [approval workflow](../../approval-workflow.md).
