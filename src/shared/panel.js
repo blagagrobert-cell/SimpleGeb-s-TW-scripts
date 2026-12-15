@@ -293,7 +293,7 @@
                 next.total=next.loot+next.scavenge;
             }
             next.mixed=!next.pageOnly;
-            if(next.mixed)next.liveCategories={...data.liveCategories,[key]:true};
+            if(next.mixed)next.liveCategories={...data.liveCategories,[key]:part};
             if(data.serverTimes){
                 next.serverTimes={...data.serverTimes,[key]:part.time};
                 next.time=personalTimeRange(next.serverTimes);
@@ -323,7 +323,16 @@
                 const saved=todayCache.read();
                 if(fallback&&(!saved||!fallback.data.cached&&fallback.readAt>saved.readAt)){
                     phase='ready';data=fallback.data;retainedAt=fallback.readAt;
-                }else if(saved){phase='ready';data={...saved,cached:true};}
+                }else if(saved){
+                    phase='ready';data={...saved,cached:true};
+                    // A native change leaves the complete row's readAt unchanged.
+                    // Recheck each observation against the restored category time
+                    // before applying any changes that arrived during the read.
+                    // Legacy rows have a single range end that advances on each change.
+                    const priorParts=Object.values(fallback?.data.liveCategories??{});
+                    priorParts.sort((a,b)=>a.time.localeCompare(b.time));
+                    for(const part of priorParts)data=mergePageScore(data,part);
+                }
             }
             if(phase!=='loading'){priorToday=null;savedAtStart=null;}
             // Apply newer changes per category only after saving the complete
@@ -637,22 +646,29 @@
             const matches=row=>(!continent||continentIndex?.players[row.id]?.includes(continent))&&
                 (!members||row.tribe?.id===members)&&(!query||row.name.toLowerCase().includes(query)||
                 (!isTribe&&row.tribe?.name.toLowerCase().includes(query)));
-            let entries;
+            let entries,displayState=columnState;
             if(byDistance){
+                // Rank the matches first. A Rank filter then selects those positions
+                // without renumbering them, even when another column is sorted.
+                const filters=preview?[]:[...columnState.filters].filter(([key])=>key!=='rank');
+                const rank=columnState.filters.get('rank');
+                displayState={...columnState,filters:rank?[['rank',rank]]:[]};
                 // Changing the radius clips the same nearest-first order. Neither
                 // the membership of a tie nor its rank depends on a larger radius.
                 const order=distanceOrder;
                 if(!order||order.source!==allEntries||order.distances!==distances||
-                    order.members!==members||order.query!==query||order.continent!==continent){
-                    const rows=allEntries.filter(row=>distances.has(row.id)&&matches(row))
-                        .map(row=>({...row,distance:distances.get(row.id)}))
-                        .sort((a,b)=>a.distance-b.distance||numericIDs.compare(a.id,b.id));
+                    order.members!==members||order.query!==query||order.continent!==continent||
+                    order.filters.size!==filters.length||filters.some(([key,value])=>order.filters.get(key)!==value)){
+                    let rows=allEntries.filter(row=>distances.has(row.id)&&matches(row))
+                        .map(row=>({...row,distance:distances.get(row.id)}));
+                    rows=columns.filterRows(rows,filters);
+                    rows.sort((a,b)=>a.distance-b.distance||numericIDs.compare(a.id,b.id));
                     rows.forEach((row,i)=>{row.rank=i&&row.distance===rows[i-1].distance?rows[i-1].rank:i+1;});
-                    distanceOrder={source:allEntries,distances,members,query,continent,rows};
+                    distanceOrder={source:allEntries,distances,members,query,continent,filters:new Map(filters),rows};
                 }
                 entries=clipDistance();
             }else entries=query||members||continent?allEntries.filter(matches):allEntries;
-            if(!preview)entries=columns.apply(entries,columnState);
+            if(!preview)entries=columns.apply(entries,displayState);
             const viewerId=isTribe?viewer?.ally:viewer?.id;
             const identified=viewerId!=null&&String(viewerId)!=='0';
             let viewerIndex;
@@ -837,7 +853,7 @@
                 maxDistance=validRadius()?radius.valueAsNumber:-1;
                 radius.setAttribute('aria-invalid',String(maxDistance<0));
                 entries=clipDistance();
-                if(!preview)entries=columns.apply(entries,columnState);
+                if(!preview)entries=columns.apply(entries,displayState);
                 updateCount();updateSelf();navigate(0,true);refreshPanelTooltips();
             };
             const sorted=headers.find(([key])=>key===columnState.key);
@@ -1106,7 +1122,11 @@
                         aborted(runController.signal);
                         const data=await todayLoader({url:current.href,delay:runDelay,initialValues:todayValues,fetch:fetchToday,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,clock:()=>window.performance.now()});
                         if(active()&&todayEpoch===todayToken)setToday('ready',data);
-                    }catch(error){if(runController.signal.aborted||error.code==='RATE_LIMITED')throw error;todayFailed=true;if(active()&&todayEpoch===todayToken)setToday('unavailable',null,error.message);}
+                    }catch(error){
+                        if(runController.signal.aborted||stopsCollection(error))throw error;
+                        todayFailed=true;
+                        if(active()&&todayEpoch===todayToken)setToday('unavailable',null,error.message);
+                    }
                 }
                 aborted(runController.signal);if(!active())return;
                 refreshReport.stage('statistics');

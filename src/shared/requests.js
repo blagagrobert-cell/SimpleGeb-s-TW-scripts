@@ -91,13 +91,18 @@
     function requestsPaused(response) {
         return response.status===429 || response.headers?.get?.('Retry-After')!=null;
     }
+    // An optional score may be missing, but access failures and server
+    // pauses must end the collection before the next request or save.
+    function stopsCollection(error) {
+        return error.code==='RATE_LIMITED'||error.code==='ACCESS_DENIED';
+    }
     function responseFailure(response,label) {
         const error=new Error(`${label} request failed (${response.status}).`);
         error.httpStatus=response.status;
         if(requestsPaused(response)){
             error.code='RATE_LIMITED';
             error.message=`${label} request paused by server (HTTP ${response.status}).`;
-        }
+        }else if(response.status===401||response.status===403)error.code='ACCESS_DENIED';
         if([429,502,503,504].includes(response.status))error.transientResponse=response;
         return error;
     }

@@ -39,7 +39,8 @@ async function fixture(t,source,options={}){
     w.fetch=async(url,{signal})=>{
         const {pathname,searchParams}=new URL(url);
         calls.push(pathname);
-        const failure=options.fail?.(pathname,signal);
+        const failure=options.fail?.(pathname,signal,searchParams.get('type'));
+        if(typeof failure==='string')return {url,status:200,ok:true,text:async()=>failure};
         if(failure===206)return {url,status:206,ok:true,text:async()=>ranking(searchParams.get('type')).split('</tr>')[0]};
         if(failure)return {url,status:failure,ok:false,headers:new Headers(failure===429?{'Retry-After':'120'}:{})};
         const body=pathname==='/game.php'?ranking(searchParams.get('type')):
@@ -108,6 +109,28 @@ for(const [name,source] of [['development',development],['Library',library]]){
         assert.match(report(p),/saved/i);
         assert.doesNotMatch(report(p),/429/);
         assert.doesNotMatch(w.localStorage.getItem(key),privateText);
+    });
+}
+
+for(const [reason,response] of [['login','<form id="login_form"></form>'],['verification','<div id="bot_check"></div>'],['denied',403]]){
+    test('Full Refresh stops on '+reason+' during the personal village supplement',async t=>{
+        const {cache,gate,calls,open}=await fixture(t,library,{
+            fail:(_path,_signal,type)=>type==='loot_vil'?response:null
+        });
+        const mode={includeVillages:false};
+        await cache.write(base,[saved],old,{...mode,complete:true});
+        const p=await open();
+        const toggle=p.querySelector('[data-field=include-villages]');
+        toggle.checked=false;
+        await toggle.onchange();
+        await until(()=>!action(p,'refresh').disabled);
+        await action(p,'refresh').onclick();
+        assert.deepEqual(calls,['/game.php','/game.php','/game.php'],'no exports after the access failure');
+        assert.equal((await cache.read(base,mode)).loadedAt,old);
+        assert.equal((await gate.read()).nextAllowedAt,stamp+hour);
+        const notice=warning(p,/Full Refresh/i);
+        assert.match(notice,/Failed during Today/i);
+        assert.match(notice,response===403?/denied access.*HTTP 403/i:/login, verification/i);
     });
 }
 

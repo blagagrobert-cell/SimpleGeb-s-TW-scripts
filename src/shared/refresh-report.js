@@ -54,6 +54,7 @@
                 primary==='saved'&&result!=='saved'?subject+' saved. ':'';
             const problem=!['saved','timeout','blocked','pending','cancelled','storage','stale','staleMap'].includes(result);
             let note=messages[result];
+            if(result==='access'&&http)note='The server denied access.';
             if(data===current)note='In progress.';
             if(result==='saved'&&primary==='unsaved')note='Map saved.';
             if(result==='cancelled'&&primary==='saved')note='Map update cancelled.';
@@ -98,7 +99,7 @@
                 else if(error.code==='STALE_RANKING_SNAPSHOT')data.result='stale';
                 else if(error.code==='STALE_MAP_SNAPSHOT')data.result='staleMap';
                 else if(data.stage==='saving')data.result='storage';
-                else if(/login, verification/i.test(message))data.result='access';
+                else if(error.code==='ACCESS_DENIED')data.result='access';
                 else if(/incomplete|ranking position|different page position|repeated player/i.test(message))data.result='changed';
                 else if(http||['AbortError','TypeError'].includes(error.cause?.name??error.name)||/timed out/i.test(message))data.result='network';
                 else if(data.stage==='statistics'||data.stage==='map')data.result='export';

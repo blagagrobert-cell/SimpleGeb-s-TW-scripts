@@ -55,7 +55,7 @@ async function checkPlayerScores(source,worldExports){
   '/map/kill_sup.txt':'1,1,5\n2,2,0\n',
   // Use totals different from the three components to prove that kill_all is read independently.
   '/map/kill_all.txt':'1,2,387\n2,1,211\n',
-  '/map/village.txt':'1,Town,555,555,1,1,0'
+  '/map/village.txt':'1,Town,555,555,1,1,0\n2,Other,600,551,2,1,0'
  };
  assert.deepEqual(worldExports,Object.keys(exportsByPath));
  const previous=[
@@ -157,6 +157,19 @@ async function checkPlayerScores(source,worldExports){
    assert.equal(panel.querySelectorAll('[data-role="ranking-table"] tbody tr').length,1);
    change(dom,area,'');
    assert.equal(panel.querySelectorAll('[data-role="ranking-table"] tbody tr').length,3);
+   change(dom,radius,'50');
+   toggle.click();
+   const ranks=()=>[...panel.querySelectorAll('[data-role="ranking-table"] tbody tr')]
+    .map(tr=>[tr.cells[2].textContent,tr.cells[0].firstChild.textContent]);
+   assert.deepEqual(ranks(),[['Player 1','1'],['Player 2','2']]);
+   panel.querySelector('[data-field="search"]').value='Player 2';
+   panel.querySelector('[data-action="search"]').click();
+   assert.deepEqual(ranks(),[['Player 2','1']]);
+   panel.querySelector('[data-action="clear-search"]').click();
+   panel.querySelector('[data-filter="name"]').click();
+   panel.querySelector('[data-bound="text"]').value='Player 2';
+   panel.querySelector('[data-action="apply-column"]').click();
+   assert.deepEqual(ranks(),[['Player 2','1']]);
    assert.equal(requests.length,types.length+worldExports.length,'dates and distance filters stay local');
   }finally{win.close();}
  }
@@ -221,7 +234,7 @@ async function checkPlayerScores(source,worldExports){
   declinedRefreshUsesNoAdmission:true,coverageAndHistorySummary:true,cleanupPreservesQuickFullAndCooldown:true,
   pointsSortBothDirections:true,missingPointsLast:true,rankOrderRestored:true,sortRequests:0,
   independentODTotal:true,zeroDistinctFromMissing:true,olderSnapshotWithoutOD:true,recordDatesPreserved:true,recordDatesOnFocus:3,
-  headerSignatureVerified:true,cachedDistanceFilterVerified:true,independentDistanceCheckbox:true,resourceTotalsUnchanged:true,hourlyGuardActive:true};
+  headerSignatureVerified:true,cachedDistanceFilterVerified:true,independentDistanceCheckbox:true,matchingSearchAndColumnRanks:true,resourceTotalsUnchanged:true,hourlyGuardActive:true};
 }
 async function main(){
  const candidate=JSON.parse(fs.readFileSync(manifestPath,'utf8'));expected=candidate.artifact.sha256;assert.match(expected,/^[a-f0-9]{64}$/);assert.match(candidate.sourceCommit,/^[a-f0-9]{40}$/);report.version=candidate.version;report.sourceCommit=candidate.sourceCommit;
@@ -247,6 +260,37 @@ async function main(){
  const parserDOM=new JSDOM(''),parser=new parserDOM.window.DOMParser();const parseHTML=text=>parser.parseFromString(text,'text/html');let rows;
  try {
  await check('Library points, opponents defeated, snapshot changes, shared hourly collection and local restore',()=>checkPlayerScores(source,candidate.requestProfile.worldExports));
+ await check('Full Refresh stops at a verification page with village counts off',async()=>{
+  const dom=new JSDOM('<div id="content_value"></div>',{url:base});
+  const w=dom.window,requests=[],mode={includeVillages:false},savedAt=Date.now()-7200000;
+  try{
+   w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={player:{id:1}};
+   w.fetch=async url=>{
+    const route=new URL(url),type=route.searchParams.get('type');
+    requests.push(type||route.pathname);
+    const body=type==='loot_vil'?'<div id="bot_check"></div>':
+     smallRanking(type,0,1,null).replace('<table id=', '<p>My score today: <b>10</b></p><table id=')+
+     '<span id="serverDate">03/12/2026</span><span id="serverTime">12:00:00</span>';
+    return {ok:true,status:200,url,text:async()=>body};
+   };
+   const cache=source.createRankingCache(w);
+   await cache.write(base,[{id:'1',name:'Player 1',scavenge:10,loot:10,total:20,villages:0,
+    scavengeDate:'yesterday',lootDate:'yesterday',villagesDate:'—'}],savedAt,{...mode,complete:true});
+   source.mount(w,cache);
+   const panel=w.document.getElementById('sg-combined-records'),refresh=panel.querySelector('[data-action="refresh"]');
+   await until(()=>!refresh.hidden&&!refresh.disabled);
+   const villages=panel.querySelector('[data-field="include-villages"]');
+   villages.checked=false;await villages.onchange();
+   await until(()=>!refresh.disabled);
+   await refresh.onclick();
+   assert.deepEqual(requests.slice(0,2).sort(),['loot_res','scavenge']);
+   assert.deepEqual(requests.slice(2),['loot_vil']);
+   assert.match(panel.querySelector('[data-role="refresh-warning"]').textContent,/Failed during Today.*verification/i);
+   assert.equal((await cache.read(base,mode)).loadedAt,savedAt);
+   assert.ok((await source.createWorldRefreshGate(w).read()).nextAllowedAt>Date.now());
+   return {requests,requestsAfterVerification:0,previousSnapshotPreserved:true,committedCooldownRetained:true};
+  }finally{w.close();}
+ });
  await check('Library rejects interrupted rankings before publishing totals',async()=>{
   const defects={notice:/Unsupported ranking row/i,empty:/Incomplete ranking/i,'tied probe':/Incomplete ranking.*probe offset=8/i,'invalid offset':/Invalid ranking navigation offset/i,'rank gap':/ranking.*(gap|position)/i};
   for(const [defect,message] of Object.entries(defects)){
@@ -329,16 +373,27 @@ async function main(){
    assert.deepEqual(row(restored),['579','456','7','123']);
    assert.match(restored.querySelector('[data-role="today-status"]').textContent,/Cached.*00:08:43/);
    assert.equal(await source.createRankingCache(w).read(base),null);
+   const key='sg-combined-records:today:v1:synthetic:42';
+   const saved=w.localStorage.getItem(key);
+   assert.ok(saved);
+   w.document.getElementById('serverTime').textContent='00:08:50';
+   w.document.querySelector('#content_value > p b').textContent='150';await tick();
+   assert.deepEqual(row(restored),['606','456','7','150']);
+   w.fetch=async url=>{personalRequests++;return {ok:false,status:400,url};};
+   await restored.querySelector('[data-action="refresh-today"]').onclick();
+   assert.match(restored.querySelector('[data-role="today-status"]').textContent,/400/);
+   assert.deepEqual(row(restored),['606','456','7','150']);
+   assert.equal(w.localStorage.getItem(key),saved);
    close(restored);
    w.game_data.player.id=43;
    const other=open();assert.equal(row(other)[0],'—');close(other);
    w.game_data.player.id=42;
    w.document.getElementById('serverDate').textContent='04/12/2026';
    const tomorrow=open();assert.equal(row(tomorrow)[0],'—');close(tomorrow);
-   assert.equal(personalRequests,3);
+   assert.equal(personalRequests,4);
   }finally{w.close();}
   return {date:result.date,time:result.time,total:579,ownValues:{scavenge:123,loot:456,villages:7},sameDayRequired:true,startTimesMs:starts,
-   historicalLabelRejected:true,restoredTodayWithoutRequests:true,playerIsolated:true,serverDayRollover:true,publicCacheUnchanged:true};
+   historicalLabelRejected:true,restoredTodayWithoutRequests:true,newerPageScoreSurvivesFailure:true,completeTodayCacheUnchanged:true,playerIsolated:true,serverDayRollover:true,publicCacheUnchanged:true};
  });
  const dom=new JSDOM('<div id="content_value"></div>',{url:base});dom.window.indexedDB=new IDBFactory();dom.window.confirm=()=>true;dom.window.game_data={world:'synthetic',player:{id:1,ally:5}};dom.window.fetch=()=>{blockedNetwork++;throw Error('Panel opening must be local-only');};
  try {

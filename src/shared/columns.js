@@ -20,8 +20,8 @@
             }
             return state;
         }
-        function apply(rows,state) {
-            for(const [key,filter] of state.filters){
+        function filterRows(rows,filters) {
+            for(const [key,filter] of filters){
                 rows=rows.filter(row=>{
                     const value=rankingValue(row,key);
                     if(value===null)return false;
@@ -29,6 +29,10 @@
                     return value>=filter.min&&value<=filter.max;
                 });
             }
+            return rows;
+        }
+        function apply(rows,state) {
+            rows=filterRows(rows,state.filters);
             if(state.key==='rank'&&state.direction==='asc')return rows;
             return sortRankingRows(rows,state.key,state.direction);
         }
@@ -116,5 +120,5 @@
             if(active)th.dataset.filtered='true';
             filter.onclick=()=>openFilter(filter,state,key,title);
         }
-        return {prepare,apply,header,close:()=>closeMenu(),hasFilters:view=>views[view].filters.size>0,clear:view=>views[view].filters.clear()};
+        return {prepare,filterRows,apply,header,close:()=>closeMenu(),hasFilters:view=>views[view].filters.size>0,clear:view=>views[view].filters.clear()};
     }

@@ -30,7 +30,7 @@ async function fixture(t,fetch){
  return {cache,action,status:()=>panel.querySelector('[role=status]').textContent};
 }
 
-for(const mode of ['refresh','quick-refresh'])for(const status of [429,503]){
+for(const mode of ['refresh','quick-refresh'])for(const status of [401,403,429,503]){
  test(mode+' stops subsequent exports after '+status+(status===503?' with Retry-After':''),async t=>{
   const calls=[];
   let closed=0,request;

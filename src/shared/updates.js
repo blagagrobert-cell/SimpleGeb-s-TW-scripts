@@ -105,9 +105,7 @@
             try{
                 scores=await (field==='points'?loadPlayerPoints(request):loadDefeated(request));
             }catch(error){
-                if(signal.aborted)throw error;
-                // Stop the whole collection before another optional export or the village map.
-                if(error.code==='RATE_LIMITED')throw error;
+                if(signal.aborted||stopsCollection(error))throw error;
                 if(strict)throw new Error(labels[field]+' unavailable. '+error.message,{cause:error});
                 unavailable.push(labels[field]+' unavailable.');
             }

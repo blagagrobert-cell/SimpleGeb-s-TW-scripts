@@ -390,3 +390,13 @@ After a failed map refresh during a village switch, the distance order matched t
 Retrying a failed comparison read after cleanup restored +133. Totals of 25, 35 and 45 with a failed save at 35 showed +10 in the still-open panel after storage recovered. Removing the nearest compact observation made Record information and the 24-hour comparison both use the same earlier valid observation.
 
 All players, clocks, responses and failure conditions in these scenarios were synthetic or simulated offline. No live login or game data collection was used.
+
+## v0.10.23 access failures, Today values and distance ranks
+
+Both standalone builds passed the freshness and syntax checks. All 103 focused cases passed across the distance, header sorting, Today cache, Today panel, refresh reporting and export scheduling tests.
+
+- With **Villages** off, a simulated login or verification page on the personal village read stopped Full Refresh before any public exports. The previous snapshot and committed hourly wait remained intact. HTTP 401 and 403 stopped the remaining exports. A missing optional reading still allowed a valid ranking.
+- After an on-page change from 1,300 to 1,500 scavenged, a failed personal read kept the total at 1,510 and the saved row at 1,310. A newer complete reading from a second tab took precedence on equal category times.
+- The same two players ranked first and second through both Search and the Player column filter. Reverse sorting, a Rank filter, radius edits and returning to world ranks required no requests.
+
+All game responses and players were synthetic. The review packet records separate checks against the pinned standalone Library file.

@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.10.22 submission packet](docs/submissions/combined-daily-records-v0.10.22/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
+The [v0.10.23 submission packet](docs/submissions/combined-daily-records-v0.10.23/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
 
 ## Combined daily records
 
@@ -46,7 +46,7 @@ javascript:(async function(){if(document.getElementById('sg-combined-records')){
 
 Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
 
-This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.10.22, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.10.23, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
 
 ### Quickbar installation and use
 
@@ -70,7 +70,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel header shows **Made by Simple Geb** beside the running version, for example **Combined daily records v0.10.22**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
+The panel header shows **Made by Simple Geb** beside the running version, for example **Combined daily records v0.10.23**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
 
 Use **Update** beside the version to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -175,7 +175,7 @@ When you reopen the panel, it can restore your latest complete Today row from th
 
 The score already on the game page leaves a restored row unchanged. A category selection alone cannot relabel a score. When a new number confirms a category change, it replaces the previous standalone value. Values read one at a time from the page cannot form a complete Today row. The panel tracks which account the page belongs to even when a placeholder appears before the first score. A late value cannot carry over to another player or sitter on reopening.
 
-If a personal refresh fails or you cancel, the panel can bring back the last valid display for the same server day, even if the browser could not save it. The original observation time stays visible. During a refresh, changes to several categories can update the complete row on screen. When the page and a complete reading disagree at the same server second, the complete reading takes precedence.
+If a personal refresh fails or you cancel, the panel can bring back the last valid display for the same server day, even if the browser could not save it. The original observation time stays visible. If a score on the game page changed before or during the refresh, the panel keeps it on screen when it is newer than the saved value for that category. When the page and a complete reading disagree at the same server second, the complete reading takes precedence.
 
 Only complete personal reads enter storage. If another tab saves a conflicting value for the same server second during a refresh, the panel keeps that saved reading when it detects the change. Simultaneous browser writes can still race.
 
@@ -225,7 +225,7 @@ In Individual players, select a tribe from the dropdown beside **Members only**.
 
 In **Players**, check **Within distance** and enter a radius in fields. The checkbox starts off, and the radius defaults to 10. The active village coordinates appear beside the radius. The script measures straight-line distance to each listed player's nearest owned village, including your own at distance zero when listed. It includes the boundary and rounds only the displayed distance. Search, tribe and continent filters still apply. You can leave **All continents** selected or choose a continent independently. A player must match both filters when both are active. Their nearest village can be across the continent boundary.
 
-The **Distance** column follows the player's name. Rank reflects the filtered players in nearest-first order. Equal distances share a rank, so two players tied for first are followed by rank 3. Resource percentages and score changes still refer to the world snapshots. Rank changes are hidden in this mode. Uncheck **Within distance** to restore the global resource ranks and keep the selected continent. The panel retains the radius until you close it.
+The **Distance** column follows the player's name. The panel ranks the matching players nearest first. Search and column filters that find the same players give them the same distance ranks. The **Rank** filter then selects positions without renumbering them. Equal distances share a rank, so two players tied for first are followed by rank 3. Resource percentages and score changes still refer to the world snapshots. Rank changes are hidden in this mode. Uncheck **Within distance** to restore the global resource ranks and keep the selected continent. The panel retains the radius until you close it.
 
 While **Within distance** is active, the panel checks the current village locally. Switching villages on the same page recalculates distances from the new coordinates using the saved map, including when a map refresh fails during the switch. If the coordinates disappear, the filter turns off. A player without a known village location is omitted from distance results. With distance filtering off, changing villages keeps the current page and the next navigation click works immediately.
 
@@ -277,7 +277,7 @@ Switching **Villages** checks local storage without making requests. Quick Refre
 
 Ranking and Today reads can retry temporary network errors, timeouts and HTTP 429/502/503/504 responses twice, after one and two seconds. Each attempt has 20 seconds, including cleanup of rejected responses. If cleanup stalls until the deadline, the panel reports the original error and stops the load. Cancel interrupts cleanup and retry waits. The selected request interval and cap still apply. A server **Retry-After** delay over 60 seconds stops recovery.
 
-Authentication or verification pages, unexpected response origins and malformed rankings stop the load. The last complete ranking stays available. Public exports have no automatic retries. A 429 response or **Retry-After** header stops further downloads for that collection. Even an empty **Content-Range** header invalidates an export.
+A login or verification page stops the collection, including on the extra personal village page when **Villages** is off. HTTP 401 and 403 also stop the collection, even on an optional score export. Check the game before retrying. An hourly refresh that already started still counts. Unexpected ranking response origins and malformed rankings stop the load. The last complete ranking stays available. Public exports have no automatic retries. A 429 response or **Retry-After** header stops further downloads for that collection. Even an empty **Content-Range** header invalidates an export.
 
 The script first attempts to discover how many source pages each category contains using bounded, sequential page probes. Pagination is read only from the native navigation table, so unrelated action links cannot become false next pages. Out-of-range requests clamped to the last page are verified at their actual returned position. It parses localized ranks (including thousands separators) and finds the boundary between the last occupied page and a validated empty page, even when the game retains a mechanical next link. It reuses valid probed pages when collecting the rankings. Once counts are known, progress shows loaded pages out of total pages, both for the current category and overall. Discovery requests are separate from collected-page progress.
 

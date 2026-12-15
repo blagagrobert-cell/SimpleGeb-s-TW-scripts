@@ -171,6 +171,35 @@ test('distance uses the unrounded inclusive cutoff and intersects continent, tri
     assert.equal(requests(),0);
 });
 
+test('distance ranks agree for equivalent search and Player filters before rank filtering and sorting',async t=>{
+    const {panel,field,set,rows,requests}=await openPanel(t);
+    const action=name=>panel.querySelector('[data-action="'+name+'"]').click();
+    const filter=(key,bound,value)=>{
+        panel.querySelector('[data-filter="'+key+'"]').click();
+        panel.querySelector('[data-bound="'+bound+'"]').value=value;
+        action('apply-column');
+    };
+    const ranking=()=>rows().map(tr=>[tr.cells[2].textContent,tr.cells[0].firstChild.textContent]);
+    field('distance-enabled').click();
+    set('search','ta');action('search');
+    const searched=ranking();
+    assert.deepEqual(searched,[['Beta','1'],['Delta','2']]);
+    action('clear-search');
+    filter('name','text','ta');
+    assert.deepEqual(ranking(),searched);
+    panel.querySelector('[data-sort=distance]').click();
+    panel.querySelector('[data-sort=distance]').click();
+    assert.deepEqual(ranking(),[...searched].reverse());
+    filter('rank','min','2');
+    assert.deepEqual(ranking(),[['Delta','2']]);
+    set('distance',5);assert.deepEqual(ranking(),[]);
+    set('distance',10);assert.deepEqual(ranking(),[['Delta','2']]);
+    assert.equal(rows()[0].querySelector('[data-role=total-change]').textContent.trim(),'+5');
+    field('distance-enabled').click();
+    assert.deepEqual(ranking(),[['Beta','2'],['Delta','4']]);
+    assert.equal(requests(),0);
+});
+
 test('legacy map data or a missing current village disables distance without disabling continent filtering',async t=>{
     const {positions,...legacy}=map;
     for(const options of [{index:legacy},{origin:null}]) {

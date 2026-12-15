@@ -61,8 +61,8 @@ for(const [name,source] of [['development',development],['Library',library]]){
   assert.equal(f.w.localStorage.getItem(key),saved,'partial readings never replace the complete row');
   options.fail=true;
   await act(p,'refresh-today').onclick();
-  assert.deepEqual(values(p),expected);
-  assert.match(status(p),/Cached.*Offline/);
+  assert.deepEqual(values(p),['158','110','0','48'],'keep the newer page value on the restored row');
+  assert.match(status(p),/Cached.*page.*Offline/);
   assert.equal(f.w.localStorage.getItem(key),saved);
   options.fail=false;options.result={...scores,loot:145,total:185,time:'09:18:00'};
   await act(p,'refresh-today').onclick();
@@ -396,6 +396,55 @@ test('cancel and failure retain the last same-day native score without saving it
   assert.match(status(p),cancel?/cancelled/:/Offline/);
   assert.equal(f.w.localStorage.length,0);
  }
+});
+
+test('a failed personal reread preserves a newer native score over the same saved row',async t=>{
+ let now=Date.now();t.mock.method(Date,'now',()=>now);
+ for(const reopen of [false,true]){
+  const result=await timedReading(1300,'09:17:03','09:17:03','09:17:03');
+  result.loot=10;result.total=1310;
+  const options={result},f=fixture(t,library,options);
+  let p=f.mount();
+  await act(p,'refresh-today').onclick();
+  const store=f.w.localStorage,key=store.key(0),saved=store.getItem(key);
+  if(reopen){f.close();p=f.mount(development);}
+  f.w.document.getElementById('serverTime').textContent='09:17:10';
+  f.w.document.querySelector('#content_value > p b').textContent='1500';await tick();
+  const expected=[(1510).toLocaleString(),'10','0',(1500).toLocaleString()];
+  assert.deepEqual(values(p),expected);
+  options.fail=true;now+=12*60000;
+  await act(p,'refresh-today').onclick();
+  assert.deepEqual(values(p),expected);
+  assert.match(status(p),/page.*09:17:03–09:17:10.*Offline/);
+  assert.equal(p.querySelector('[data-role=personal-today] [data-age]').textContent,'12m');
+  assert.equal(store.getItem(key),saved,'native observations stay out of storage');
+ }
+});
+
+test('a failed personal reread compares earlier native changes with each newly saved category',async t=>{
+ const options={result:await timedReading(40,'09:17:01','09:17:02','09:17:03')};
+ const f=fixture(t,library,options),p=f.mount();
+ await act(p,'refresh-today').onclick();
+ const select=f.w.document.querySelector('#content_value > select');
+ select.add(new f.w.Option('Loot','loot_res'));
+ for(const [type,score,time] of [['scavenge','51','09:17:05'],['loot_res','120','09:17:06']]){
+  f.w.history.replaceState({},'',base+'&type='+type);
+  select.value=type;
+  f.w.document.getElementById('serverTime').textContent=time;
+  f.w.document.querySelector('#content_value > p b').textContent=score;await tick();
+ }
+ let reject;
+ options.result=new Promise((_,no)=>{reject=no;});
+ const loading=act(p,'refresh-today').onclick();
+ const other=fixture(t,development,{result:await timedReading(52,'09:17:05','09:17:04','09:17:07')});
+ const store=f.w.localStorage,key=store.key(0);
+ Object.defineProperty(other.w,'localStorage',{value:store});
+ await act(other.mount(),'refresh-today').onclick();
+ const saved=store.getItem(key);
+ reject(Error('Offline'));await loading;
+ assert.deepEqual(values(p),['172','120','0','52'],'the saved score wins a tie, the later native score stays');
+ assert.match(status(p),/Cached.*page.*09:17:05–09:17:07.*Offline/);
+ assert.equal(store.getItem(key),saved);
 });
 
 test('a failed personal reread keeps an unsaved complete reading with its original age',async t=>{

@@ -109,7 +109,7 @@
     const personalBestLabel=/(?:\b(?:personal[\s-]+(?:best|record)|record\s+personnel|persoonlijk\s+record)\b|自己ベスト)/iu;
     function readPersonalToday(document,type,observe=false) {
         if(!TYPES.includes(type))throw new Error('Unsupported personal category.');
-        if(document.querySelector('#bot_check, #bot_protection, .g-recaptcha, iframe[src*="captcha"], #login_form, input[type="password"], .error_box'))throw new Error('Today values unavailable: game returned a login, verification or error page.');
+        checkGameAccess(document);
         const select=personalRankingSelect(document);
         if(!select||select.value!==type)throw new Error('Today values unavailable: wrong resource category.');
         const table=document.querySelector('#in_a_day_ranking_table'),candidates=[];

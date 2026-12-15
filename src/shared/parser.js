@@ -65,8 +65,15 @@
         }
         return true;
     }
+    function checkGameAccess(document) {
+        if(document.querySelector('#bot_check, #bot_protection, .g-recaptcha, iframe[src*="captcha"], #login_form, input[type="password"], .error_box')){
+            const error=new Error('Game returned a login, verification or error page. Stop and check the game.');
+            error.code='ACCESS_DENIED';
+            throw error;
+        }
+    }
     function parsePage(document, base, type, probe = false, pageSize = null, onProbeRows) {
-        if (document.querySelector('#bot_check, #bot_protection, .g-recaptcha, iframe[src*="captcha"], #login_form, input[type="password"], .error_box')) throw new Error('Game returned a login, verification or error page. Stop and check the game.');
+        checkGameAccess(document);
         const select = [...document.querySelectorAll('select')].find(el => el.querySelector('option[value="scavenge"], option[value="loot_res"], option[value="loot_vil"]'));
         // Observable category failures must stay fatal even when a probe has no table.
         if (select && !select.querySelector(`option[value="${type}"]`)) throw new Error(`${CATEGORY_NAMES[type]} ranking is unavailable on this world.`);
