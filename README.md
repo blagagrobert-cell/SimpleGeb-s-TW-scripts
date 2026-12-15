@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.11.2 submission packet](docs/submissions/combined-daily-records-v0.11.2/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
+The [v0.11.3 submission packet](docs/submissions/combined-daily-records-v0.11.3/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
 
 ## Combined daily records
 
@@ -46,7 +46,7 @@ javascript:(async function(){if(document.getElementById('sg-combined-records')){
 
 Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
 
-This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.11.2, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.11.3, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
 
 ### Quickbar installation and use
 
@@ -70,7 +70,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel header shows **Made by Simple Geb** beside the running version, for example **Combined daily records v0.11.2**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
+The panel header shows **Made by Simple Geb** beside the running version, for example **Combined daily records v0.11.3**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
 
 Use **Update** beside the version to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -209,11 +209,13 @@ A separate IndexedDB database keeps the latest complete reading per server hour 
 
 ### Individual player history
 
-In a complete **Players** ranking, click the graph icon immediately before a name. The graph opens on **24 hours**. The expanded row shows current values and changes over 24 hours, 7 days and 30 days. Hover over a value or select a period heading to see the actual comparison times. Rank always means the world ranking by combined records, including when you sort by distance. Villages means the **villages plundered** record.
+In a complete **Players** ranking, click the graph icon immediately before a name. The first graph opens on **Points** over **24 hours**. The expanded row shows current values and changes over 24 hours, 7 days and 30 days. Hover over a value or select a period heading to see the actual comparison times. Rank always means the world ranking by combined records, including when you sort by distance. Villages means the **villages plundered** record.
 
 The first available reading appears as a single **Starting point** with its value and timestamp. The trend starts at the first measured value in the selected range. A missing value leaves a gap. A reported zero remains a real score. If earlier readings fall outside the selected period, try **7 days** or **30 days**.
 
-Choose a metric and time range above the graph. Hover, tap or use the arrow keys to inspect readings. Full snapshots supply the records and rank. Quick Refresh can add points and OD readings. The graph uses timestamps from saved snapshots for this world and village-count setting, plus the displayed value. Missing observations can leave gaps. An empty comparison needs more history. Opening either history panel makes no game requests.
+Choose a metric and time range above the graph. The panel remembers both while you compare players, close a graph, change pages or switch views. For example, choose **ODA** and **7 days**, then open another player to see their ODA for the same range. Closing the panel resets both choices. If a snapshot omits village counts, a selected **Villages plundered** graph temporarily shows Points.
+
+Hover, tap or use the arrow keys to inspect readings. Full snapshots supply the records and rank. Quick Refresh can add points and OD readings. The graph uses timestamps from saved snapshots for this world and village-count setting, plus the displayed value. Missing observations can leave gaps. An empty comparison needs more history. Opening either history panel makes no game requests.
 
 ### Player and tribe views
 

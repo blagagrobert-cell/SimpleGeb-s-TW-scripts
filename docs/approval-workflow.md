@@ -11,7 +11,7 @@ No script currently has approval evidence, so `live` starts without scripts. Its
 
 ## Prepare a candidate
 
-The [v0.11.2 review packet](submissions/combined-daily-records-v0.11.2/README.md) pins a commit on the task branch. Building the ZIP leaves both `acceptance` and `live` unchanged. When the owner decides to advance the candidate, verify that the acceptance copy matches the reviewed SHA-256.
+The [v0.11.3 review packet](submissions/combined-daily-records-v0.11.3/README.md) pins a commit on the task branch. Building the ZIP leaves both `acceptance` and `live` unchanged. When the owner decides to advance the candidate, verify that the acceptance copy matches the reviewed SHA-256.
 
 1. Make and narrowly validate changes on the task branch. Generate both readable standalone outputs from `src/` with `npm run build`; the Library artifact is `scripts/library/combined-records.js`.
 2. Verify the standalone artifact offline. Check same-origin reads, local-only opening, panel controls, isolated preferences, request bounds, complete traversal, cancellation and cache integrity. Confirm that **Made by Simple Geb** appears beside the version in the panel header.
@@ -44,7 +44,9 @@ The [v0.11.2 review packet](submissions/combined-daily-records-v0.11.2/README.md
 
    Open two tabs before saving Today. Save a complete reading in one and change the visible category score later in the other. Fail or cancel Refresh today in the second tab. Check that the display and estimate retain the newer score while local history still contains the complete reading.
 
-   Check that the graph icon comes before the player name and opens on 24 hours. With a single score, verify one marker with the measured value, no trend line and unavailable changes. Verify that a second reading adds a line starting from the first value.
+   Select ODA and 7 days, then open a second player. Check the metric, date range and the second player's own data. Repeat after changing pages and after switching to Tribes and back. Close and reopen the whole panel to check that Points and 24 hours return.
+
+   Check that the graph icon comes before the player name and initially opens on 24 hours. With a single score, verify one marker with the measured value, no trend line and unavailable changes. Verify that a second reading adds a line starting from the first value.
 
    Open a player graph in distance order. Confirm that world rank, the active metric, comparison dates and gaps reflect the saved snapshots. Switch players during a pending read and close the expansion with Escape. Check both panels at small widths and verify zero added game requests.
 

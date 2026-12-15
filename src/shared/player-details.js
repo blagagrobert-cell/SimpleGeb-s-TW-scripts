@@ -2,6 +2,8 @@
     // neither the chart nor an in-flight lookup can follow a detached row.
     function createPlayerDetails(window,add,cache,base,getModel){
         const document=window.document;
+        // Share only the two chart choices across expansions in this panel.
+        const selection={};
         let active;
         function close(focus=false){
             if(!active)return;
@@ -56,7 +58,7 @@
             }
             if(controller.signal.aborted||!tr.isConnected||model!==getModel())return;
             body.replaceChildren();
-            renderPlayerHistory(window,body,{row,model,samples});
+            renderPlayerHistory(window,body,{row,model,samples,selection});
         }
         function attach(cell,row){
             cell.classList.add('sg-player');

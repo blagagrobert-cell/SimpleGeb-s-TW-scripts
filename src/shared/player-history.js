@@ -1,6 +1,6 @@
     // The expansion lives inside the responsive ranking table. Give its nested
     // summary independent table semantics even when the parent stacks its rows.
-    function renderPlayerHistory(window,container,{row,model,samples}) {
+    function renderPlayerHistory(window,container,{row,model,samples,selection={}}) {
         const document=window.document,day=86400000;
         const add=(parent,tag,text,role)=>{
             const element=document.createElement(tag);
@@ -116,19 +116,24 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
             if(cell)showDates(columns[cell.cellIndex-1]);
         }
         for(const type of ['pointerover','focusin','click'])table.addEventListener(type,inspectDates);
-        showDates(columns[1]);
 
         const plot=add(grid,'div');plot.className='sg-history-plot';
         const controls=add(plot,'div');controls.className='sg-history-controls';
         function select(name,label,options,initial){
-            const input=add(controls,'select');input.dataset.field=name;input.setAttribute('aria-label',label);
+            const input=add(controls,'select');input.dataset.field='history-'+name;input.setAttribute('aria-label',label);
             for(const [key,title] of options)add(input,'option',title).value=String(key);
-            input.value=initial;
-            input.addEventListener('change',draw);
+            // Villages can be disabled for the current snapshot. Use the
+            // default temporarily without discarding the user's last choice.
+            input.value=selection[name]??initial;
+            if(input.selectedIndex<0)input.value=initial;
+            input.addEventListener('change',()=>{
+                selection[name]=input.value;
+                draw();
+            });
             return input;
         }
-        const metric=select('history-metric','Chart metric',metrics,'points');
-        const range=select('history-range','Chart range',[[1,'24 hours'],[7,'7 days'],[30,'30 days']],'1');
+        const metric=select('metric','Chart metric',metrics,'points');
+        const range=select('range','Chart range',[[1,'24 hours'],[7,'7 days'],[30,'30 days']],'1');
         const graphic=add(plot,'div');graphic.className='sg-history-graphic';
         const reading=add(plot,'div',undefined,'history-reading');
         const hint=add(plot,'div');hint.className='sg-history-hint';
@@ -141,6 +146,7 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
         }
         function draw(){
             const key=metric.value,label=metric.selectedOptions[0].textContent;
+            showDates(columns.find(column=>column.days===Number(range.value)));
             for(const [name,tr] of rows)tr.toggleAttribute('data-selected',name===key);
             graphic.replaceChildren();reading.replaceChildren();hint.textContent='';
             const at=sourceTime(key),end=at||model.loadedAt,cutoff=end-Number(range.value)*day;

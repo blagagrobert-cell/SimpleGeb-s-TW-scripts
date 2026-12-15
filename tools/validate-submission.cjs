@@ -154,7 +154,17 @@ async function checkPlayerScores(source,worldExports){
    assert.equal(details.querySelectorAll('circle[data-index]').length,2);
    change(dom,details.querySelector('[data-field=history-metric]'),'odTotal');
    assert.equal(details.querySelector('[data-role=history-reading] strong').textContent,'211');
-   details.querySelector('[data-action=close-player-history]').click();
+   change(dom,details.querySelector('[data-field=history-metric]'),'oda');
+   change(dom,details.querySelector('[data-field=history-range]'),'7');
+   assert.equal(details.querySelector('[data-role=history-reading] strong').textContent,'120');
+   panel.querySelectorAll('[data-action=player-history]')[1].click();
+   await until(()=>panel.querySelector('[data-role=history-chart]'));
+   const nextGraph=panel.querySelector('[data-role=player-history]');
+   assert.equal(nextGraph.querySelector('[data-field=history-metric]').value,'oda');
+   assert.equal(nextGraph.querySelector('[data-field=history-range]').value,'7');
+   assert.equal(nextGraph.querySelector('[data-role=history-baseline] strong').textContent,'7d');
+   assert.equal(nextGraph.querySelector('[data-role=history-reading] strong').textContent,'240');
+   nextGraph.querySelector('[data-action=close-player-history]').click();
    assert.equal(requests.length,types.length+worldExports.length,'player history must stay local');
    const area=panel.querySelector('[data-field="continent"]');
    const toggle=panel.querySelector('[data-field="distance-enabled"]');
@@ -255,7 +265,7 @@ async function checkPlayerScores(source,worldExports){
  return {rankingPages:3,worldExports,requestsOnRestore:0,scoresByPlayerId:scoreKeys,changesComparedWithPriorSnapshot:true,
   quickRefreshExports:quickPaths.length,quickPreservesFullSnapshot:true,quickBlocksAllWorldActions:true,localHistoryPeriods:['24h','7d','30d','full'],
   declinedRefreshUsesNoAdmission:true,coverageAndHistorySummary:true,cleanupPreservesQuickFullAndCooldown:true,
-  playerHistoryChart:true,historyRequests:0,pointsSortBothDirections:true,missingPointsLast:true,rankOrderRestored:true,sortRequests:0,
+  playerHistoryChart:true,chartChoicesRetainedBetweenPlayers:true,historyRequests:0,pointsSortBothDirections:true,missingPointsLast:true,rankOrderRestored:true,sortRequests:0,
   independentODTotal:true,zeroDistinctFromMissing:true,olderSnapshotWithoutOD:true,recordDatesPreserved:true,recordDatesOnFocus:3,
   completionWaitsForMap:true,headerSignatureVerified:true,cachedDistanceFilterVerified:true,independentDistanceCheckbox:true,matchingSearchAndColumnRanks:true,resourceTotalsUnchanged:true,hourlyGuardActive:true};
 }

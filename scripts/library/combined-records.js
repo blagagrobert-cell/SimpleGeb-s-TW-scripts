@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.11.2
+/* Simple Geb — Combined daily records v0.11.3
  * UNAPPROVED Script Library acceptance candidate.
  * Configurable review profile: default 50 ms/32 requests; minimum 25 ms/maximum 64; not approved limits.
  * Same-origin ranking reads only. Today reads require an explicit button press.
@@ -6,7 +6,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.11.2';
+    const VERSION='0.11.3';
     const EDITION=Object.freeze({"maximumConcurrency":64,"minimumDelay":25,"defaultDelay":50,"defaultConcurrency":32,"delayOptions":[300,100,50,25],"concurrencyOptions":[64,32,18,6,3],"settingsNamespace":"sg-combined-records:library-settings:v1","worldRefreshInterval":3600000});
     // Source: src/library/panel-controls.js
     function prepareExistingPanel(window,existing){existing.scrollIntoView?.();return false;}
@@ -3002,7 +3002,7 @@
     // Source: src/shared/player-history.js
     // The expansion lives inside the responsive ranking table. Give its nested
     // summary independent table semantics even when the parent stacks its rows.
-    function renderPlayerHistory(window,container,{row,model,samples}) {
+    function renderPlayerHistory(window,container,{row,model,samples,selection={}}) {
         const document=window.document,day=86400000;
         const add=(parent,tag,text,role)=>{
             const element=document.createElement(tag);
@@ -3118,19 +3118,24 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
             if(cell)showDates(columns[cell.cellIndex-1]);
         }
         for(const type of ['pointerover','focusin','click'])table.addEventListener(type,inspectDates);
-        showDates(columns[1]);
 
         const plot=add(grid,'div');plot.className='sg-history-plot';
         const controls=add(plot,'div');controls.className='sg-history-controls';
         function select(name,label,options,initial){
-            const input=add(controls,'select');input.dataset.field=name;input.setAttribute('aria-label',label);
+            const input=add(controls,'select');input.dataset.field='history-'+name;input.setAttribute('aria-label',label);
             for(const [key,title] of options)add(input,'option',title).value=String(key);
-            input.value=initial;
-            input.addEventListener('change',draw);
+            // Villages can be disabled for the current snapshot. Use the
+            // default temporarily without discarding the user's last choice.
+            input.value=selection[name]??initial;
+            if(input.selectedIndex<0)input.value=initial;
+            input.addEventListener('change',()=>{
+                selection[name]=input.value;
+                draw();
+            });
             return input;
         }
-        const metric=select('history-metric','Chart metric',metrics,'points');
-        const range=select('history-range','Chart range',[[1,'24 hours'],[7,'7 days'],[30,'30 days']],'1');
+        const metric=select('metric','Chart metric',metrics,'points');
+        const range=select('range','Chart range',[[1,'24 hours'],[7,'7 days'],[30,'30 days']],'1');
         const graphic=add(plot,'div');graphic.className='sg-history-graphic';
         const reading=add(plot,'div',undefined,'history-reading');
         const hint=add(plot,'div');hint.className='sg-history-hint';
@@ -3143,6 +3148,7 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
         }
         function draw(){
             const key=metric.value,label=metric.selectedOptions[0].textContent;
+            showDates(columns.find(column=>column.days===Number(range.value)));
             for(const [name,tr] of rows)tr.toggleAttribute('data-selected',name===key);
             graphic.replaceChildren();reading.replaceChildren();hint.textContent='';
             const at=sourceTime(key),end=at||model.loadedAt,cutoff=end-Number(range.value)*day;
@@ -3262,6 +3268,8 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
     // neither the chart nor an in-flight lookup can follow a detached row.
     function createPlayerDetails(window,add,cache,base,getModel){
         const document=window.document;
+        // Share only the two chart choices across expansions in this panel.
+        const selection={};
         let active;
         function close(focus=false){
             if(!active)return;
@@ -3316,7 +3324,7 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
             }
             if(controller.signal.aborted||!tr.isConnected||model!==getModel())return;
             body.replaceChildren();
-            renderPlayerHistory(window,body,{row,model,samples});
+            renderPlayerHistory(window,body,{row,model,samples,selection});
         }
         function attach(cell,row){
             cell.classList.add('sg-player');

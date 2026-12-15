@@ -20,7 +20,7 @@ function setup(t,source,lookup){
     w.indexedDB=new IDBFactory();
     w.game_data={world:'en1',player:{id:1,name:'First'}};
     const rows=['First','Second'].map((name,i)=>({name,id:String(i+1),rank:i+1,href:url,points:100-i,loot:320-i,scavenge:200,
-        villages:7,lootDate:'today',scavengeDate:'today',villagesDate:'today',total:520-i,oda:0,odd:0,ods:0,odTotal:0}));
+        villages:7,lootDate:'today',scavengeDate:'today',villagesDate:'today',total:520-i,oda:20+i,odd:0,ods:0,odTotal:20+i}));
     const cache={read:async()=>({rows,loadedAt:Date.now()}),readPlayerHistory:lookup};
     const find=selector=>w.document.querySelector(selector);
     const action=name=>find('[data-action="'+name+'"]');
@@ -41,6 +41,30 @@ function setup(t,source,lookup){
     return {w,find,role,action,mount,refresh,reads:()=>reads};
 }
 for(const [name,source] of [['development',dev],['Library',library]]){
+    test(name+' remembers graph selections across players until the panel closes',async t=>{
+        const {w,find,role,action,mount}=setup(t,source,async()=>[]);
+        const open=async index=>{
+            w.document.querySelectorAll('[data-action=player-history]')[index].click();
+            await waitFor(()=>role('history-chart'));
+        };
+        const field=key=>find('[data-field=history-'+key+']');
+        const choose=(key,value)=>{
+            const select=field(key);select.value=value;
+            select.dispatchEvent(new w.Event('change',{bubbles:true}));
+        };
+        const graph=()=>[field('metric').value,field('range').value,role('history-reading').querySelector('strong').textContent];
+        await mount();await open(0);
+        choose('metric','oda');choose('range','7');
+        assert.deepEqual(graph(),['oda','7','20']);
+        await open(1);
+        assert.deepEqual(graph(),['oda','7','21']);
+        action('close-player-history').click();
+        await open(0);
+        assert.deepEqual(graph(),['oda','7','20']);
+        action('close').click();
+        await mount();await open(1);
+        assert.deepEqual(graph(),['points','1','99']);
+    });
     test(name+' updates Today and the projection from the native score while player history is open',async t=>{
         const {find,role,action,mount,refresh,reads}=setup(t,source,async()=>[]);
         find('#serverDate').textContent='15/12/2026';

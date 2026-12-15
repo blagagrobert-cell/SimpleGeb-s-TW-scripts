@@ -9,13 +9,13 @@ const row={id:'1',name:'Player',rank:4,points:100,oda:20,odd:0,ods:null,odTotal:
     total:1000,loot:900,scavenge:100,villages:30};
 const sample=(at,values={})=>({...row,loadedAt:at,fullLoadedAt:at,full:true,valid:true,comparableStats:true,...values});
 const score=(at,values)=>sample(at,{full:false,fullLoadedAt:full-2*day,...values});
-function setup(t,source,samples,meta={},current=row){
+function setup(t,source,samples,meta={},current=row,selection){
     const {window:w}=new JSDOM('<div id="sg-combined-records"><div data-role="player-history-body"></div></div>');
     t.after(()=>w.close());
     w.fetch=()=>assert.fail('history controls must stay local');
     const body=w.document.querySelector('[data-role=player-history-body]');
     const model={loadedAt:full,statsLoadedAt:quick,saved:true,includeVillages:true,fullRows:[row],...meta};
-    source.renderPlayerHistory(w,body,{row:current,model,samples});
+    source.renderPlayerHistory(w,body,{row:current,model,samples,selection});
     const find=selector=>body.querySelector(selector);
     const role=name=>find('[data-role="'+name+'"]');
     const value=(metric,days)=>find('tr[data-metric="'+metric+'"] td[data-days="'+days+'"]')?.textContent.trim();
@@ -60,6 +60,20 @@ for(const [name,source] of [['development',development],['Library',library]]){
         assert.doesNotMatch(dates.textContent,/\d{4}/);
     });
 }
+
+test('saved choices tolerate absent metrics and missing scores without losing the selection',t=>{
+    const selection={metric:'villages',range:'7'};
+    const off=setup(t,development,[],{includeVillages:false},row,selection);
+    assert.equal(off.find('[data-field=history-metric]').value,'points');
+    assert.equal(off.role('history-baseline').querySelector('strong').textContent,'7d');
+    const on=setup(t,development,[],{},row,selection);
+    assert.equal(on.find('[data-field=history-metric]').value,'villages');
+    on.choose('metric','ods');
+    const missing=setup(t,development,[],{},row,selection);
+    assert.equal(missing.find('[data-field=history-metric]').value,'ods');
+    assert.equal(missing.role('history-chart'),null);
+    assert.match(missing.body.textContent,/No ODS readings/);
+});
 
 test('invalid and non-comparable statistics cannot displace readable earlier scores',t=>{
     const {value,find}=setup(t,development,[

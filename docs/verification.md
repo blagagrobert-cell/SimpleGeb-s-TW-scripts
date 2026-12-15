@@ -438,3 +438,9 @@ Both standalone builds passed the freshness and syntax checks. All 81 focused te
 Offline Chrome used 3,996 synthetic players at widths of 945 and 395 pixels. The icon preceded the profile link, the graph opened on 24 hours and the single reading showed one marker without a line. Both widths fit without horizontal overflow. In a separate two-tab Library check, a failed refresh kept the newer 80,000 scavenged, 190,000 total and 492,227 estimate. The original complete 155,000 reading remained in the daily log until a successful refresh.
 
 All observations were synthetic. Live gameplay remains unverified.
+
+## v0.11.3 graph choices across players
+
+The new regression reproduced the reset to Points and 24 hours on a second player in both v0.11.2 editions. All 14 focused history and panel tests passed in v0.11.3, including missing scores and the temporary fallback when a snapshot omits village counts. Both builds passed freshness and syntax checks.
+
+Offline Chrome used 3,996 synthetic players in development at 945 pixels and the Library build at 395 pixels. ODA and 7 days stayed selected on a second player, after closing the graph and changing pages, and after returning from Tribes. The chart and overview showed each player's own ODA with the correct comparison period. Reopening the entire panel restored Points and 24 hours. These interactions made no external requests. Live gameplay remains unverified.
