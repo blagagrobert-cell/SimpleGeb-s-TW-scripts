@@ -376,3 +376,17 @@ In a two-tab test with a simulated clock, the later collection saved a total of 
 Both editions ignored a score that arrived between closing on a placeholder and reopening under another account. Two updates during a personal read preserved 1,250 scavenged, 110 plundered and 18 villages, with a total of 1,360. Additional checks covered expired sitter links, tribe changes and the personal shortcut. The Library validator also exercises the interrupted HTTP 200 response on the pinned artifact.
 
 These checks used synthetic data. They required no live login, game requests or world allowance.
+
+## v0.10.22 pagination, server pauses and recovery
+
+A Chromium replay started with 3,996 saved players. The intact three-player fixture fetched the second page and saved all three players. Cutting the HTTP 200 response off just before the Next link had previously saved two players. The updated build rejected the interrupted pagination after one request and kept all 3,996 cached players after reopening. The standalone Library validator covers both header and pagination interruptions.
+
+A second tab received a 120-second server pause while Full Refresh was waiting on an IndexedDB lock. The waiting tab made zero requests and its persisted next-allowed time stayed at zero. The server pause still applied. A separate test confirmed that a committed start counts. With 50 ms selected and a simulated 90 ms synchronous storage delay, the first three Chromium requests started at 0, 54 and 108 ms. The earlier build had started the second request at 1 ms. Clock-skew checks used a five-minute difference and covered both short and long HTTP-date delays.
+
+Both editions rejected a standalone personal-best notice as a Today score. Reopening after midnight left an old score blank when the previous day's clock had been unavailable. A delayed Today response of 40 could not replace an intervening saved 51 with the same server second. This check covers an observable intervening write. Browser localStorage offers no atomic comparison and write across tabs.
+
+After a failed map refresh during a village switch, the distance order matched the new origin. Profile links stayed on village 8 after a fragment change and reopening with village 7 in the address. Reopening during a Quick save showed the saved statistics and the cancelled map update. Switching to another saved village-count mode hid both failed-save warnings and kept the latest attempt in Settings.
+
+Retrying a failed comparison read after cleanup restored +133. Totals of 25, 35 and 45 with a failed save at 35 showed +10 in the still-open panel after storage recovered. Removing the nearest compact observation made Record information and the 24-hour comparison both use the same earlier valid observation.
+
+All players, clocks, responses and failure conditions in these scenarios were synthetic or simulated offline. No live login or game data collection was used.

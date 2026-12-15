@@ -320,3 +320,31 @@ test('changing villages with distance off preserves the page and the next click'
     assert.equal(link.textContent,'P51');
     assert.equal(new URL(link.href).searchParams.get('village'),'9');
 });
+
+test('profile village survives an unrelated hash edit and reopening with an old page URL',async t=>{
+    const {window:w}=new JSDOM('<div id="content_value"><table id="in_a_day_ranking_table"></table></div>',{url});
+    t.after(()=>w.close());
+    w.game_data={player:{id:1,ally:5},village};
+    const open=async()=>{
+        mount(w,{read:async()=>({rows:records,loadedAt:map.loadedAt})});
+        await new Promise(resolve=>setImmediate(resolve));
+        return w.document.getElementById('sg-combined-records');
+    };
+    let p=await open();
+    const villages=()=>new Set([...p.querySelectorAll('tbody a[href]')].map(a=>new URL(a.href).searchParams.get('village')));
+    assert.ok(p.querySelector('[data-role=personal-today] a'));
+    assert.deepEqual(villages(),new Set(['7']));
+    w.game_data.village={id:8,x:501,y:501};
+    w.dispatchEvent(new w.Event('focus'));
+    assert.deepEqual(villages(),new Set(['8']));
+    w.history.replaceState({},'',url+'#results');
+    w.dispatchEvent(new w.HashChangeEvent('hashchange'));
+    assert.deepEqual(villages(),new Set(['8']));
+    p.querySelector('[data-action=close]').click();
+    p=await open();
+    assert.deepEqual(villages(),new Set(['8']));
+    delete w.game_data.village;
+    w.history.replaceState({},'',url.replace('village=7','village=9'));
+    w.dispatchEvent(new w.PopStateEvent('popstate'));
+    assert.deepEqual(villages(),new Set(['9']));
+});

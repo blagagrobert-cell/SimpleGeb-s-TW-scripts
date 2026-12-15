@@ -19,6 +19,14 @@ test('today score survives an adjacent personal-best paragraph and localized not
  assert.equal(parsePersonalToday(page('<p>今日のスコア： <b>0</b><br><span>自己ベストを更新しました</span></p>'),'scavenge').value,0);
 });
 
+test('a labelled personal best cannot stand in for a missing current-day score',()=>{
+ for(const label of ['Your personal best','Personal best','My personal record','Record personnel','Persoonlijk record','自己ベスト']){
+  const history='<p>'+label+': <b>999.999</b></p>';
+  assert.throws(()=>parsePersonalToday(page(history),'scavenge'),/own current-day score/i);
+  assert.equal(parsePersonalToday(page(score+history),'scavenge').value,123456);
+ }
+});
+
 test('today score rejects multiple labeled score candidates before the ranking',()=>{
  for(const content of [score+'<p>Another score: <b>900</b></p>', '<p>My score today: <b>123.456</b> Another score: <b>900</b></p>'])
   assert.throws(()=>parsePersonalToday(page(content),'scavenge'),/own current-day score|ambiguous/i);

@@ -8,7 +8,7 @@ const parseHTML=html=>new JSDOM(html).window.document;
 function html(type){return `<select>${types.map(t=>`<option value="${t}" ${t===type?'selected':''}>${t}</option>`).join('')}</select><p>My score today: <b>10</b></p><table id="in_a_day_ranking_table"><tr>${'<th>x</th>'.repeat(5)}</tr><tr><td>1</td><td><a href="?screen=info_player&id=1">Player</a></td><td></td><td>100</td><td>yesterday</td></tr></table><table><tr><td></td></tr></table><span id="serverDate">02/12/2026</span><span id="serverTime">12:34:56</span>`;}
 function fixture(failures=[]){
  let now=0,index=0;const calls=[],waits=[];
- const fetch=async(url,{signal})=>{const type=new URL(url).searchParams.get('type');calls.push({type,time:now,signal});const failure=failures[index++];if(failure instanceof Error)throw failure;if(failure)return {ok:false,status:failure.status,headers:{get:()=>failure.after||null}};return {ok:true,url,text:async()=>html(type)};};
+ const fetch=async(url,{signal})=>{const type=new URL(url).searchParams.get('type');calls.push({type,time:now,signal});const failure=failures[index++];if(failure instanceof Error)throw failure;if(failure)return {ok:false,status:failure.status,headers:new Headers(failure.after?{'Retry-After':failure.after}:{})};return {ok:true,url,text:async()=>html(type)};};
  return {calls,waits,options:{url:base,concurrency:1,delay:100,parseHTML,fetch,clock:()=>now,wait:async(ms,signal)=>{assert.equal(signal.aborted,false);waits.push(ms);now+=ms;}}};
 }
 test('parallel multipage recovery retains body slots, native completeness and selected pace',async()=>{

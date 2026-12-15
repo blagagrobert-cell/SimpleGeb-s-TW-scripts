@@ -327,6 +327,23 @@ test('description counts distinct observations and selects the same independent 
     assert.equal(missing.records.loadedAt,now-day);
 });
 
+test('record information verifies compact dates even when current statistics are unavailable',async()=>{
+    const {cache,full,history,raw}=setup(),now=start+day+2*hour;
+    await full(start,10);
+    await full(start+2*hour,15);
+    await full(now,20);
+    await raw(store=>store.delete([world,start+2*hour]));
+    for(const statsLoadedAt of [now,null]){
+        const {records,stats}=await history(now,statsLoadedAt);
+        assert.equal(records.loadedAt,start);
+        const summary=await cache.describe(base,{fullLoadedAt:now,statsLoadedAt,currentRows:roster(20)});
+        assert.deepEqual(summary.periods[1],{records:records.loadedAt,stats:stats?.loadedAt??null});
+    }
+    await raw(store=>store.put({data:[]},[world,start]));
+    const unavailable=await cache.describe(base,{fullLoadedAt:now,statsLoadedAt:now,currentRows:roster(20)});
+    assert.deepEqual(unavailable.periods[1],{records:null,stats:null});
+});
+
 test('description uses metadata, and a period read loads only the selected compact observations',async()=>{
     const {cache,indexedDB,full,quick,history}=setup();
     await full(start);

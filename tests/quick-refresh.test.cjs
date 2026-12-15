@@ -263,11 +263,17 @@ test('switching modes restores the fresher unsaved ranking even with two saved m
  cache.write=async()=>{throw Error('Storage quota reached');};
  await action(p,'refresh').onclick();
  assert.match(read(p,'snapshot'),/Not saved/);
+ assert.match(read(p,'cache-notice'),/Storage quota reached/);
  toggle.click();
  await until(()=>read(p,'player-points')==='55');
+ assert.equal(read(p,'cache-notice'),'');
+ assert.equal(read(p,'refresh-warning'),'','the saved mode must not inherit a failed-save banner');
+ assert.match(read(p,'last-refresh'),/Ranking not saved/i,'Settings still shows the last attempt');
  toggle.click();
  await until(()=>read(p,'snapshot').includes('Villages on'));
  assert.match(read(p,'snapshot'),/Not saved/);
+ assert.match(read(p,'refresh-warning'),/Ranking not saved/i);
+ assert.match(read(p,'cache-notice'),/Storage quota reached/);
  assert.equal(read(p,'points-change'),'+52');
  assert.equal(read(p,'total-change'),'+52');
  toggle.click();
@@ -277,8 +283,46 @@ test('switching modes restores the fresher unsaved ranking even with two saved m
  toggle.click();
  await until(()=>read(p,'snapshot').includes('Villages on'));
  assert.doesNotMatch(read(p,'snapshot'),/Not saved/);
+ assert.equal(read(p,'cache-notice'),'');
+ assert.equal(read(p,'refresh-warning'),'','the newer save supersedes the failed-save banner');
  assert.equal(read(p,'points-change'),'+130');
  assert.equal(calls.length,6);
+});
+for(const prior of ['older','absent','newer'])test('a saved Full compares with the latest complete reading when the stored baseline is '+prior,async t=>{
+ let now=stamp+2*hour,value=125;
+ t.mock.method(Date,'now',()=>now);
+ const {cache,mount,w}=open(t,library,new IDBFactory(),{loader:async()=>[row(value)]});
+ if(prior!=='absent')await seed(cache);
+ const p=mount(),first=action(p,prior==='absent'?'load':'refresh');
+ await until(()=>!first.disabled&&!first.hidden);
+ const write=cache.write;
+ cache.write=async()=>{throw Error('Storage quota reached');};
+ await first.onclick();
+ assert.match(read(p,'snapshot'),/Not saved/);
+ cache.write=write;
+ if(prior==='newer')await write(base,[row(140)],now+hour,{complete:true});
+ now+=2*hour;value=145;
+ w.dispatchEvent(new w.Event('focus'));
+ await until(()=>!action(p,'refresh').disabled);
+ await action(p,'refresh').onclick();
+ assert.doesNotMatch(read(p,'snapshot'),/Not saved/);
+ assert.equal(read(p,'cache-notice'),'');
+ assert.equal(read(p,'total-change'),prior==='newer'?'+5':'+20');
+ assert.equal(read(p,'snapshot-comparison').includes('not saved'),prior!=='newer');
+ const saved=await cache.read(base);
+ assert.equal(saved.previous?.rows[0].total,{older:110,absent:undefined,newer:150}[prior]);
+ assert.equal(saved.rows[0].total,155);
+ if(prior==='older'){
+  await write(base,[row(55)],stamp-day,{complete:true,includeVillages:false});
+  const toggle=field(p,'include-villages');
+  toggle.click();
+  await until(()=>read(p,'player-points')==='55');
+  toggle.click();
+  await until(()=>read(p,'snapshot').includes('Villages on'));
+  assert.equal(read(p,'total-change'),'+20');
+  assert.match(read(p,'snapshot-comparison'),/not saved/);
+  assert.equal(read(p,'cache-notice'),'');
+ }
 });
 test('a cleanup for either mode cannot replace a fresher unsaved ranking',async t=>{
  t.mock.method(Date,'now',()=>stamp+2*hour);
@@ -499,7 +543,7 @@ test('quota recovery clears older saved history without sacrificing an unsaved f
  assert.match(read(p,'snapshot'),/Not saved/);
  assert.equal(calls.length,6);
 });
-test('a cleanup queued during Full Refresh preserves the newly committed comparison',async t=>{
+for(const retry of [false,true])test('a cleanup queued during Full Refresh preserves the newly committed comparison'+(retry?' after a read timeout':''),async t=>{
  t.mock.method(Date,'now',()=>stamp+2*hour);
  const db=new IDBFactory(),other=open(t,library,db);
  let release,channel;
@@ -512,8 +556,16 @@ test('a cleanup queued during Full Refresh preserves the newly committed compari
  const loading=action(p,'refresh').onclick();
  await until(()=>!!release);
  await other.cache.clearHistory(base,{fullLoadedAt:stamp});
+ const original=cache.read;let reads=0;
+ if(retry)cache.read=(...args)=>++reads===1?Promise.reject(Error('Ranking cache read timed out.')):original(...args);
  channel.onmessage({data:'cleanup:villages'});
  release();await loading;
+ if(retry){
+  await until(()=>read(p,'cache-notice').includes('timed out'));
+  w.dispatchEvent(new w.Event('focus'));
+  await until(()=>read(p,'cache-notice')==='');
+  assert.equal(reads,2);
+ }
  await until(()=>read(p,'local-storage').includes('2 readings')&&!action(p,'clear-history').disabled);
  assert.equal((await cache.read(base)).previous.loadedAt,stamp);
  assert.equal(read(p,'total-change'),'+52');

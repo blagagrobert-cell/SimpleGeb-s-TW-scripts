@@ -121,6 +121,27 @@ test('full-load personal callbacks can supply a complete row without touching th
  assert.equal(values(p)[0],'—');
 });
 
+test('a personal best alone cannot reach the native display or replace a complete Today cache',async t=>{
+ const best=native('scavenge','999.999').replace('My score today','Your personal best');
+ const f=fixture(t,library,{loader:async opts=>{
+  for(const [type,html] of [['scavenge',best],['loot_res',native('loot_res',10)],['loot_vil',native('loot_vil',2)]]){
+   opts.onFirstPage({type,document:new f.w.DOMParser().parseFromString(html,'text/html')});
+  }
+  throw Error('Stop after the three first pages');
+ }});
+ f.w.document.getElementById('content_value').innerHTML=best;
+ const p=f.mount();
+ assert.deepEqual(values(p),['—','—','—','—']);
+ await act(p,'refresh-today').onclick();
+ const key='sg-combined-records:today:v1:en1:42',saved=f.w.localStorage.getItem(key);
+ assert.ok(saved);
+ for(let i=0;i<100&&act(p,'load').disabled;i++)await tick();
+ await act(p,'load').onclick();
+ assert.match(status(p),/Cached.*own current-day score/i);
+ assert.deepEqual(values(p),['150','110','0','40']);
+ assert.equal(f.w.localStorage.getItem(key),saved);
+});
+
 test('relaunching the same page preserves the original time of an unchanged native score',t=>{
  const f=fixture(t,library);
  let p=f.mount();
@@ -183,6 +204,20 @@ test('reopening a stale document after midnight cannot give its old native score
  p=f.mount(library);
  assert.deepEqual(values(p),['—','—','—','—']);
  assert.deepEqual(f.calls,['today']);
+});
+
+test('a valid server date guards the original page even before the native clock is ready',t=>{
+ for(const midnight of [false,true]){
+  const f=fixture(t,development);
+  const clock=f.w.document.getElementById('serverTime');
+  clock.textContent='...';
+  assert.deepEqual(values(f.mount()),['—','—','—','—']);f.close();
+  if(midnight)f.w.document.getElementById('serverDate').textContent='16/12/2026';
+  clock.textContent=midnight?'00:00:01':'09:17:02';
+  assert.deepEqual(values(f.mount(library)),['—','—','—',midnight?'—':'5']);
+  assert.deepEqual(f.calls,[]);
+  assert.equal(f.w.localStorage.length,0);
+ }
 });
 
 test('a late response does not replace a newer same-day or next-day reading saved by another tab',async t=>{
@@ -291,6 +326,48 @@ test('one delayed category cannot roll back a newer saved category in another ta
  assert.deepEqual(values(p),['172','110','0','62']);
  assert.match(status(p),/Cached.*09:17:03–09:17:05/);
  assert.equal(f.w.localStorage.getItem(key),saved);
+});
+
+test('an overlapping refresh cannot replace a conflicting same-second reading saved by another tab',async t=>{
+ const now=Date.now();t.mock.method(Date,'now',()=>now);
+ for(const seeded of [false,true]){
+  const options={result:await timedReading(38,'09:17:01','09:17:01','09:17:01')};
+  const f=fixture(t,development,options),other=fixture(t,library,{result:await timedReading(51,'09:17:02','09:17:02','09:17:02')});
+  Object.defineProperty(other.w,'localStorage',{value:f.w.localStorage});
+  const p=f.mount();
+  if(seeded)await act(p,'refresh-today').onclick();
+  let finish;
+  options.result=new Promise(resolve=>{finish=resolve;});
+  const loading=act(p,'refresh-today').onclick();
+  await act(other.mount(),'refresh-today').onclick();
+  const key='sg-combined-records:today:v1:en1:42',saved=f.w.localStorage.getItem(key);
+  assert.equal(JSON.parse(saved).scavenge,51);
+  finish(await timedReading(40,'09:17:02','09:17:02','09:17:04'));await loading;
+  assert.equal(f.w.localStorage.getItem(key),saved);
+  assert.deepEqual(values(p),['161','110','0','51']);
+  assert.match(status(p),/Cached.*already saved/);
+  options.result=await timedReading(52,'09:17:03','09:17:04','09:17:05');
+  await act(p,'refresh-today').onclick();
+  assert.equal(JSON.parse(f.w.localStorage.getItem(key)).scavenge,52);
+ }
+});
+
+test('a native score tied with a complete category time cannot overwrite its value',async t=>{
+ let finish;
+ const options={result:new Promise(resolve=>{finish=resolve;})};
+ const f=fixture(t,library,options),p=f.mount();
+ const loading=act(p,'refresh-today').onclick();
+ const clock=f.w.document.getElementById('serverTime'),score=f.w.document.querySelector('#content_value > p b');
+ clock.textContent='09:17:02';score.textContent='40';await tick();
+ finish(await timedReading(51,'09:17:02','09:17:01','09:17:01'));await loading;
+ assert.deepEqual(values(p),['161','110','0','51']);
+ score.textContent='43';await tick();
+ assert.deepEqual(values(p),['161','110','0','51']);
+ clock.textContent='09:17:03';score.textContent='52';await tick();
+ score.textContent='53';await tick();
+ assert.deepEqual(values(p),['163','110','0','53']);
+ const stored=JSON.parse(f.w.localStorage.getItem('sg-combined-records:today:v1:en1:42'));
+ assert.equal(stored.scavenge,51);
 });
 
 test('legacy personal ranges remain usable while inconsistent category times fail closed',async t=>{

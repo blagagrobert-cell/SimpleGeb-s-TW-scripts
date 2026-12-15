@@ -320,8 +320,6 @@
             advance();
         }
         function describeTimeline({choices},fullLoadedAt,statsLoadedAt){
-            if(fullLoadedAt===undefined)fullLoadedAt=choices.find(isFull)?.loadedAt;
-            if(statsLoadedAt===undefined)statsLoadedAt=choices.find(item=>item.stats)?.loadedAt;
             const periods={};
             for(const days of [1,7,30]){
                 periods[days]={
@@ -394,19 +392,21 @@
                 });
             },
             async describe(base,{includeVillages=true,fullLoadedAt,statsLoadedAt,currentRows}={}) {
-                const matches=currentRows&&statsLoadedAt?scoreMatcher(currentRows):null;
                 return access(base,includeVillages,'readonly',undefined,context=>{
                     const history=timeline(context,includeVillages);
+                    if(fullLoadedAt===undefined)fullLoadedAt=history.choices.find(isFull)?.loadedAt;
+                    if(statsLoadedAt===undefined)statsLoadedAt=history.choices.find(item=>item.stats)?.loadedAt;
                     const summary=describeTimeline(history,fullLoadedAt,statsLoadedAt);
-                    // Metadata alone cannot prove overlap with the displayed roster.
-                    // Check only eligible score observations when showing dates.
-                    if(!matches)return context.done(summary);
-                    const periods=[1,7,30].filter(days=>summary.periods[days].stats);
+                    // The panel must report the same usable samples as readHistory,
+                    // even if an indexed blob is missing or damaged.
+                    if(!currentRows)return context.done(summary);
+                    const matches=statsLoadedAt?scoreMatcher(currentRows):null;
+                    const periods=[1,7,30].filter(days=>summary.periods[days].records||summary.periods[days].stats);
                     function verify(){
                         if(!periods.length)return context.done(summary);
                         const days=periods.shift();
-                        selectPeriod(context,history,days,null,statsLoadedAt,matches,({stats})=>{
-                            summary.periods[days].stats=stats?.loadedAt??null;
+                        selectPeriod(context,history,days,fullLoadedAt,statsLoadedAt,matches,({records,stats})=>{
+                            summary.periods[days]={records:records?.loadedAt??null,stats:stats?.loadedAt??null};
                             verify();
                         });
                     }

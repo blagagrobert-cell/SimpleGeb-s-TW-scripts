@@ -7,12 +7,13 @@
         // v0.10.16 could mark a missing map as checked after a timeout or early close.
         // Recheck that migration once, keeping the shared start and any active wait intact.
         const marker=origin+'|legacy-checked:v2';
-        const transact=(claim,signal,legacy)=>new Promise((resolve,reject)=>{
+        const transact=(claim,signal,legacy,serverPause)=>new Promise((resolve,reject)=>{
             let request,db,tx,settled=false;
             const finish=(reason,result)=>{
                 if(settled)return;
                 settled=true;clearTimeout(timeout);
                 signal?.removeEventListener('abort',cancel);
+                if(serverPause)window.removeEventListener('storage',checkPause);
                 db?.close();
                 if(reason)reject(reason);else resolve(result);
             };
@@ -30,6 +31,13 @@
                 finish(reason);
             };
             const cancel=()=>interrupt(error('World refresh cancelled.','ABORT_ERR'));
+            // The server can pause a different tab while this claim is queued.
+            // Roll back only while the transaction is still abortable.
+            const checkPause=()=>{
+                if(settled||!serverPause?.blocked())return false;
+                interrupt(error('Server pause. No hourly refresh used','RATE_LIMITED'));
+                return true;
+            };
             const timeout=setTimeout(()=>{
                 if(!claim){interrupt(unavailable());return;}
                 const reason=error('World refresh storage timed out. No world refresh started. Refocus this tab or reopen the panel to retry.','WORLD_REFRESH_STORAGE');
@@ -38,6 +46,7 @@
             },3000);
             if(signal?.aborted){cancel();return;}
             signal?.addEventListener('abort',cancel,{once:true});
+            if(serverPause)window.addEventListener('storage',checkPause);
             try{if(!window.indexedDB)throw unavailable();request=window.indexedDB.open('sg-combined-records:world-refresh:v1',1);}catch{finish(unavailable());return;}
             request.onupgradeneeded=()=>{
                 if(settled){request.transaction?.abort();return;}
@@ -51,7 +60,7 @@
                     tx=db.transaction('starts',claim||legacy!==undefined?'readwrite':'readonly');
                     const store=tx.objectStore('starts'),checked=store.get(marker),read=store.get(origin);
                     read.onsuccess=()=>{
-                        if(settled)return;
+                        if(settled||checkPause())return;
                         const now=clock(),saved=read.result;
                         // Corrupt persisted state must not silently admit a collection.
                         if(saved!==undefined&&(!Number.isSafeInteger(saved)||saved<0||!Number.isSafeInteger(saved+interval)||Number.isNaN(new Date(saved+interval).getTime()))){denial=unavailable();return;}
@@ -68,7 +77,11 @@
                         if(!claim)return;
                         if(now<nextAllowedAt){denial=error('World refresh available '+new Date(nextAllowedAt).toLocaleString()+'.','WORLD_REFRESH_COOLDOWN',nextAllowedAt);return;}
                         if(!Number.isSafeInteger(now)||now<0||!Number.isSafeInteger(now+interval)||Number.isNaN(new Date(now+interval).getTime())){denial=unavailable();return;}
-                        store.put(now,origin);store.put(true,marker);result={nextAllowedAt:now+interval};
+                        store.put(now,origin);
+                        const written=store.put(true,marker);
+                        // localStorage may already be updated before its event arrives.
+                        if(serverPause)written.onsuccess=checkPause;
+                        result={nextAllowedAt:now+interval};
                     };
                     tx.oncomplete=()=>finish(denial,result);
                     tx.onerror=tx.onabort=()=>finish(unavailable());
@@ -88,5 +101,5 @@
             }
             return {nextAllowedAt:state.nextAllowedAt};
         }
-        return {read,claim:({signal}={})=>transact(true,signal)};
+        return {read,claim:({signal,serverPause}={})=>transact(true,signal,undefined,serverPause)};
     }

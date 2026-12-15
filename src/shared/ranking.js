@@ -9,6 +9,7 @@
         if(signal) signal.addEventListener('abort',cancel,{once:true});
         if(signal?.aborted) cancel();
         let requests=0, overallPages=0, lastStartedAt=null, lastPreviewAt=null, lastPreviewPages=0,cooldownUntil=0;
+        const markStart=()=>{lastStartedAt=clock();};
         const states=TYPES.filter(type=>includeVillages || type!=='loot_vil').map(type=>({type,cache:new Map(),pending:new Map(),total:null,probes:0,probePlayers:new Map(),pageSize:null,regular:false,discoveryReason:null,previewRows:new Map(),done:false,pages:0}));
         const overallTotal=()=>states.every(state=>state.total !== null) ? states.reduce((sum,state)=>sum+state.total,0) : null;
         const emit=(state,phase,pages=0,players=0)=>onProgress({phase,type:state.type,pages,totalPages:state.total,overallPages,overallTotalPages:overallTotal(),players,requests,discoveryReason:state.discoveryReason,categoryProgress:states.map(item=>({type:item.type,pages:item.pages,total:item.total,done:item.done})),unknownReasons:states.filter(item=>item.total === null && item.discoveryReason).map(item=>({type:item.type,...item.discoveryReason}))});
@@ -85,8 +86,8 @@
                 await scheduleStart(ticket,()=>{
                     activeRequests++;slot=true;
                     request=rankingAttempt(runSignal,signal);
-                    lastStartedAt=clock();requests++;
-                    try{responsePromise=Promise.resolve(fetchPage(next,{credentials:'same-origin',signal:request.signal,redirect:'error'}));}catch(error){responsePromise=Promise.reject(error);}
+                    markStart();requests++;
+                    try{responsePromise=Promise.resolve(fetchPage(next,{credentials:'same-origin',signal:request.signal,redirect:'error'},markStart));}catch(error){responsePromise=Promise.reject(error);}
                     responsePromise.catch(()=>{});
                 });
                 response=await responsePromise;
@@ -121,7 +122,7 @@
                 parsed=parsePage(document,next,state.type,probe,state.pageSize,probe?rows=>{
                     for(const row of rows)state.probePlayers.set(row.id,offset);
                 }:undefined);
-                if(parsed.empty&&!closedRankingTable(html)){
+                if(document.contentType==='text/html'&&!closedRankingTables(html,!parsed.empty)){
                     const error=new Error('Incomplete ranking response [category='+state.type+'; requested offset='+offset+'].');
                     error.code='PARTIAL_RANKING';
                     throw error;

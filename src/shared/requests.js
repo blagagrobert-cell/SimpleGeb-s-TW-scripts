@@ -11,7 +11,11 @@
     function retryAfterDelay(response,now) {
         const value=response?.headers?.get?.('Retry-After')?.trim();
         if(!value)return 0;
-        return /^\d+(?:\.\d+)?$/.test(value)?Math.ceil(Number(value)*1000):Date.parse(value)-now;
+        if(/^\d+(?:\.\d+)?$/.test(value))return Math.ceil(Number(value)*1000);
+        // An HTTP-date uses the server clock. Project its delay onto the
+        // browser clock only after subtracting the response's own Date.
+        const issued=Date.parse(response.headers.get('Date'));
+        return Date.parse(value)-(Number.isFinite(issued)?issued:now);
     }
     // Both editions and all collection actions on this origin share the
     // requested deadline. Keep only the timestamp, even if the request fails.

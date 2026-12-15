@@ -45,14 +45,25 @@
         const classes = screen === 'info_player' ? [...anchor.classList].filter(name => /^(?:cosmetic-name|cosmetic-name-animated|cosmetic-name-(?:pink|green|turquoise|blue|red|purple|brown))$/.test(name)) : [];
         return {id: url.searchParams.get('id'), name: anchor.textContent.trim(), classes, href: gameURL(base, {screen, id: url.searchParams.get('id')})};
     }
-    // DOMParser silently closes a truncated table at EOF. An empty category
-    // needs its own closing tag in the response before it can establish an end.
-    function closedRankingTable(html) {
+    // DOMParser silently closes tables at EOF. An occupied ranking also
+    // needs complete navigation before a missing forward link can mean "end".
+    function closedRankingTables(html,requireNavigation) {
         const markup=html.replace(/<!--[\s\S]*?(?:-->|$)|<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi,'');
         const table=/<table\b[^>]*\sid\s*=\s*(?:"in_a_day_ranking_table"|'in_a_day_ranking_table'|in_a_day_ranking_table(?=[\s>]))[^>]*>/i.exec(markup);
         if(!table)return false;
-        const boundary=/<\/?table\b[^>]*>/i.exec(markup.slice(table.index+table[0].length));
-        return Boolean(boundary&&/^<\/table\s*>$/i.test(boundary[0]));
+        const tags=/<table\b[^>]*>|<\/table\s*>/gi;
+        tags.lastIndex=table.index+table[0].length;
+        if(tags.exec(markup)?.[0][1]!=='/')return false;
+        if(!requireNavigation)return true;
+        const navigation=tags.exec(markup);
+        if(!navigation||navigation[0][1]==='/')return false;
+        let depth=1;
+        while(depth){
+            const tag=tags.exec(markup);
+            if(!tag)return false;
+            depth+=tag[0][1]==='/'?-1:1;
+        }
+        return true;
     }
     function parsePage(document, base, type, probe = false, pageSize = null, onProbeRows) {
         if (document.querySelector('#bot_check, #bot_protection, .g-recaptcha, iframe[src*="captcha"], #login_form, input[type="password"], .error_box')) throw new Error('Game returned a login, verification or error page. Stop and check the game.');

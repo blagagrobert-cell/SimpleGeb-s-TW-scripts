@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.10.21
+/* Simple Geb — Combined daily records v0.10.22
  * Script Library review candidate. Standalone ranking reads stay on the game origin.
  * The optional hosted entry resolves a public GitHub release and loads it through jsDelivr.
  * No automatic game actions.
@@ -7,7 +7,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.10.21';
+    const VERSION='0.10.22';
     const EDITION=Object.freeze({"maximumConcurrency":64,"minimumDelay":null,"defaultDelay":50,"defaultConcurrency":32,"delayOptions":[300,100,50,25],"concurrencyOptions":[64,32,18,6,3],"settingsNamespace":"sg-combined-records:settings:v1","worldRefreshInterval":3600000});
     // Source: src/development/bootstrap.js
     const UPDATE_LAUNCH_KEY='__sgCombinedRecordsUpdateV1';
@@ -289,14 +289,25 @@
         const classes = screen === 'info_player' ? [...anchor.classList].filter(name => /^(?:cosmetic-name|cosmetic-name-animated|cosmetic-name-(?:pink|green|turquoise|blue|red|purple|brown))$/.test(name)) : [];
         return {id: url.searchParams.get('id'), name: anchor.textContent.trim(), classes, href: gameURL(base, {screen, id: url.searchParams.get('id')})};
     }
-    // DOMParser silently closes a truncated table at EOF. An empty category
-    // needs its own closing tag in the response before it can establish an end.
-    function closedRankingTable(html) {
+    // DOMParser silently closes tables at EOF. An occupied ranking also
+    // needs complete navigation before a missing forward link can mean "end".
+    function closedRankingTables(html,requireNavigation) {
         const markup=html.replace(/<!--[\s\S]*?(?:-->|$)|<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi,'');
         const table=/<table\b[^>]*\sid\s*=\s*(?:"in_a_day_ranking_table"|'in_a_day_ranking_table'|in_a_day_ranking_table(?=[\s>]))[^>]*>/i.exec(markup);
         if(!table)return false;
-        const boundary=/<\/?table\b[^>]*>/i.exec(markup.slice(table.index+table[0].length));
-        return Boolean(boundary&&/^<\/table\s*>$/i.test(boundary[0]));
+        const tags=/<table\b[^>]*>|<\/table\s*>/gi;
+        tags.lastIndex=table.index+table[0].length;
+        if(tags.exec(markup)?.[0][1]!=='/')return false;
+        if(!requireNavigation)return true;
+        const navigation=tags.exec(markup);
+        if(!navigation||navigation[0][1]==='/')return false;
+        let depth=1;
+        while(depth){
+            const tag=tags.exec(markup);
+            if(!tag)return false;
+            depth+=tag[0][1]==='/'?-1:1;
+        }
+        return true;
     }
     function parsePage(document, base, type, probe = false, pageSize = null, onProbeRows) {
         if (document.querySelector('#bot_check, #bot_protection, .g-recaptcha, iframe[src*="captcha"], #login_form, input[type="password"], .error_box')) throw new Error('Game returned a login, verification or error page. Stop and check the game.');
@@ -378,7 +389,11 @@
     function retryAfterDelay(response,now) {
         const value=response?.headers?.get?.('Retry-After')?.trim();
         if(!value)return 0;
-        return /^\d+(?:\.\d+)?$/.test(value)?Math.ceil(Number(value)*1000):Date.parse(value)-now;
+        if(/^\d+(?:\.\d+)?$/.test(value))return Math.ceil(Number(value)*1000);
+        // An HTTP-date uses the server clock. Project its delay onto the
+        // browser clock only after subtracting the response's own Date.
+        const issued=Date.parse(response.headers.get('Date'));
+        return Date.parse(value)-(Number.isFinite(issued)?issued:now);
     }
     // Both editions and all collection actions on this origin share the
     // requested deadline. Keep only the timestamp, even if the request fails.
@@ -476,6 +491,7 @@
         if(signal) signal.addEventListener('abort',cancel,{once:true});
         if(signal?.aborted) cancel();
         let requests=0, overallPages=0, lastStartedAt=null, lastPreviewAt=null, lastPreviewPages=0,cooldownUntil=0;
+        const markStart=()=>{lastStartedAt=clock();};
         const states=TYPES.filter(type=>includeVillages || type!=='loot_vil').map(type=>({type,cache:new Map(),pending:new Map(),total:null,probes:0,probePlayers:new Map(),pageSize:null,regular:false,discoveryReason:null,previewRows:new Map(),done:false,pages:0}));
         const overallTotal=()=>states.every(state=>state.total !== null) ? states.reduce((sum,state)=>sum+state.total,0) : null;
         const emit=(state,phase,pages=0,players=0)=>onProgress({phase,type:state.type,pages,totalPages:state.total,overallPages,overallTotalPages:overallTotal(),players,requests,discoveryReason:state.discoveryReason,categoryProgress:states.map(item=>({type:item.type,pages:item.pages,total:item.total,done:item.done})),unknownReasons:states.filter(item=>item.total === null && item.discoveryReason).map(item=>({type:item.type,...item.discoveryReason}))});
@@ -552,8 +568,8 @@
                 await scheduleStart(ticket,()=>{
                     activeRequests++;slot=true;
                     request=rankingAttempt(runSignal,signal);
-                    lastStartedAt=clock();requests++;
-                    try{responsePromise=Promise.resolve(fetchPage(next,{credentials:'same-origin',signal:request.signal,redirect:'error'}));}catch(error){responsePromise=Promise.reject(error);}
+                    markStart();requests++;
+                    try{responsePromise=Promise.resolve(fetchPage(next,{credentials:'same-origin',signal:request.signal,redirect:'error'},markStart));}catch(error){responsePromise=Promise.reject(error);}
                     responsePromise.catch(()=>{});
                 });
                 response=await responsePromise;
@@ -588,7 +604,7 @@
                 parsed=parsePage(document,next,state.type,probe,state.pageSize,probe?rows=>{
                     for(const row of rows)state.probePlayers.set(row.id,offset);
                 }:undefined);
-                if(parsed.empty&&!closedRankingTable(html)){
+                if(document.contentType==='text/html'&&!closedRankingTables(html,!parsed.empty)){
                     const error=new Error('Incomplete ranking response [category='+state.type+'; requested offset='+offset+'].');
                     error.code='PARTIAL_RANKING';
                     throw error;
@@ -1080,8 +1096,6 @@
             advance();
         }
         function describeTimeline({choices},fullLoadedAt,statsLoadedAt){
-            if(fullLoadedAt===undefined)fullLoadedAt=choices.find(isFull)?.loadedAt;
-            if(statsLoadedAt===undefined)statsLoadedAt=choices.find(item=>item.stats)?.loadedAt;
             const periods={};
             for(const days of [1,7,30]){
                 periods[days]={
@@ -1154,19 +1168,21 @@
                 });
             },
             async describe(base,{includeVillages=true,fullLoadedAt,statsLoadedAt,currentRows}={}) {
-                const matches=currentRows&&statsLoadedAt?scoreMatcher(currentRows):null;
                 return access(base,includeVillages,'readonly',undefined,context=>{
                     const history=timeline(context,includeVillages);
+                    if(fullLoadedAt===undefined)fullLoadedAt=history.choices.find(isFull)?.loadedAt;
+                    if(statsLoadedAt===undefined)statsLoadedAt=history.choices.find(item=>item.stats)?.loadedAt;
                     const summary=describeTimeline(history,fullLoadedAt,statsLoadedAt);
-                    // Metadata alone cannot prove overlap with the displayed roster.
-                    // Check only eligible score observations when showing dates.
-                    if(!matches)return context.done(summary);
-                    const periods=[1,7,30].filter(days=>summary.periods[days].stats);
+                    // The panel must report the same usable samples as readHistory,
+                    // even if an indexed blob is missing or damaged.
+                    if(!currentRows)return context.done(summary);
+                    const matches=statsLoadedAt?scoreMatcher(currentRows):null;
+                    const periods=[1,7,30].filter(days=>summary.periods[days].records||summary.periods[days].stats);
                     function verify(){
                         if(!periods.length)return context.done(summary);
                         const days=periods.shift();
-                        selectPeriod(context,history,days,null,statsLoadedAt,matches,({stats})=>{
-                            summary.periods[days].stats=stats?.loadedAt??null;
+                        selectPeriod(context,history,days,fullLoadedAt,statsLoadedAt,matches,({records,stats})=>{
+                            summary.periods[days]={records:records?.loadedAt??null,stats:stats?.loadedAt??null};
                             verify();
                         });
                     }
@@ -1309,7 +1325,7 @@
                 return saved?.date===day?saved:null;
             }catch{return null;}
         }
-        function save(data,readAt){
+        function save(data,readAt,atStart){
             try{
                 if(!eligible()||data.pageOnly||data.mixed||data.cached)return 'unavailable';
                 const reading=normalize({...data,readAt,serverTimes:data.serverTimes});
@@ -1317,8 +1333,18 @@
                 const previous=stored();
                 // A slow last response must not authorize stale scores from earlier
                 // pages to replace a newer complete reading saved by another tab.
-                if(previous&&(previous.date>reading.date||previous.date===reading.date&&
-                    personalFields.some(key=>personalTime(previous,key)>personalTime(reading,key))))return 'superseded';
+                if(previous&&previous.date>reading.date)return 'superseded';
+                if(previous&&previous.date===reading.date){
+                    // The server clock only resolves seconds. If another tab
+                    // saved during this read, preserve its complete set on a
+                    // conflicting tie, even if the local write times also tie.
+                    const changed=!atStart||atStart.date!==previous.date||atStart.readAt!==previous.readAt||
+                        personalFields.some(key=>atStart[key]!==previous[key]||personalTime(atStart,key)!==personalTime(previous,key));
+                    for(const key of personalFields){
+                        const saved=personalTime(previous,key),incoming=personalTime(reading,key);
+                        if(saved>incoming||changed&&saved===incoming&&previous[key]!==reading[key])return 'superseded';
+                    }
+                }
                 const {date,time,scavenge,loot,villages,serverTimes}=reading;
                 window.localStorage.setItem(key,JSON.stringify({date,time,scavenge,loot,villages,readAt,serverTimes}));
                 return 'saved';
@@ -1326,6 +1352,9 @@
         }
         return {read,save,sameContext};
     }
+    // Historical notices can use the same label and bold-number layout.
+    // Exclude known notices without restricting current scores to English.
+    const personalBestLabel=/(?:\b(?:personal[\s-]+(?:best|record)|record\s+personnel|persoonlijk\s+record)\b|自己ベスト)/iu;
     function readPersonalToday(document,type,observe=false) {
         if(!TYPES.includes(type))throw new Error('Unsupported personal category.');
         if(document.querySelector('#bot_check, #bot_protection, .g-recaptcha, iframe[src*="captcha"], #login_form, input[type="password"], .error_box'))throw new Error('Today values unavailable: game returned a login, verification or error page.');
@@ -1348,6 +1377,7 @@
             let prefix='';
             for(const node of paragraph.childNodes){if(node===score)break;prefix+=node.textContent;}
             if(!/\p{L}/u.test(prefix)||/\p{N}/u.test(prefix)||!/[：:]\s*$/.test(prefix))continue;
+            if(personalBestLabel.test(prefix.normalize('NFKC')))continue;
             if(scores.length!==1)throw new Error('Today values unavailable: own current-day score is ambiguous.');
             candidates.push(score);
         }
@@ -1387,6 +1417,9 @@
         // A new launch may see the same markup with a later clock or a different
         // selection. Keep the last reading on this document only, never in storage.
         const pageDay=Symbol.for('sg-combined-records:native-day:v1');
+        // The date can be valid before the clock or score is ready. Do not
+        // give that markup a new day when the panel reopens after midnight.
+        document[pageDay]??=serverDay(document);
         let last,unconfirmed;
         return observeNativeLabel(window,panel,()=>{
             const select=personalRankingSelect(document),type=select?.value;
@@ -1451,6 +1484,7 @@
         if(new Set([...values.values()].map(part=>part.date)).size>1)throw new Error('Today values unavailable: initial server days differ.');
         const controller=new AbortController(),runSignal=controller.signal;
         let failure=null,startGate=Promise.resolve();
+        const markStart=()=>{lastStartedAt=clock();};
         const stop=error=>{if(!failure)failure=error;controller.abort();};
         const cancel=()=>stop(new Error('Loading cancelled.'));
         signal?.addEventListener('abort',cancel,{once:true});
@@ -1468,8 +1502,8 @@
                     aborted(runSignal);
                     request=rankingAttempt(runSignal,signal);
                     const next=gameURL(url,{screen:'ranking',mode:'in_a_day',type,offset:0});
-                    lastStartedAt=clock();
-                    try{responsePromise=Promise.resolve(fetchPage(next,{credentials:'same-origin',redirect:'error',cache:'no-store',signal:request.signal}));}catch(error){responsePromise=Promise.reject(error);}
+                    markStart();
+                    try{responsePromise=Promise.resolve(fetchPage(next,{credentials:'same-origin',redirect:'error',cache:'no-store',signal:request.signal},markStart));}catch(error){responsePromise=Promise.reject(error);}
                     responsePromise.catch(()=>{});
                 });
                 startGate=start;
@@ -2292,12 +2326,13 @@
         // v0.10.16 could mark a missing map as checked after a timeout or early close.
         // Recheck that migration once, keeping the shared start and any active wait intact.
         const marker=origin+'|legacy-checked:v2';
-        const transact=(claim,signal,legacy)=>new Promise((resolve,reject)=>{
+        const transact=(claim,signal,legacy,serverPause)=>new Promise((resolve,reject)=>{
             let request,db,tx,settled=false;
             const finish=(reason,result)=>{
                 if(settled)return;
                 settled=true;clearTimeout(timeout);
                 signal?.removeEventListener('abort',cancel);
+                if(serverPause)window.removeEventListener('storage',checkPause);
                 db?.close();
                 if(reason)reject(reason);else resolve(result);
             };
@@ -2315,6 +2350,13 @@
                 finish(reason);
             };
             const cancel=()=>interrupt(error('World refresh cancelled.','ABORT_ERR'));
+            // The server can pause a different tab while this claim is queued.
+            // Roll back only while the transaction is still abortable.
+            const checkPause=()=>{
+                if(settled||!serverPause?.blocked())return false;
+                interrupt(error('Server pause. No hourly refresh used','RATE_LIMITED'));
+                return true;
+            };
             const timeout=setTimeout(()=>{
                 if(!claim){interrupt(unavailable());return;}
                 const reason=error('World refresh storage timed out. No world refresh started. Refocus this tab or reopen the panel to retry.','WORLD_REFRESH_STORAGE');
@@ -2323,6 +2365,7 @@
             },3000);
             if(signal?.aborted){cancel();return;}
             signal?.addEventListener('abort',cancel,{once:true});
+            if(serverPause)window.addEventListener('storage',checkPause);
             try{if(!window.indexedDB)throw unavailable();request=window.indexedDB.open('sg-combined-records:world-refresh:v1',1);}catch{finish(unavailable());return;}
             request.onupgradeneeded=()=>{
                 if(settled){request.transaction?.abort();return;}
@@ -2336,7 +2379,7 @@
                     tx=db.transaction('starts',claim||legacy!==undefined?'readwrite':'readonly');
                     const store=tx.objectStore('starts'),checked=store.get(marker),read=store.get(origin);
                     read.onsuccess=()=>{
-                        if(settled)return;
+                        if(settled||checkPause())return;
                         const now=clock(),saved=read.result;
                         // Corrupt persisted state must not silently admit a collection.
                         if(saved!==undefined&&(!Number.isSafeInteger(saved)||saved<0||!Number.isSafeInteger(saved+interval)||Number.isNaN(new Date(saved+interval).getTime()))){denial=unavailable();return;}
@@ -2353,7 +2396,11 @@
                         if(!claim)return;
                         if(now<nextAllowedAt){denial=error('World refresh available '+new Date(nextAllowedAt).toLocaleString()+'.','WORLD_REFRESH_COOLDOWN',nextAllowedAt);return;}
                         if(!Number.isSafeInteger(now)||now<0||!Number.isSafeInteger(now+interval)||Number.isNaN(new Date(now+interval).getTime())){denial=unavailable();return;}
-                        store.put(now,origin);store.put(true,marker);result={nextAllowedAt:now+interval};
+                        store.put(now,origin);
+                        const written=store.put(true,marker);
+                        // localStorage may already be updated before its event arrives.
+                        if(serverPause)written.onsuccess=checkPause;
+                        result={nextAllowedAt:now+interval};
                     };
                     tx.oncomplete=()=>finish(denial,result);
                     tx.onerror=tx.onabort=()=>finish(unavailable());
@@ -2373,7 +2420,7 @@
             }
             return {nextAllowedAt:state.nextAllowedAt};
         }
-        return {read,claim:({signal}={})=>transact(true,signal)};
+        return {read,claim:({signal,serverPause}={})=>transact(true,signal,undefined,serverPause)};
     }
     // Source: src/shared/diagnostics.js
     // The local summary never initiates a game request. Inspect stored history
@@ -2488,7 +2535,7 @@
             saved:'Saved.'
         };
         const validHttp=value=>value===206||Number.isInteger(value)&&value>=400&&value<=599;
-        let current;
+        let current,latestReport,displayedMode,savedAt=0,closed=false;
         function read(){
             try{
                 const raw=window.localStorage.getItem(key);
@@ -2498,16 +2545,19 @@
                 if(!Number.isSafeInteger(data?.at)||data.at<=0||data.at>Date.now()||
                     !code(actions,data.action)||!code(stages,data.stage)||!code(messages,data.result)||
                     !['none','saved','unsaved'].includes(data.primary)||typeof data.gaps!=='boolean'||
+                    data.includeVillages!==undefined&&typeof data.includeVillages!=='boolean'||
                     data.http!==undefined&&!validHttp(data.http))return null;
                 return data;
             }catch{return null;}
         }
         function show(data){
+            latestReport=data;
             detail.hidden=!data;warning.hidden=true;
             detail.textContent=warning.textContent='';
             if(!data)return;
             const {at,action,stage,result,primary,gaps,http}=data;
-            const label=actions[action]+' · '+new Date(at).toLocaleString()+' · ';
+            const mode=data.includeVillages===undefined?'':' · Villages '+(data.includeVillages?'on':'off');
+            const label=actions[action]+mode+' · '+new Date(at).toLocaleString()+' · ';
             const subject=action==='full'?'Ranking':'Statistics';
             const partial=primary==='unsaved'?subject+' not saved. ':
                 primary==='saved'&&result!=='saved'?subject+' saved. ':'';
@@ -2521,6 +2571,10 @@
             const summary=label+partial+(problem?'Failed during '+stages[stage]+'. ':'')+
                 note+(gaps?' Some statistics unavailable.':'');
             detail.textContent=summary;
+            // Settings keeps the latest attempt across modes. Don't attach its
+            // failed-save banner to another ranking or a later successful save.
+            if(primary==='unsaved'&&(savedAt>at||displayedMode!==undefined&&
+                data.includeVillages!==undefined&&data.includeVillages!==displayedMode))return;
             if(data!==current&&(result!=='saved'||gaps||primary==='unsaved')){
                 warning.textContent=summary;warning.hidden=false;
             }
@@ -2528,7 +2582,12 @@
         function record(data){
             const latest=read();
             if(latest&&latest.at>data.at){show(latest);return;}
-            try{window.localStorage.setItem(key,JSON.stringify(data));}catch{/* The panel still shows the outcome. */}
+            try{
+                window.localStorage.setItem(key,JSON.stringify(data));
+                // Storage events only reach other documents. A save can settle
+                // after this panel closed and another opened on the same page.
+                if(closed)window.dispatchEvent(new window.Event(key));
+            }catch{/* The panel still shows the outcome. */}
             show(data);
         }
         function finish(error){
@@ -2564,7 +2623,9 @@
             current=null;record(data);
         }
         function onStorage(event){if(!current&&(event.key===key||event.key===null))show(read());}
+        const onReceipt=()=>{if(!current)show(read());};
         window.addEventListener('storage',onStorage);
+        window.addEventListener(key,onReceipt);
         show(read());
         return {
             start(action,at){
@@ -2576,15 +2637,25 @@
                 record({at,action,stage:'saving',result:error.preStartTimeout?'timeout':'blocked',primary:'none',gaps:false});
             },
             stage(name){if(current)current.stage=name;},
-            primary(saved,gaps=false){
+            setSnapshot({includeVillages,saved,loadedAt}){
+                displayedMode=includeVillages;
+                savedAt=saved?loadedAt:0;
+                if(latestReport?.primary==='unsaved')show(latestReport);
+            },
+            primary(saved,gaps=false,includeVillages){
                 if(!current)return;
                 const data=current;
+                if(!saved)data.includeVillages=includeVillages;
                 data.primary=saved?'saved':'unsaved';data.gaps=gaps;data.stage='map';
                 if(data.result==='cancelled')current=null;
                 record(data);
             },
             finish,cancel,
-            close(){window.removeEventListener('storage',onStorage);}
+            close(){
+                closed=true;
+                window.removeEventListener('storage',onStorage);
+                window.removeEventListener(key,onReceipt);
+            }
         };
     }
     // Source: src/shared/updates.js
@@ -2826,6 +2897,14 @@
             const origin=Number.isInteger(x)&&Number.isInteger(y)?x+'|'+y:'';
             return {x,y,origin};
         };
+        const updateMapStatus=()=>{
+            continentStatus.textContent=continentPhase==='loading'?'Loading continents…':continentIndex?continentError:continentError||'Not loaded.';continentStatus.hidden=!continentStatus.textContent;continentStatus.style.display=continentStatus.hidden?'none':'';
+        };
+        // Status-only updates must not mark a changed origin as rendered
+        // before the distance order has been rebuilt for that village.
+        const syncMapStatus=()=>{
+            if(!syncVillage())updateMapStatus();
+        };
         const updateContinents=()=>{
             const {x,y,origin}=activeVillage();
             const distanceAvailable=Boolean(origin&&continentIndex?.positions);
@@ -2859,7 +2938,7 @@
             continentRefresh.textContent=continentIndex?'Refresh continents':'Load continents';
             if(continentRefresh.parentElement!==(continentIndex?continentInfo:continentFilter))(continentIndex?continentInfo:continentFilter).append(continentRefresh);
             continentTimestamp.textContent=continentIndex?`Loaded ${new Date(continentIndex.loadedAt).toLocaleString()}`:'';continentTimestamp.hidden=!continentTimestamp.textContent;continentTimestamp.style.display=continentTimestamp.hidden?'none':'block';
-            continentStatus.textContent=continentPhase==='loading'?'Loading continents…':continentIndex?continentError:continentError||'Not loaded.';continentStatus.hidden=!continentStatus.textContent;continentStatus.style.display=continentStatus.hidden?'none':'';
+            updateMapStatus();
             continentFilter.hidden=viewName==='tribes';continentFilter.style.display=continentFilter.hidden?'none':'inline-flex';
         };
         requestInterval.onchange=()=>{const value=Number(requestInterval.value);if(!controller&&!todayController&&!continentController&&!editionControls.busy&&EDITION.delayOptions.includes(value)){requestDelay=value;saveSettings();}requestInterval.value=String(requestDelay);};
@@ -2870,14 +2949,24 @@
         // A village switch can replace game_data or the URL without remounting.
         // Never reuse a snapshot's navigation context for profile links.
         const villageId=()=>String(window.game_data?.village?.id??'');
-        let profileBase=currentURL,profileLocation=currentURL,profileVillage=villageId();
+        // During same-document navigation the URL can still name the last
+        // village. Use the same game context as distance, including at mount.
+        const profileURL=(location,id)=>{
+            if(!/^[1-9]\d*$/.test(id))return location;
+            const base=new URL(location);
+            base.searchParams.set('village',id);
+            return base.href;
+        };
+        let profileLocation=currentURL,profileVillage=villageId();
+        let profileBase=profileURL(profileLocation,profileVillage);
         function syncProfiles(){
             if(todayContextExpired)return;
             const location=window.location.href,id=villageId();
             if(profileLocation===location&&profileVillage===id)return;
-            const base=new URL(location);
-            if(id!==profileVillage&&/^[1-9]\d*$/.test(id))base.searchParams.set('village',id);
-            profileVillage=id;profileLocation=location;profileBase=base.href;
+            profileVillage=id;profileLocation=location;
+            const next=profileURL(location,id);
+            if(next===profileBase)return;
+            profileBase=next;
             rowCache?.rows.clear();
             for(const link of panel.querySelectorAll('tbody a[href]')){
                 const params=new URL(link.href).searchParams;
@@ -2905,7 +2994,7 @@
         todayHeading.append(todayRefresh);
         const todayCache=createTodayCache(window,settingsWorld);
         const pendingPageScores=new Map();
-        let priorToday=null,todayContextExpired=false;
+        let priorToday=null,savedAtStart=null,todayContextExpired=false;
         let todayReadAt=null,todayEnabled=nativeTodayContext,todayData=null,todayPhase='idle',todayReason='',todayCells=null;
         const updateToday=()=>{
             if(todayEnabled&&!todayCells){
@@ -2948,7 +3037,7 @@
                 todayContextExpired=true;
                 invalidateNativeToday(document);
                 todayController?.abort();
-                pendingPageScores.clear();priorToday=null;todayData=null;todayReadAt=null;
+                pendingPageScores.clear();priorToday=null;savedAtStart=null;todayData=null;todayReadAt=null;
                 todayPhase='unavailable';todayReason='Player context changed. Reload the page.';
                 todayAge.hidden=true;todayAge.textContent='';todayAge.removeAttribute('aria-label');
                 if(todayCells)todayCells[0].element.parentElement.cells[0].textContent='—';
@@ -2973,13 +3062,18 @@
             if(!data||data.date<part.date||data.pageOnly&&data.date===part.date&&!Object.hasOwn(data,key)){
                 return {[key]:part.value,date:part.date,time:part.time,pageOnly:true};
             }
-            if(data.date!==part.date||part.time<personalTime(data,key))return data;
+            // A complete read wins a tie with a native label. Consecutive
+            // native changes for one category have an observable order.
+            const previousTime=personalTime(data,key);
+            if(data.date!==part.date||part.time<previousTime||
+                part.time===previousTime&&!data.pageOnly&&!data.liveCategories?.[key])return data;
             const next={...data,[key]:part.value};
             if(validSnapshotScore(next.loot)&&validSnapshotScore(next.scavenge)){
                 if(!validSnapshotScore(next.loot+next.scavenge))return data;
                 next.total=next.loot+next.scavenge;
             }
             next.mixed=!next.pageOnly;
+            if(next.mixed)next.liveCategories={...data.liveCategories,[key]:true};
             if(data.serverTimes){
                 next.serverTimes={...data.serverTimes,[key]:part.time};
                 next.time=personalTimeRange(next.serverTimes);
@@ -2995,11 +3089,12 @@
             let retainedAt=null;
             if(phase==='loading'){
                 priorToday=todayPhase==='ready'?{data:todayData,readAt:todayReadAt}:null;
+                savedAtStart=todayCache.read();
                 pendingPageScores.clear();
             }else if(phase==='ready'&&day&&day!==data.date){
                 phase='unavailable';data=null;reason='Server day changed. Use Refresh today.';
             }else if(phase==='ready'&&!data.cached&&!data.pageOnly){
-                const result=todayCache.save(data,now);
+                const result=todayCache.save(data,now,savedAtStart);
                 if(result==='superseded'){
                     phase='unavailable';data=null;reason='A newer reading is already saved.';
                 }else if(result!=='saved')reason='not saved';
@@ -3010,7 +3105,7 @@
                     phase='ready';data=fallback.data;retainedAt=fallback.readAt;
                 }else if(saved){phase='ready';data={...saved,cached:true};}
             }
-            if(phase!=='loading')priorToday=null;
+            if(phase!=='loading'){priorToday=null;savedAtStart=null;}
             // Apply newer changes per category only after saving the complete
             // reading. Without one, the last standalone label remains visible.
             for(const part of pendingPageScores.values()){
@@ -3043,17 +3138,20 @@
         const serverPause=createServerPause(window,()=>{
             if(panel.isConnected){updateActions();scheduleWorldAvailability();}
         });
-        const sharedFetch=async (url,options)=>{
+        const sharedFetch=async (url,options,markStart)=>{
             if(!panel.isConnected){dispose();throw new Error('Panel closed.');}
             if(serverPause.blocked())throw Object.assign(new Error('The server requested a pause.'),{code:'RATE_LIMITED'});
+            // The storage check can block. Measure pacing from the actual
+            // network start in both the panel and the caller's request pool.
             lastFetchStartedAt=window.performance.now();
+            markStart?.();
             const response=await window.fetch(url,{cache:'no-store',...options});
             serverPause.observe(response);
             return response;
         };
-        const fetchToday=(url,options)=>{
+        const fetchToday=(url,options,markStart)=>{
             if(!checkTodayContext())throw new Error('Player context changed. Reload the page.');
-            return sharedFetch(url,options);
+            return sharedFetch(url,options,markStart);
         };
         const waitForPanelPace=async (signal,delay)=>{
             while(lastFetchStartedAt!==null&&delay-(window.performance.now()-lastFetchStartedAt)>0){
@@ -3215,7 +3313,7 @@
             if(serverPause.blocked()||worldGatePending||worldGateError||Date.now()<worldNextAllowedAt)throw new Error(worldGateError||'World refresh is not available yet.');
             const requestedAt=Date.now();
             try{
-                const state=await worldGate.claim({signal});
+                const state=await worldGate.claim({signal,serverPause});
                 worldNextAllowedAt=state.nextAllowedAt;worldGateError='';
                 const startedAt=state.nextAllowedAt-EDITION.worldRefreshInterval;
                 if(EDITION.worldRefreshInterval)collectionStarts.set(signal,startedAt);
@@ -3601,9 +3699,16 @@
                 for(const delta of output.querySelectorAll('small[data-role$="-change"]'))delta.remove();
             }else render();
         };
+        // A saved Full can follow an unsaved Full. Keep that reference only in
+        // this panel, tied to the exact mode and new Full across local restores.
+        const unsavedBaselines=new Map();
         const install=prepared=>{
             model=prepared;distanceOrder=null;
             if(model.complete){
+                if(model.saveNotice||lastComplete?.saveNotice===cacheNotice.textContent)notice(model.saveNotice||'');
+                if(model.saved&&model.previous?.saved===false)unsavedBaselines.set(model.includeVillages,{loadedAt:model.loadedAt,previous:model.previous});
+                else unsavedBaselines.delete(model.includeVillages);
+                refreshReport.setSnapshot(model);
                 model.fullScoreBaseline=fullScoreBaseline(model);
                 lastComplete=model;
             }
@@ -3644,12 +3749,12 @@
             if(failure){
                 if(signal.aborted)throw failure;
                 continentError='Not saved: '+failure.message;
-                updateContinents();
+                syncMapStatus();
             }
             return !failure;
         }
         const refreshContinents=async(runController,active)=>{
-            ++continentVersion;continentPhase='loading';continentError='';updateContinents();
+            ++continentVersion;continentPhase='loading';continentError='';syncMapStatus();
             try{
                 const index=await readMap(runController.signal);if(!active())return;
                 await publishMap(index,Date.now(),runController.signal);
@@ -3660,7 +3765,7 @@
                     continentError=(continentIndex?'Stale · ':'')+(runController.signal.aborted?'Continent loading cancelled.':'Continent load failed: '+error.message);
                 }
             }
-            finally{if(panel.isConnected){if(continentPhase==='loading')continentPhase=continentIndex?'ready':'idle';updateContinents();}}
+            finally{if(panel.isConnected){if(continentPhase==='loading')continentPhase=continentIndex?'ready':'idle';syncMapStatus();}}
         };
         quick.onclick=async()=>{
             if(isBusy()||worldBlocked()||!panel.isConnected||!quickReady()||!approved('quick'))return;
@@ -3718,11 +3823,11 @@
         };
         continentRefresh.onclick=async()=>{
             if(isBusy()||worldBlocked()||!panel.isConnected)return;
-            if(EDITION.worldRefreshInterval&&!lastComplete){continentError='Load rankings first; their collection includes map data.';updateContinents();return;}
+            if(EDITION.worldRefreshInterval&&!lastComplete){continentError='Load rankings first; their collection includes map data.';syncMapStatus();return;}
             if(!approved('map'))return;
             const runController=new AbortController();continentController=runController;updateActions();
             const active=()=>panel.isConnected&&continentController===runController&&!runController.signal.aborted;
-            try{if(EDITION.worldRefreshInterval)await claimWorldRefresh(runController.signal,'map');await refreshContinents(runController,active);}catch(error){if(panel.isConnected){continentError=error.message;updateContinents();}}finally{if(continentController===runController)continentController=null;if(panel.isConnected)updateActions();}
+            try{if(EDITION.worldRefreshInterval)await claimWorldRefresh(runController.signal,'map');await refreshContinents(runController,active);}catch(error){if(panel.isConnected){continentError=error.message;syncMapStatus();}}finally{if(continentController===runController)continentController=null;if(panel.isConnected)updateActions();}
         };
         const startToday=async()=>{
             if(isBusy()||!panel.isConnected||serverPause.blocked()||!checkTodayContext())return;
@@ -3743,7 +3848,7 @@
         todayRefresh.onclick=startToday;
         const startLoad=async()=>{
             if(isBusy()||worldBlocked()||!panel.isConnected||!approved('full'))return;
-            const runEpoch=++epoch,runIncludeVillages=includeVillages.checked,runDelay=requestDelay,runMaximum=requestMaximum;notice('');refreshing=Boolean(lastComplete);
+            const runEpoch=++epoch,runIncludeVillages=includeVillages.checked,runDelay=requestDelay,runMaximum=requestMaximum;notice(lastComplete?.saveNotice||'');refreshing=Boolean(lastComplete);
             const todayToken=++todayEpoch,todayValues=new Map();let todayFailed=false;setToday('loading');
             if(!lastComplete){model=null;render();snapshotInfo.hidden=true;}
             controller=new AbortController();const runController=controller,startedAt=window.performance.now();updateActions();updateSnapshotInfo();
@@ -3798,7 +3903,10 @@
                     const written=await cache.write(current.href,rows,loadedAt,{complete:true,includeVillages:runIncludeVillages,
                         signal:runController.signal,startedAt:collectionStarts.get(runController.signal)});
                     if(written&&Object.hasOwn(written,'previous')){
-                        prepared.previous=matchingPrevious({complete:true,includeVillages:runIncludeVillages,previous:written.previous});
+                        const stored=matchingPrevious({complete:true,includeVillages:runIncludeVillages,previous:written.previous});
+                        const local=prepared.previous;
+                        const useLocal=local?.saved===false&&local.loadedAt<loadedAt&&local.loadedAt>(stored?.loadedAt||0);
+                        prepared.previous=useLocal?local:stored;
                     }
                     prepared.saved=true;
                     tabs.send('full');
@@ -3806,9 +3914,9 @@
                 catch(error){
                     if(error.code==='STALE_RANKING_SNAPSHOT'){pendingSync.add('scores');throw error;}
                     if(runController.signal.aborted)throw error;
-                    notice(`Cache could not be saved: ${error.message}. Fresh results are available; any previous saved snapshot remains unchanged.`);
+                    prepared.saveNotice=`Cache could not be saved: ${error.message}. Fresh results are available; any previous saved snapshot remains unchanged.`;
                 }
-                refreshReport.primary(prepared.saved,unavailable.length>0);
+                refreshReport.primary(prepared.saved,unavailable.length>0,runIncludeVillages);
                 if(!panel.isConnected||epoch!==runEpoch||controller!==runController)return;
                 // The ranking transaction may have committed just before Cancel.
                 // Reflect it immediately without starting the map request.
@@ -3868,7 +3976,7 @@
             const {rows:fullRows,quick,loadedAt,previous}=snapshot;
             const saved=snapshot.saved!==false,rows=quick?overlayScores(fullRows,quick.rows):fullRows;
             install(prepare(rows,{complete:true,cached:saved,loadedAt,saved,includeVillages:snapshot.includeVillages!==false,
-                previous,fullRows,statsLoadedAt:quick?.loadedAt}));
+                previous,fullRows,statsLoadedAt:quick?.loadedAt,saveNotice:snapshot.saveNotice}));
             status.textContent=(saved?'Cached':'Not saved')+' · '+rows.length.toLocaleString()+' players';
         }
         const restoreCached=async(startup=false,fromTab=false,cleanup=null)=>{
@@ -3876,9 +3984,9 @@
             const current=()=>panel.isConnected&&version===restoreVersion&&epoch===hydrationEpoch&&!controller;
             let requested=cleanup?lastComplete.includeVillages:includeVillages.checked;
             if(lastComplete){
-                const {includeVillages,rows,loadedAt,previous,saved}=lastComplete;
+                const {includeVillages,rows,loadedAt,previous,saved,saveNotice}=lastComplete;
                 if(saved)unsavedRankings.delete(includeVillages);
-                else unsavedRankings.set(includeVillages,{includeVillages,rows,loadedAt,previous,saved});
+                else unsavedRankings.set(includeVillages,{includeVillages,rows,loadedAt,previous,saved,saveNotice});
             }
             restoring=true;updateActions();
             try {
@@ -3892,7 +4000,7 @@
                     saved=await cache.read(currentURL,{includeVillages:requested});
                     if(!current())return;
                 }
-                if(rankingReadError&&cacheNotice.textContent===rankingReadError)notice('');
+                if(rankingReadError&&cacheNotice.textContent===rankingReadError)notice(lastComplete?.saveNotice||'');
                 rankingReadError='';
                 // Scoped cleanup already invalidated this model before the read.
                 // A legacy notice still needs to refresh same-time comparisons.
@@ -3905,12 +4013,17 @@
                         local.previous=null;refreshHistory=true;
                     }
                     saved=local;
-                }else if(saved)unsavedRankings.delete(requested);
+                }else if(saved){
+                    unsavedRankings.delete(requested);
+                    const memory=unsavedBaselines.get(requested);
+                    if(memory&&memory.loadedAt===saved.loadedAt)saved={...saved,previous:memory.previous};
+                }
                 if(!saved)return;
                 if(lastComplete&&lastComplete.includeVillages===(saved.includeVillages!==false)){
                     // A cleanup queued during Full Refresh may predate the new
-                    // snapshot. Trust its committed previous reading on reread.
-                    if(cleanup==='scoped'&&saved.previous?.loadedAt!==lastComplete.previous?.loadedAt)refreshHistory=true;
+                    // snapshot. Reconcile its previous reading even on a later
+                    // focus retry, when the original cleanup hint is gone.
+                    if(saved.previous?.loadedAt!==lastComplete.previous?.loadedAt)refreshHistory=true;
                     const full=saved.loadedAt-lastComplete.loadedAt;
                     const scores=(saved.quick?.loadedAt||saved.loadedAt)-(lastComplete.statsLoadedAt||lastComplete.loadedAt);
                     if(full<0||full===0&&(scores<0||scores===0&&!refreshHistory))return;
@@ -3966,7 +4079,7 @@
             try{
                 const saved=await continentCache.read(currentURL);
                 if(version===continentVersion&&panel.isConnected&&mapReadError){
-                    if(continentError===mapReadError){continentError='';updateContinents();}
+                    if(continentError===mapReadError){continentError='';syncMapStatus();}
                     mapReadError='';
                 }
                 if(!saved)return 0; // A completed lookup with no map is a known empty cache.
@@ -3977,7 +4090,7 @@
             }catch(error){
                 if(panel.isConnected&&continentVersion===version){
                     mapReadError='Saved continents unavailable: '+error.message;
-                    continentError=mapReadError;updateContinents();
+                    continentError=mapReadError;syncMapStatus();
                 }
             }
         };
@@ -3988,6 +4101,8 @@
             // mode, which can differ from the setting for the next refresh.
             const legacy=pendingSync.delete('cleanup');
             const villages=pendingSync.delete('cleanup:villages'),resources=pendingSync.delete('cleanup:resources');
+            if(villages)unsavedBaselines.delete(true);
+            if(resources)unsavedBaselines.delete(false);
             const affected=lastComplete&&(lastComplete.includeVillages?villages:resources);
             if(lastComplete&&(legacy||affected)){
                 // A scoped cleanup has committed. Remove deleted comparisons now,

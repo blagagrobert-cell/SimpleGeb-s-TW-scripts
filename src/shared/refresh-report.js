@@ -26,7 +26,7 @@
             saved:'Saved.'
         };
         const validHttp=value=>value===206||Number.isInteger(value)&&value>=400&&value<=599;
-        let current;
+        let current,latestReport,displayedMode,savedAt=0,closed=false;
         function read(){
             try{
                 const raw=window.localStorage.getItem(key);
@@ -36,16 +36,19 @@
                 if(!Number.isSafeInteger(data?.at)||data.at<=0||data.at>Date.now()||
                     !code(actions,data.action)||!code(stages,data.stage)||!code(messages,data.result)||
                     !['none','saved','unsaved'].includes(data.primary)||typeof data.gaps!=='boolean'||
+                    data.includeVillages!==undefined&&typeof data.includeVillages!=='boolean'||
                     data.http!==undefined&&!validHttp(data.http))return null;
                 return data;
             }catch{return null;}
         }
         function show(data){
+            latestReport=data;
             detail.hidden=!data;warning.hidden=true;
             detail.textContent=warning.textContent='';
             if(!data)return;
             const {at,action,stage,result,primary,gaps,http}=data;
-            const label=actions[action]+' · '+new Date(at).toLocaleString()+' · ';
+            const mode=data.includeVillages===undefined?'':' · Villages '+(data.includeVillages?'on':'off');
+            const label=actions[action]+mode+' · '+new Date(at).toLocaleString()+' · ';
             const subject=action==='full'?'Ranking':'Statistics';
             const partial=primary==='unsaved'?subject+' not saved. ':
                 primary==='saved'&&result!=='saved'?subject+' saved. ':'';
@@ -59,6 +62,10 @@
             const summary=label+partial+(problem?'Failed during '+stages[stage]+'. ':'')+
                 note+(gaps?' Some statistics unavailable.':'');
             detail.textContent=summary;
+            // Settings keeps the latest attempt across modes. Don't attach its
+            // failed-save banner to another ranking or a later successful save.
+            if(primary==='unsaved'&&(savedAt>at||displayedMode!==undefined&&
+                data.includeVillages!==undefined&&data.includeVillages!==displayedMode))return;
             if(data!==current&&(result!=='saved'||gaps||primary==='unsaved')){
                 warning.textContent=summary;warning.hidden=false;
             }
@@ -66,7 +73,12 @@
         function record(data){
             const latest=read();
             if(latest&&latest.at>data.at){show(latest);return;}
-            try{window.localStorage.setItem(key,JSON.stringify(data));}catch{/* The panel still shows the outcome. */}
+            try{
+                window.localStorage.setItem(key,JSON.stringify(data));
+                // Storage events only reach other documents. A save can settle
+                // after this panel closed and another opened on the same page.
+                if(closed)window.dispatchEvent(new window.Event(key));
+            }catch{/* The panel still shows the outcome. */}
             show(data);
         }
         function finish(error){
@@ -102,7 +114,9 @@
             current=null;record(data);
         }
         function onStorage(event){if(!current&&(event.key===key||event.key===null))show(read());}
+        const onReceipt=()=>{if(!current)show(read());};
         window.addEventListener('storage',onStorage);
+        window.addEventListener(key,onReceipt);
         show(read());
         return {
             start(action,at){
@@ -114,14 +128,24 @@
                 record({at,action,stage:'saving',result:error.preStartTimeout?'timeout':'blocked',primary:'none',gaps:false});
             },
             stage(name){if(current)current.stage=name;},
-            primary(saved,gaps=false){
+            setSnapshot({includeVillages,saved,loadedAt}){
+                displayedMode=includeVillages;
+                savedAt=saved?loadedAt:0;
+                if(latestReport?.primary==='unsaved')show(latestReport);
+            },
+            primary(saved,gaps=false,includeVillages){
                 if(!current)return;
                 const data=current;
+                if(!saved)data.includeVillages=includeVillages;
                 data.primary=saved?'saved':'unsaved';data.gaps=gaps;data.stage='map';
                 if(data.result==='cancelled')current=null;
                 record(data);
             },
             finish,cancel,
-            close(){window.removeEventListener('storage',onStorage);}
+            close(){
+                closed=true;
+                window.removeEventListener('storage',onStorage);
+                window.removeEventListener(key,onReceipt);
+            }
         };
     }

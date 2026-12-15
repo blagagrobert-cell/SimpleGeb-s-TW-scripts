@@ -271,14 +271,17 @@ async function main(){
     fetch:async url=>({url,ok:true,...partial,text:async()=>smallRanking(new URL(url).searchParams.get('type'),0,0,null)})});
    await assert.rejects(sim.drive(job),{code:'PARTIAL_RANKING'});
   }
-  const interrupted=scheduler();
-  const truncated=source.loadRankings({url:base,includeVillages:false,clock:interrupted.clock,wait:interrupted.wait,parseHTML,
-   fetch:async url=>({url,ok:true,status:200,text:async()=>{
-    const type=new URL(url).searchParams.get('type');
-    const page=smallRanking(type,0,1,null);
-    return type==='scavenge'?page.slice(0,page.indexOf('</tr>')+5):page;
-   }})});
-  await assert.rejects(interrupted.drive(truncated),{code:'PARTIAL_RANKING'});
+  for(const cut of ['header','pagination']){
+   const interrupted=scheduler();
+   const truncated=source.loadRankings({url:base,includeVillages:false,clock:interrupted.clock,wait:interrupted.wait,parseHTML,
+    fetch:async url=>({url,ok:true,status:200,text:async()=>{
+     const type=new URL(url).searchParams.get('type');
+     if(type!=='scavenge')return smallRanking(type,0,1,null);
+     const page=smallRanking(type,0,1,1);
+     return page.slice(0,cut==='header'?page.indexOf('</tr>')+5:page.indexOf('<a href="?screen=ranking'));
+    }})});
+   await assert.rejects(interrupted.drive(truncated),{code:'PARTIAL_RANKING'});
+  }
   const hidden=smallRanking('scavenge',0,1,null).replace('>99<','>9<span hidden>9</span><');
   assert.throws(()=>source.parsePage(parseHTML(hidden),base,'scavenge'),/hidden/i);
   for(const score of ['12<br>99','1,234.567']){
@@ -286,7 +289,7 @@ async function main(){
    assert.throws(()=>source.parsePage(parseHTML(ambiguous),base,'scavenge'),/score|number/i);
   }
   assert.equal(source.parseScore('1,234,567'),1234567);
-  return {rejected:Object.keys(defects),occupiedPageBeyondFailure:true,partial206Rejected:true,truncated200Rejected:true,contentRangeRejected:true,hiddenDigitsRejected:true,ambiguousScoresRejected:true};
+  return {rejected:Object.keys(defects),occupiedPageBeyondFailure:true,partial206Rejected:true,truncated200Rejected:true,truncatedPaginationRejected:true,contentRangeRejected:true,hiddenDigitsRejected:true,ambiguousScoresRejected:true};
  });
  await check('actual Library full HTML traversal, ID join, ranks and bounded request pool',async()=>{
   const sim=scheduler(),starts=[],requested=new Map(),progress=[];let active=0,peak=0,firstPages=0;
@@ -304,6 +307,8 @@ async function main(){
   let now=0;const starts=[];const result=await source.loadPersonalToday({url:base,delay:25,clock:()=>now,wait:async ms=>{now+=ms;},parseHTML,fetch:async(url,options)=>{assert.equal(new URL(url).origin,new URL(base).origin);assert.equal(options.credentials,'same-origin');starts.push(now);return {ok:true,url,text:async()=>ownHTML(new URL(url).searchParams.get('type'))};}});
   assert.equal(result.time,'00:08:43');assert.equal(result.date,'2026-12-03');assert.equal(result.scavenge,123);assert.equal(result.loot,456);assert.equal(result.villages,7);assert.equal(result.total,579);assert.deepEqual(starts,[0,25,50]);
   await assert.rejects(source.loadPersonalToday({url:base,parseHTML,clock:()=>now,wait:async ms=>{now+=ms;},fetch:async url=>({ok:true,url,text:async()=>ownHTML(new URL(url).searchParams.get('type'),'0:08:43',new URL(url).searchParams.get('type')==='loot_vil'?'04/12/2026':'03/12/2026')})}),/server day changed/);
+  const historical=ownHTML('scavenge').replace('My score today:','Your personal best:');
+  assert.throws(()=>source.parsePersonalToday(parseHTML(historical),'scavenge'),/score|today|personal/i);
   const personal=new JSDOM('<div id="content_value">'+ownHTML('scavenge')+'</div>',{url:base});
   const w=personal.window;w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={world:'synthetic',player:{id:42}};
   let personalRequests=0;
@@ -333,7 +338,7 @@ async function main(){
    assert.equal(personalRequests,3);
   }finally{w.close();}
   return {date:result.date,time:result.time,total:579,ownValues:{scavenge:123,loot:456,villages:7},sameDayRequired:true,startTimesMs:starts,
-   restoredTodayWithoutRequests:true,playerIsolated:true,serverDayRollover:true,publicCacheUnchanged:true};
+   historicalLabelRejected:true,restoredTodayWithoutRequests:true,playerIsolated:true,serverDayRollover:true,publicCacheUnchanged:true};
  });
  const dom=new JSDOM('<div id="content_value"></div>',{url:base});dom.window.indexedDB=new IDBFactory();dom.window.confirm=()=>true;dom.window.game_data={world:'synthetic',player:{id:1,ally:5}};dom.window.fetch=()=>{blockedNetwork++;throw Error('Panel opening must be local-only');};
  try {

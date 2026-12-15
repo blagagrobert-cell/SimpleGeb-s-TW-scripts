@@ -31,9 +31,9 @@ async function fixture(t,source,fetch){
     const cache=source.createRankingCache(w),gate=source.createWorldRefreshGate(w);
     await cache.write(url,[{id:'1',name:'P',scavenge:100,loot:10,villages:1,total:110,points:100,
         lootDate:'yesterday',scavengeDate:'yesterday',villagesDate:'yesterday'}],stamp-86400000,{complete:true});
-    const open=async()=>{
+    const open=async(...readers)=>{
         w.document.querySelector('[data-action=close]')?.click();
-        source.mount(w,cache);
+        source.mount(w,cache,...readers);
         const panel=w.document.getElementById('sg-combined-records');
         await until(()=>role(panel,'player-points')&&/Refresh (ready|in)/.test(role(panel,'world-refresh').textContent));
         return panel;
@@ -145,4 +145,103 @@ test('a short Retry-After permits the original Today retry when the deadline arr
     assert.equal(calls.length,4);
     assert.equal(role(panel,'server-pause').hidden,true);
     assert.equal(action(panel,'refresh-today').disabled,false);
+});
+
+test('a 200 response cut off inside pagination cannot replace the last full ranking',async t=>{
+    t.mock.method(Date,'now',()=>stamp);
+    const {open,cache}=await fixture(t,development,target=>{
+        const type=target.searchParams.get('type');
+        const complete=occupied(type);
+        const cut=complete.slice(0,complete.lastIndexOf('</td>'))+'<!-- </table> -->';
+        return {ok:true,status:200,url:target.href,text:async()=>type==='scavenge'?cut:complete};
+    });
+    const panel=await open();
+    await action(panel,'refresh').onclick();
+    assert.equal((await cache.read(url)).rows[0].scavenge,100);
+    assert.match(panel.querySelector('[role=status]').textContent,/incomplete ranking response/i);
+});
+
+for(const phase of ['opening','writing','committed']){
+    test('a server pause while '+phase+' preserves only committed hourly starts',async t=>{
+        t.mock.method(Date,'now',()=>stamp);
+        const {w,calls,open,gate}=await fixture(t,library,()=>{throw Error('No requests expected.');});
+        const panel=await open();
+        const key='sg-combined-records:retry-after:v1',newValue=String(stamp+120000);
+        const notify=()=>{
+            w.localStorage.setItem(key,newValue);
+            // The storage event can arrive later than the actual write.
+            if(phase!=='opening')w.dispatchEvent(new w.StorageEvent('storage',{key,newValue}));
+        };
+        const {IDBObjectStore}=require('fake-indexeddb');
+        const put=IDBObjectStore.prototype.put;
+        t.mock.method(IDBObjectStore.prototype,'put',function(value,id){
+            const request=put.call(this,value,id);
+            if(this.name==='starts'&&id===new URL(url).origin){
+                if(phase==='writing')request.addEventListener('success',notify);
+                if(phase==='committed')this.transaction.addEventListener('complete',notify);
+            }
+            return request;
+        });
+        const job=action(panel,'refresh').onclick();
+        if(phase==='opening')notify();
+        await job;
+        assert.deepEqual(calls,[]);
+        assert.equal((await gate.read()).nextAllowedAt,phase==='committed'?stamp+3600000:0);
+        assert.equal(role(panel,'server-pause').hidden,false);
+    });
+}
+
+for(const mode of ['refresh','refresh-today']){
+    test(mode+' measures starts after synchronous storage work',async t=>{
+        t.mock.method(Date,'now',()=>stamp);
+        const starts=[];
+        let now=0,stall=false;
+        const {w,open}=await fixture(t,development,target=>{
+            starts.push(now);
+            const type=target.searchParams.get('type');
+            return {ok:true,status:200,url:target.href,text:async()=>occupied(type).replace('</select>','</select><p>My score: <b>10</b></p>')+
+                '<span id="serverDate">14/12/2026</span><span id="serverTime">12:00:00</span>'};
+        });
+        const run=reader=>options=>{
+            stall=true;
+            return reader({...options,clock:()=>now,wait:ms=>{now+=ms;}});
+        };
+        const panel=await open(run(development.loadRankings),run(development.loadPersonalToday));
+        const get=w.Storage.prototype.getItem;
+        t.mock.method(w.Storage.prototype,'getItem',function(key){
+            if(stall&&key==='sg-combined-records:retry-after:v1'){now+=90;stall=false;}
+            return get.call(this,key);
+        });
+        await action(panel,mode).onclick();
+        assert.deepEqual(starts.slice(0,3),[90,140,190]);
+    });
+}
+
+test('server Date anchors the displayed HTTP-date pause when the local clock is ahead',async t=>{
+    t.mock.method(Date,'now',()=>stamp+300000);
+    const {open,calls}=await fixture(t,library,()=>({status:403,ok:false,headers:new Headers({
+        Date:new Date(stamp).toUTCString(),'Retry-After':new Date(stamp+120000).toUTCString()
+    })}));
+    const panel=await open();
+    await action(panel,'refresh').onclick();
+    assert.equal(calls.length,1);
+    assert.match(role(panel,'server-pause').textContent,/00:02:00/);
+});
+
+test('server Date preserves short retries when the local clock is behind',async t=>{
+    t.mock.method(Date,'now',()=>stamp-300000);
+    const {window:w}=new JSDOM();
+    t.after(()=>w.close());
+    let now=0;
+    const starts=[];
+    await development.loadRankings({url,clock:()=>now,wait:ms=>{now+=ms;},concurrency:1,
+        parseHTML:html=>new w.DOMParser().parseFromString(html,'text/html'),
+        fetch:async target=>{
+            starts.push(now);
+            if(starts.length===1)return {ok:false,status:429,headers:new Headers({
+                Date:new Date(stamp).toUTCString(),'Retry-After':new Date(stamp+5000).toUTCString()
+            })};
+            return {ok:true,status:200,url:target,text:async()=>occupied(new URL(target).searchParams.get('type'))};
+        }});
+    assert.equal(starts[1],5000);
 });

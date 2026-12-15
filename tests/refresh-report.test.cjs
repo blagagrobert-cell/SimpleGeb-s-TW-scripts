@@ -496,3 +496,49 @@ test('Cancel before a map write commits leaves the old map visible beside commit
     assert.match(report(p),/Statistics saved.*cancel/i);
     assert.equal(role(p,'distance').textContent,'0.00');
 });
+
+test('a failed map refresh during a village switch recalculates the rows from the cached map',async t=>{
+    const options={}, {w,cache,open,calls}=await fixture(t,development,options);
+    const maps=development.createContinentCache(w);
+    await maps.write(base,development.parseContinentVillages('1,Old,500,500,1,1,1\n2,New,700,600,2,1,1'),old);
+    await cache.write(base,[saved,{...saved,id:'2',name:'New neighbor'}],old+hour,{complete:true});
+    const p=await open(),toggle=p.querySelector('[data-field=distance-enabled]');
+    await until(()=>!toggle.disabled);
+    toggle.click();
+    const nearest=()=>role(p,'ranking-table').tBodies[0].rows[0].cells[2].textContent;
+    assert.equal(nearest(),saved.name);
+    options.fail=()=>{
+        w.game_data.village={id:8,x:700,y:600};
+        return 404;
+    };
+    await action(p,'refresh-continents').onclick();
+    assert.match(role(p,'continent-status').textContent,/failed/i);
+    assert.match(p.querySelector('[data-field=distance]').parentNode.textContent,/700\|600/);
+    assert.equal(nearest(),'New neighbor');
+    assert.equal(role(p,'distance').textContent,'0.00');
+    assert.deepEqual(calls,['/map/village.txt']);
+});
+
+test('a replacement panel receives a Quick receipt that settles after the old panel closes',async t=>{
+    const {open,w,cache,calls}=await fixture(t,library);
+    const p=await open();
+    const transaction=IDBDatabase.prototype.transaction;
+    let replacement;
+    t.mock.method(IDBDatabase.prototype,'transaction',function(...args){
+        const tx=transaction.apply(this,args);
+        if(this.name==='sg-combined-ranking-cache'&&args[1]==='readwrite'){
+            tx.addEventListener('complete',()=>{
+                action(p,'close').click();
+                development.mount(w,cache);
+                replacement=w.document.getElementById('sg-combined-records');
+            });
+        }
+        return tx;
+    });
+    await action(p,'quick-refresh').onclick();
+    await until(()=>replacement&&role(replacement,'player-points'));
+    assert.match(role(replacement,'player-points').textContent,/^152/);
+    assert.match(report(replacement),/Statistics saved.*cancel/i);
+    assert.match(warning(replacement,/Quick Refresh/i),/Statistics saved/i);
+    assert.equal(calls.length,6);
+});

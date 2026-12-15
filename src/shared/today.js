@@ -77,7 +77,7 @@
                 return saved?.date===day?saved:null;
             }catch{return null;}
         }
-        function save(data,readAt){
+        function save(data,readAt,atStart){
             try{
                 if(!eligible()||data.pageOnly||data.mixed||data.cached)return 'unavailable';
                 const reading=normalize({...data,readAt,serverTimes:data.serverTimes});
@@ -85,8 +85,18 @@
                 const previous=stored();
                 // A slow last response must not authorize stale scores from earlier
                 // pages to replace a newer complete reading saved by another tab.
-                if(previous&&(previous.date>reading.date||previous.date===reading.date&&
-                    personalFields.some(key=>personalTime(previous,key)>personalTime(reading,key))))return 'superseded';
+                if(previous&&previous.date>reading.date)return 'superseded';
+                if(previous&&previous.date===reading.date){
+                    // The server clock only resolves seconds. If another tab
+                    // saved during this read, preserve its complete set on a
+                    // conflicting tie, even if the local write times also tie.
+                    const changed=!atStart||atStart.date!==previous.date||atStart.readAt!==previous.readAt||
+                        personalFields.some(key=>atStart[key]!==previous[key]||personalTime(atStart,key)!==personalTime(previous,key));
+                    for(const key of personalFields){
+                        const saved=personalTime(previous,key),incoming=personalTime(reading,key);
+                        if(saved>incoming||changed&&saved===incoming&&previous[key]!==reading[key])return 'superseded';
+                    }
+                }
                 const {date,time,scavenge,loot,villages,serverTimes}=reading;
                 window.localStorage.setItem(key,JSON.stringify({date,time,scavenge,loot,villages,readAt,serverTimes}));
                 return 'saved';
@@ -94,6 +104,9 @@
         }
         return {read,save,sameContext};
     }
+    // Historical notices can use the same label and bold-number layout.
+    // Exclude known notices without restricting current scores to English.
+    const personalBestLabel=/(?:\b(?:personal[\s-]+(?:best|record)|record\s+personnel|persoonlijk\s+record)\b|自己ベスト)/iu;
     function readPersonalToday(document,type,observe=false) {
         if(!TYPES.includes(type))throw new Error('Unsupported personal category.');
         if(document.querySelector('#bot_check, #bot_protection, .g-recaptcha, iframe[src*="captcha"], #login_form, input[type="password"], .error_box'))throw new Error('Today values unavailable: game returned a login, verification or error page.');
@@ -116,6 +129,7 @@
             let prefix='';
             for(const node of paragraph.childNodes){if(node===score)break;prefix+=node.textContent;}
             if(!/\p{L}/u.test(prefix)||/\p{N}/u.test(prefix)||!/[：:]\s*$/.test(prefix))continue;
+            if(personalBestLabel.test(prefix.normalize('NFKC')))continue;
             if(scores.length!==1)throw new Error('Today values unavailable: own current-day score is ambiguous.');
             candidates.push(score);
         }
@@ -155,6 +169,9 @@
         // A new launch may see the same markup with a later clock or a different
         // selection. Keep the last reading on this document only, never in storage.
         const pageDay=Symbol.for('sg-combined-records:native-day:v1');
+        // The date can be valid before the clock or score is ready. Do not
+        // give that markup a new day when the panel reopens after midnight.
+        document[pageDay]??=serverDay(document);
         let last,unconfirmed;
         return observeNativeLabel(window,panel,()=>{
             const select=personalRankingSelect(document),type=select?.value;
@@ -219,6 +236,7 @@
         if(new Set([...values.values()].map(part=>part.date)).size>1)throw new Error('Today values unavailable: initial server days differ.');
         const controller=new AbortController(),runSignal=controller.signal;
         let failure=null,startGate=Promise.resolve();
+        const markStart=()=>{lastStartedAt=clock();};
         const stop=error=>{if(!failure)failure=error;controller.abort();};
         const cancel=()=>stop(new Error('Loading cancelled.'));
         signal?.addEventListener('abort',cancel,{once:true});
@@ -236,8 +254,8 @@
                     aborted(runSignal);
                     request=rankingAttempt(runSignal,signal);
                     const next=gameURL(url,{screen:'ranking',mode:'in_a_day',type,offset:0});
-                    lastStartedAt=clock();
-                    try{responsePromise=Promise.resolve(fetchPage(next,{credentials:'same-origin',redirect:'error',cache:'no-store',signal:request.signal}));}catch(error){responsePromise=Promise.reject(error);}
+                    markStart();
+                    try{responsePromise=Promise.resolve(fetchPage(next,{credentials:'same-origin',redirect:'error',cache:'no-store',signal:request.signal},markStart));}catch(error){responsePromise=Promise.reject(error);}
                     responsePromise.catch(()=>{});
                 });
                 startGate=start;
