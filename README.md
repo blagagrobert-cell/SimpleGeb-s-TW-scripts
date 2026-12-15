@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.12.0 submission packet](docs/submissions/combined-daily-records-v0.12.0/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
+The [v0.12.1 submission packet](docs/submissions/combined-daily-records-v0.12.1/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
 
 ## Combined daily records
 
@@ -46,7 +46,7 @@ javascript:(async function(){if(document.getElementById('sg-combined-records')){
 
 Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
 
-This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.12.0, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.12.1, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
 
 ### Quickbar installation and use
 
@@ -70,7 +70,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel header shows **Made by Simple Geb** beside the running version, for example **Combined daily records v0.12.0**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
+The panel header shows **Made by Simple Geb** beside the running version, for example **Combined daily records v0.12.1**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
 
 Use **Update** beside the version to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -215,14 +215,14 @@ Both editions share the list on this browser for the same game origin, world and
 
 ### Biggest gains
 
-Choose a period with **Compare** at the top. In **Players** or **Favorites**, pick a **Biggest gains** metric. For example, choose **Last 24 hours**, enable **Within distance**, then choose **ODA** to see who gained the most ODA nearby. The highlighted change is the sort value. Positive changes come first, then zeroes and losses. New players and missing comparisons stay at the end. Rank keeps its original meaning. Choose **Off** to return to the previous order or click a heading to sort by current values.
+Choose a period with **Compare** at the top. In **Players** or **Favorites**, pick a **Biggest gains** metric. For example, choose **Last 24 hours**, enable **Within distance**, then choose **ODA** to see who gained the most ODA nearby. The highlighted change is the sort value. Positive changes come first, then zeroes and losses. New players and missing comparisons stay at the end. Rank keeps its original meaning. Sorting Tribes preserves your Biggest gains choice. In Players or Favorites, choose **Off** to return to the previous order or click a player heading to sort by current values.
 
 Points and OD changes use statistics readings. Resource and villages plundered changes use complete rankings. A higher personal record shows an improvement to a best-ever score. It cannot tell you the resources collected during the period. If no comparable scores exist, select another period or wait for another snapshot.
 
 ### Compare players
 
 1. Choose **Compare players** and check two to five players in the **Rank** column. Use **Add me** to include your own listed player. Selections stay with you across searches, pages and Favorites.
-2. Select **Show graph**. Choose a metric and **24 hours**, **7 days** or **30 days**. The graph shares these settings with individual player graphs. Its range is independent of the ranking's **Compare** period.
+2. Select **Show graph**. Choose a metric and **24 hours**, **7 days** or **30 days**. When the individual and comparison graphs are both open, changing either graph updates both immediately. Adding or removing players keeps the displayed metric and range. Its range is independent of the ranking's **Compare** period.
 3. Hover, tap or use the arrow keys to inspect an observation. The legend compares that reading with the latest one. Click a name in the legend to highlight its line. One timestamp shows individual markers. Missing values leave gaps.
 
 Use **Hide graph** to keep the selection, the **×** beside a name to remove one player, or **Exit comparison** to clear the selection. The chart and gains use local data. They make no extra requests and do not spend the hourly allowance.

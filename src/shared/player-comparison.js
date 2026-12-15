@@ -1,5 +1,5 @@
     // Each cursor position represents a real observation shared by the selected players.
-    function renderPlayerComparison(window,container,{rows,model,histories,selection={}}) {
+    function renderPlayerComparison(window,container,{rows,model,histories,selection={},signal}) {
         const document=window.document;
         function add(parent,tag,text,role){
             const node=document.createElement(tag);
@@ -42,22 +42,9 @@ ${scope} td[data-sign=loss] { color:#982d21; }
 }
 `);
         const controls=add(container,'div',undefined,'comparison-controls');
-        function select(name,options,fallback){
-            const input=add(controls,'select');
-            input.dataset.field='comparison-'+name;
-            input.setAttribute('aria-label','Comparison '+name);
-            for(const [key,label] of options)add(input,'option',label).value=String(key);
-            input.value=selection[name]??fallback;
-            if(input.selectedIndex<0)input.value=fallback;
-            input.addEventListener('change',()=>{selection[name]=input.value;draw();});
-            return input;
-        }
-        const metric=select('metric',[
-            ['points','Points'],['oda','ODA'],['odd','ODD'],['ods','ODS'],['odTotal','OD total'],
-            ['total','Combined total'],['loot','Plundered'],['scavenge','Scavenged'],
-            ...(model.includeVillages?[['villages','Villages plundered']]:[]),['rank','World rank']
-        ],'points');
-        const range=select('range',[[1,'24 hours'],[7,'7 days'],[30,'30 days']],'1');
+        const {metric,range}=playerChartControls(window,controls,{
+            add,prefix:'comparison',metrics:playerChartMetrics(model.includeVillages),selection,signal,draw
+        });
         const hint=add(controls,'span',undefined,'comparison-hint');
         const grid=add(container,'div',undefined,'comparison-grid');
         const seriesColors=['#35642d','#265c9a','#a64021','#734083','#85600c'];

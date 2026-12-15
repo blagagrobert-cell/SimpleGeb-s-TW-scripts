@@ -56,7 +56,7 @@
             }
             if(controller.signal.aborted||!tr.isConnected||model!==getModel())return;
             body.replaceChildren();
-            renderPlayerHistory(window,body,{row,model,samples,selection});
+            renderPlayerHistory(window,body,{row,model,samples,selection,signal:controller.signal});
         }
         function attach(cell,row){
             cell.classList.add('sg-player');

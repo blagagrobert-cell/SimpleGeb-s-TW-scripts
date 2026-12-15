@@ -1,6 +1,6 @@
     // The expansion lives inside the responsive ranking table. Give its nested
     // summary independent table semantics even when the parent stacks its rows.
-    function renderPlayerHistory(window,container,{row,model,samples,selection={}}) {
+    function renderPlayerHistory(window,container,{row,model,samples,selection={},signal}) {
         const document=window.document,day=86400000;
         const add=(parent,tag,text,role)=>{
             const element=document.createElement(tag);
@@ -47,11 +47,7 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
     ${scope} table :is(td,th):nth-child(n) { padding:3px; font-size:11px; }
 }
 `);
-        const metrics=[
-            ['points','Points'],['oda','ODA'],['odd','ODD'],['ods','ODS'],['odTotal','OD total'],
-            ['total','Combined total'],['loot','Plundered'],['scavenge','Scavenged'],
-            ...(model.includeVillages?[['villages','Villages plundered']]:[]),['rank','World rank']
-        ];
+        const metrics=playerChartMetrics(model.includeVillages);
         const periods=[[1,'24h'],[7,'7d'],[30,'30d']];
         const date=at=>new Date(at).toLocaleString();
         const statistic=key=>PLAYER_SNAPSHOT_SCORES.includes(key);
@@ -119,21 +115,9 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
 
         const plot=add(grid,'div');plot.className='sg-history-plot';
         const controls=add(plot,'div');controls.className='sg-history-controls';
-        function select(name,label,options,initial){
-            const input=add(controls,'select');input.dataset.field='history-'+name;input.setAttribute('aria-label',label);
-            for(const [key,title] of options)add(input,'option',title).value=String(key);
-            // Villages can be disabled for the current snapshot. Use the
-            // default temporarily without discarding the user's last choice.
-            input.value=selection[name]??initial;
-            if(input.selectedIndex<0)input.value=initial;
-            input.addEventListener('change',()=>{
-                selection[name]=input.value;
-                draw();
-            });
-            return input;
-        }
-        const metric=select('metric','Chart metric',metrics,'points');
-        const range=select('range','Chart range',[[1,'24 hours'],[7,'7 days'],[30,'30 days']],'1');
+        const {metric,range}=playerChartControls(window,controls,{
+            add,prefix:'history',metrics,selection,signal,draw
+        });
         const graphic=add(plot,'div');graphic.className='sg-history-graphic';
         const reading=add(plot,'div',undefined,'history-reading');
         const hint=add(plot,'div');hint.className='sg-history-hint';

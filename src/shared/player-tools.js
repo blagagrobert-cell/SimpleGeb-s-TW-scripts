@@ -80,7 +80,7 @@
                     fullLoadedAt:source.loadedAt,statsLoadedAt:source.statsLoadedAt,currentRows:source.rows,signal:run.signal});
                 if(run.signal.aborted||!graph.isConnected||source!==model||!checkContext())return;
                 graph.replaceChildren();
-                renderPlayerComparison(window,graph,{rows,model:source,histories,selection});
+                renderPlayerComparison(window,graph,{rows,model:source,histories,selection,signal:run.signal});
             }catch{
                 if(run.signal.aborted||!graph.isConnected)return;
                 graph.textContent='Could not read saved history. ';

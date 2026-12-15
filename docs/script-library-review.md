@@ -2,7 +2,7 @@
 
 ## Identity and status
 
-Simple Geb prepared [Combined daily records v0.12.0](submissions/combined-daily-records-v0.12.0/README.md) on `codex/combined-records` for review. The panel header displays **Made by Simple Geb** beside the version. The packet identifies the exact `scripts/library/combined-records.js` commit and SHA-256. Preparing it leaves `acceptance` and `live` unchanged. The author has yet to submit the candidate for approval.
+Simple Geb prepared [Combined daily records v0.12.1](submissions/combined-daily-records-v0.12.1/README.md) on `codex/combined-records` for review. The panel header displays **Made by Simple Geb** beside the version. The packet identifies the exact `scripts/library/combined-records.js` commit and SHA-256. Preparing it leaves `acceptance` and `live` unchanged. The author has yet to submit the candidate for approval.
 
 Shared modules and explicit edition entries under `src/` generate both standalone scripts. Use the Library file for submission. The development file `scripts/combined-records.js` includes a hosted launcher and Update feature for testing.
 
@@ -78,7 +78,7 @@ Full results require complete traversal. Earlier collections cannot overwrite ne
 
 **Favorites** stores only the selected player IDs in browser localStorage by origin, world and viewing player. Both editions share the same list. A star click updates it locally. Other tabs can reread it on a storage event. During account sitting or without safe identity or storage, changes stay in the current panel. Changing account clears the old selection from the panel. Simultaneous localStorage writes can race.
 
-**Biggest gains** orders the player list or its favorites by the signed change for the selected comparison period. It places missing values last. The multi-player comparison reads local history for two to five players in one pass. The chart uses actual timestamps, skips Quick readings for records and shows a gap for missing values. Comparison selections stay in memory. All three features leave the request profile and hourly admission unchanged.
+**Biggest gains** orders the player list or its favorites by the signed change for the selected comparison period. It places missing values last. Sorting Tribes preserves the active gains order. The multi-player comparison reads local history for two to five players in one pass. The chart uses actual timestamps, skips Quick readings for records and shows a gap for missing values. The two graphs share the metric and range in memory. Selecting either option updates both open graphs immediately. All three features leave the request profile and hourly admission unchanged.
 
 The graph before a player's name uses the public history for that world and village-count mode. It starts with Points over 24 hours. The open panel remembers the selected metric and range across player graphs until the panel closes. These choices stay in memory and trigger no additional game requests. One reading appears as a single point with its timestamp. The graph starts at the first observed score in the selected period. It shows world rank, points, OD statistics and personal records with 24-hour, 7-day and 30-day comparisons. Quick observations contribute statistics only. Selecting a metric or changing the range makes no network requests. The Today reader ignores the chart controls when looking up the game category. A newer native score can update the visible amount and estimate while the chart stays open.
 

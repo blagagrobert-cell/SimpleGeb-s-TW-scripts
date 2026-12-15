@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.12.0
+/* Simple Geb — Combined daily records v0.12.1
  * Script Library review candidate. Standalone ranking reads stay on the game origin.
  * The optional hosted entry resolves a public GitHub release and loads it through jsDelivr.
  * No automatic game actions.
@@ -7,7 +7,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.12.0';
+    const VERSION='0.12.1';
     const EDITION=Object.freeze({"maximumConcurrency":64,"minimumDelay":null,"defaultDelay":50,"defaultConcurrency":32,"delayOptions":[300,100,50,25],"concurrencyOptions":[64,32,18,6,3],"settingsNamespace":"sg-combined-records:settings:v1","worldRefreshInterval":3600000});
     // Source: src/development/bootstrap.js
     const UPDATE_LAUNCH_KEY='__sgCombinedRecordsUpdateV1';
@@ -3201,10 +3201,45 @@
         }
         return {update,dayChanged:next=>day!==next,save:value=>run('save',value),dispose(){disposed=true;collapse();}};
     }
+    // Source: src/shared/player-chart-controls.js
+    function playerChartMetrics(includeVillages){
+        return [
+            ['points','Points'],['oda','ODA'],['odd','ODD'],['ods','ODS'],['odTotal','OD total'],
+            ['total','Combined total'],['loot','Plundered'],['scavenge','Scavenged'],
+            ...(includeVillages?[['villages','Villages plundered']]:[]),['rank','World rank']
+        ];
+    }
+
+    // Share choices for the lifetime of the panel. Each chart redraws from its
+    // own readings and stops listening when its existing read controller closes.
+    function playerChartControls(window,controls,{add,prefix,metrics,selection,signal,draw}){
+        const events=selection.events??new window.EventTarget();
+        function select(name,options,fallback){
+            const input=add(controls,'select');
+            input.dataset.field=prefix+'-'+name;
+            input.setAttribute('aria-label',(prefix==='history'?'Chart ':'Comparison ')+name);
+            for(const [key,label] of options)add(input,'option',label).value=String(key);
+            // A snapshot without villages must not erase the remembered metric.
+            function restore(){
+                input.value=selection[name]??fallback;
+                if(input.selectedIndex<0)input.value=fallback;
+            }
+            restore();
+            input.addEventListener('change',()=>{
+                selection[name]=input.value;
+                events.dispatchEvent(new window.Event(name));
+            },{signal});
+            events.addEventListener(name,()=>{restore();draw();},{signal});
+            return input;
+        }
+        const metric=select('metric',metrics,'points');
+        const range=select('range',[[1,'24 hours'],[7,'7 days'],[30,'30 days']],'1');
+        return {metric,range};
+    }
     // Source: src/shared/player-history.js
     // The expansion lives inside the responsive ranking table. Give its nested
     // summary independent table semantics even when the parent stacks its rows.
-    function renderPlayerHistory(window,container,{row,model,samples,selection={}}) {
+    function renderPlayerHistory(window,container,{row,model,samples,selection={},signal}) {
         const document=window.document,day=86400000;
         const add=(parent,tag,text,role)=>{
             const element=document.createElement(tag);
@@ -3251,11 +3286,7 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
     ${scope} table :is(td,th):nth-child(n) { padding:3px; font-size:11px; }
 }
 `);
-        const metrics=[
-            ['points','Points'],['oda','ODA'],['odd','ODD'],['ods','ODS'],['odTotal','OD total'],
-            ['total','Combined total'],['loot','Plundered'],['scavenge','Scavenged'],
-            ...(model.includeVillages?[['villages','Villages plundered']]:[]),['rank','World rank']
-        ];
+        const metrics=playerChartMetrics(model.includeVillages);
         const periods=[[1,'24h'],[7,'7d'],[30,'30d']];
         const date=at=>new Date(at).toLocaleString();
         const statistic=key=>PLAYER_SNAPSHOT_SCORES.includes(key);
@@ -3323,21 +3354,9 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
 
         const plot=add(grid,'div');plot.className='sg-history-plot';
         const controls=add(plot,'div');controls.className='sg-history-controls';
-        function select(name,label,options,initial){
-            const input=add(controls,'select');input.dataset.field='history-'+name;input.setAttribute('aria-label',label);
-            for(const [key,title] of options)add(input,'option',title).value=String(key);
-            // Villages can be disabled for the current snapshot. Use the
-            // default temporarily without discarding the user's last choice.
-            input.value=selection[name]??initial;
-            if(input.selectedIndex<0)input.value=initial;
-            input.addEventListener('change',()=>{
-                selection[name]=input.value;
-                draw();
-            });
-            return input;
-        }
-        const metric=select('metric','Chart metric',metrics,'points');
-        const range=select('range','Chart range',[[1,'24 hours'],[7,'7 days'],[30,'30 days']],'1');
+        const {metric,range}=playerChartControls(window,controls,{
+            add,prefix:'history',metrics,selection,signal,draw
+        });
         const graphic=add(plot,'div');graphic.className='sg-history-graphic';
         const reading=add(plot,'div',undefined,'history-reading');
         const hint=add(plot,'div');hint.className='sg-history-hint';
@@ -3524,7 +3543,7 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
             }
             if(controller.signal.aborted||!tr.isConnected||model!==getModel())return;
             body.replaceChildren();
-            renderPlayerHistory(window,body,{row,model,samples,selection});
+            renderPlayerHistory(window,body,{row,model,samples,selection,signal:controller.signal});
         }
         function attach(cell,row){
             cell.classList.add('sg-player');
@@ -3621,7 +3640,7 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
     }
     // Source: src/shared/player-comparison.js
     // Each cursor position represents a real observation shared by the selected players.
-    function renderPlayerComparison(window,container,{rows,model,histories,selection={}}) {
+    function renderPlayerComparison(window,container,{rows,model,histories,selection={},signal}) {
         const document=window.document;
         function add(parent,tag,text,role){
             const node=document.createElement(tag);
@@ -3664,22 +3683,9 @@ ${scope} td[data-sign=loss] { color:#982d21; }
 }
 `);
         const controls=add(container,'div',undefined,'comparison-controls');
-        function select(name,options,fallback){
-            const input=add(controls,'select');
-            input.dataset.field='comparison-'+name;
-            input.setAttribute('aria-label','Comparison '+name);
-            for(const [key,label] of options)add(input,'option',label).value=String(key);
-            input.value=selection[name]??fallback;
-            if(input.selectedIndex<0)input.value=fallback;
-            input.addEventListener('change',()=>{selection[name]=input.value;draw();});
-            return input;
-        }
-        const metric=select('metric',[
-            ['points','Points'],['oda','ODA'],['odd','ODD'],['ods','ODS'],['odTotal','OD total'],
-            ['total','Combined total'],['loot','Plundered'],['scavenge','Scavenged'],
-            ...(model.includeVillages?[['villages','Villages plundered']]:[]),['rank','World rank']
-        ],'points');
-        const range=select('range',[[1,'24 hours'],[7,'7 days'],[30,'30 days']],'1');
+        const {metric,range}=playerChartControls(window,controls,{
+            add,prefix:'comparison',metrics:playerChartMetrics(model.includeVillages),selection,signal,draw
+        });
         const hint=add(controls,'span',undefined,'comparison-hint');
         const grid=add(container,'div',undefined,'comparison-grid');
         const seriesColors=['#35642d','#265c9a','#a64021','#734083','#85600c'];
@@ -3922,7 +3928,7 @@ ${scope} td[data-sign=loss] { color:#982d21; }
                     fullLoadedAt:source.loadedAt,statsLoadedAt:source.statsLoadedAt,currentRows:source.rows,signal:run.signal});
                 if(run.signal.aborted||!graph.isConnected||source!==model||!checkContext())return;
                 graph.replaceChildren();
-                renderPlayerComparison(window,graph,{rows,model:source,histories,selection});
+                renderPlayerComparison(window,graph,{rows,model:source,histories,selection,signal:run.signal});
             }catch{
                 if(run.signal.aborted||!graph.isConnected)return;
                 graph.textContent='Could not read saved history. ';
@@ -4636,7 +4642,7 @@ ${scope} td[data-sign=loss] { color:#982d21; }
         const searchLabel=add('label','Search',searchForm),search=add('input',undefined,searchLabel);search.type='text';search.name='sg-record-search';search.autocomplete='off';search.dataset.field='search';search.style.cssText='width:12em;max-width:100%;box-sizing:border-box;';
         const searchCount=add('span',undefined,searchLabel);searchCount.dataset.role='search-results';searchCount.hidden=true;
         const columns=createRankingColumns(window,panel,add,(action,key)=>{
-            if(action==='sort')playerTools.resetGain();
+            if(action==='sort'&&viewName!=='tribes')playerTools.resetGain();
             const left=output.querySelector('[data-role="ranking-scroll"]')?.scrollLeft||0;
             page=0;render();
             const scroll=output.querySelector('[data-role="ranking-scroll"]');
@@ -4660,7 +4666,7 @@ ${scope} td[data-sign=loss] { color:#982d21; }
             if(radiusTimer!==null)window.clearTimeout(radiusTimer);
             radiusTimer=null;
         };
-        const chartSelection={};
+        const chartSelection={events:new window.EventTarget()};
         const playerDetails=createPlayerDetails(window,add,cache,currentURL,()=>model,chartSelection);
         const playerTools=createPlayerTools(window,add,{parent:filters,before:tools,cache,base:currentURL,
             world:settingsWorld,selection:chartSelection,checkContext:checkTodayContext,

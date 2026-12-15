@@ -184,7 +184,26 @@ async function checkPlayerScores(source,worldExports){
    assert.deepEqual([...panel.querySelectorAll('[data-role=comparison-latest]')].map(n=>n.textContent),['240','120']);
    selectField('comparison-metric','points');
    assert.deepEqual([...panel.querySelectorAll('[data-role=comparison-latest]')].map(n=>n.textContent),[(12345).toLocaleString(),'0']);
+   button('player-history').click();
+   await until(()=>panel.querySelector('[data-role=history-chart]'));
+   const graphChoice=key=>panel.querySelector('[data-field="'+key+'"]').value;
+   selectField('history-range','30');
+   selectField('history-metric','oda');
+   assert.equal(graphChoice('comparison-range'),'30');
+   assert.equal(graphChoice('comparison-metric'),'oda');
+   assert.deepEqual([...panel.querySelectorAll('[data-role=comparison-latest]')].map(n=>n.textContent),['240','120']);
+   selectField('comparison-metric','points');
+   selectField('comparison-range','7');
+   assert.equal(graphChoice('history-metric'),'points');
+   assert.equal(graphChoice('history-range'),'7');
+   button('close-player-history').click();
+   selectField('view','players');
+   panel.querySelector('[data-field=compare-player][data-id="3"]').click();
+   await until(()=>panel.querySelector('[data-role=comparison-legend] tr[data-player="3"]'));
+   assert.equal(graphChoice('comparison-metric'),'points');
+   assert.equal(graphChoice('comparison-range'),'7');
    button('compare-players').click();
+   selectField('view','favorites');
    stars()[0].click();assert.deepEqual(names(),['Player 1']);
    stars()[0].click();assert.deepEqual(names(),[]);
    selectField('view','players');selectField('gains','');
@@ -289,6 +308,7 @@ async function checkPlayerScores(source,worldExports){
  return {rankingPages:3,worldExports,requestsOnRestore:0,scoresByPlayerId:scoreKeys,changesComparedWithPriorSnapshot:true,
   quickRefreshExports:quickPaths.length,quickPreservesFullSnapshot:true,quickBlocksAllWorldActions:true,localHistoryPeriods:['24h','7d','30d','full'],
   declinedRefreshUsesNoAdmission:true,coverageAndHistorySummary:true,cleanupPreservesQuickFullAndCooldown:true,
+  openChartsStayInSync:true,chartChoicesRetainedWhenAddingPlayer:true,
   favorites:true,biggestGains:true,playerComparison:true,playerHistoryChart:true,chartChoicesRetainedBetweenPlayers:true,historyRequests:0,pointsSortBothDirections:true,missingPointsLast:true,rankOrderRestored:true,sortRequests:0,
   independentODTotal:true,zeroDistinctFromMissing:true,olderSnapshotWithoutOD:true,recordDatesPreserved:true,recordDatesOnFocus:3,
   completionWaitsForMap:true,headerSignatureVerified:true,cachedDistanceFilterVerified:true,independentDistanceCheckbox:true,matchingSearchAndColumnRanks:true,resourceTotalsUnchanged:true,hourlyGuardActive:true};
@@ -614,8 +634,16 @@ async function main(){
    assert.equal(rankCalls+todayCalls+mapCalls+blockedNetwork,0,'sorting across pages must stay local');
    change(dom,continent,'54');assert.equal(panel.querySelectorAll('tbody tr').length,2);change(dom,panel.querySelector('[data-field="tribe"]'),'5');change(dom,panel.querySelector('[data-field="tribe-only"]'),true);assert.equal(panel.querySelectorAll('tbody tr').length,1);
    change(dom,panel.querySelector('[data-field="tribe-only"]'),false);const search=panel.querySelector('[data-field="search"]');search.value='Synthetic Player 2';panel.querySelector('[data-role="search-form"]').dispatchEvent(new dom.window.Event('submit',{cancelable:true}));assert.equal(panel.querySelectorAll('tbody tr').length,1);assert.equal(panel.querySelector('tbody tr').cells[0].textContent,'2');assert.match(panel.querySelector('[data-action="self"]').title,/hidden by the current filters/);
-   panel.querySelector('[data-action="clear-search"]').click();change(dom,panel.querySelector('[data-field="view"]'),'tribes');assert.equal(panel.querySelector('[data-role="continent-filter"]').hidden,true);assert.equal(panel.querySelectorAll('tbody tr').length,2);const own=panel.querySelector('tr[aria-label="Your tribe"]');assert.ok(own);assert.match(own.textContent,/Synthetic Tribe 5/);assert.match(own.cells[2].textContent,/499,694,375/); // sum over odd player IDs
-   change(dom,panel.querySelector('[data-field="view"]'),'players');assert.equal(continent.value,'54');assert.equal(panel.querySelectorAll('tbody tr').length,2);
+   panel.querySelector('[data-action="clear-search"]').click();
+   const gains=panel.querySelector('[data-field="gains"]');
+   change(dom,gains,'total');
+   change(dom,panel.querySelector('[data-field="view"]'),'tribes');assert.equal(panel.querySelector('[data-role="continent-filter"]').hidden,true);assert.equal(panel.querySelectorAll('tbody tr').length,2);const own=panel.querySelector('tr[aria-label="Your tribe"]');assert.ok(own);assert.match(own.textContent,/Synthetic Tribe 5/);assert.match(own.cells[2].textContent,/499,694,375/); // sum over odd player IDs
+   sortRanking(panel,'name','ascending');
+   change(dom,panel.querySelector('[data-field="view"]'),'players');
+   assert.equal(gains.value,'total','tribe headings preserve the player gains order');
+   sortRanking(panel,'total','descending');
+   assert.equal(gains.value,'','a player heading turns off gains');
+   assert.equal(continent.value,'54');assert.equal(panel.querySelectorAll('tbody tr').length,2);
    await until(()=>!panel.querySelector('[data-action="refresh"]').disabled);panel.querySelector('[data-action="refresh"]').click();await until(()=>rankCalls===1);await until(()=>cancelledRankingRequests>0);panel.querySelector('[data-action="cancel"]').click();await until(()=>panel.querySelector('[data-action="cancel"]').hidden);assert.match(panel.textContent,/Cancelled/);assert.equal(writes,0);assert.ok(cancelledBodies>0);assert.equal((await cache.read(base)).loadedAt,stamp);assert.equal(panel.querySelectorAll('tbody tr').length,2);assert.equal(panel.querySelector('[data-action="refresh"]').disabled,true);assert.equal(panel.querySelector('[data-action="refresh-continents"]').disabled,true);
    panel.querySelector('[data-action="close"]').click();
    source.mount(dom.window,backing);
@@ -628,7 +656,7 @@ async function main(){
    assert.equal(reopened.querySelector('[data-action="refresh"]').disabled,true);
    assert.equal(blockedNetwork,0);
    reopened.querySelector('[data-action="close"]').click();
-   return {restoredCancellationReason:true,restoredRows:players,sortedAcrossPages:true,openingNetworkCalls:0,openingRankingCalls:0,openingTodayCalls:0,openingMapCalls:0,defaultRequestIntervalMs:50,defaultMaximumRequests:32,requestIntervalOptionsMs:[300,100,50,25],maximumRequestOptions:[64,32,18,6,3],cancelledRefreshWrites:writes,cancelledRankingRequests,cancelledBodies,cancellationKeepsHourlyRankingAndMapGate:true,playerView:true,tribeAggregateAndOwnMarks:true,continentAndTribeAndSearchIntersection:true,globalRankPreserved:true,continentOwnershipMarks:true};
+   return {restoredCancellationReason:true,restoredRows:players,sortedAcrossPages:true,tribeSortPreservesGains:true,openingNetworkCalls:0,openingRankingCalls:0,openingTodayCalls:0,openingMapCalls:0,defaultRequestIntervalMs:50,defaultMaximumRequests:32,requestIntervalOptionsMs:[300,100,50,25],maximumRequestOptions:[64,32,18,6,3],cancelledRefreshWrites:writes,cancelledRankingRequests,cancelledBodies,cancellationKeepsHourlyRankingAndMapGate:true,playerView:true,tribeAggregateAndOwnMarks:true,continentAndTribeAndSearchIntersection:true,globalRankPreserved:true,continentOwnershipMarks:true};
   });
  } finally {dom.window.close();}
  } finally {parserDOM.window.close();}

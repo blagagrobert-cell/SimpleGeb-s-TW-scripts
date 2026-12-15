@@ -11,7 +11,7 @@ No script currently has approval evidence, so `live` starts without scripts. Its
 
 ## Prepare a candidate
 
-The [v0.12.0 review packet](submissions/combined-daily-records-v0.12.0/README.md) pins a commit on the task branch. Building the ZIP leaves both `acceptance` and `live` unchanged. When the owner decides to advance the candidate, verify that the acceptance copy matches the reviewed SHA-256.
+The [v0.12.1 review packet](submissions/combined-daily-records-v0.12.1/README.md) pins a commit on the task branch. Building the ZIP leaves both `acceptance` and `live` unchanged. When the owner decides to advance the candidate, verify that the acceptance copy matches the reviewed SHA-256.
 
 1. Make and narrowly validate changes on the task branch. Generate both readable standalone outputs from `src/` with `npm run build`; the Library artifact is `scripts/library/combined-records.js`.
 2. Verify the standalone artifact offline. Check same-origin reads, local-only opening, panel controls, isolated preferences, request bounds, complete traversal, cancellation and cache integrity. Confirm that **Made by Simple Geb** appears beside the version in the panel header.
@@ -46,7 +46,7 @@ The [v0.12.0 review packet](submissions/combined-daily-records-v0.12.0/README.md
 
    Star a player, reopen and check Favorites in both editions. Change world or account and verify isolation. Confirm the temporary list when sitting. Test removal from a second tab. Apply the distance and tribe filters to Favorites and inspect world ranks.
 
-   Check Biggest gains with positive and negative changes, ties, recorded zeroes, missing comparisons and a new player. Change the comparison period and return to sorting current values. Select up to five players across pages, including yourself. Confirm that one graph shows each selected player at the correct times, keeps gaps and reacts to a legend click. These actions must make no game requests or change the hourly allowance.
+   Check Biggest gains with positive and negative changes, ties, recorded zeroes, missing comparisons and a new player. Sort Tribes and return to Players or Favorites. Check that the gains metric and leading player are unchanged. Sort a player column to return to current values. Select up to five players across pages, including yourself. Confirm that one graph shows each selected player at the correct times, keeps gaps and reacts to a legend click. With both graphs open, change the metric and range from each graph. Add another player and check that the existing players keep the same period and changes. These actions must make no game requests or change the hourly allowance.
 
    Select ODA and 7 days, then open a second player. Check the metric, date range and the second player's own data. Repeat after changing pages and after switching to Tribes and back. Close and reopen the whole panel to check that Points and 24 hours return.
 

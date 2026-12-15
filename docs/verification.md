@@ -452,3 +452,9 @@ Both standalone builds passed the freshness and syntax checks. The 107 focused t
 Offline Chrome used 3,996 synthetic players. The Library build showed five favorites and eight observations per player over seven days at 965 and 395 pixels without panel overflow. The checks exercised signed gains, different chart ranges, legend highlighting, keyboard navigation, selection limits and reopening. The development build also displayed the controls at 945 and 395 pixels. In a separate check, starring and removing players updated a second tab running the other edition. Add me and two selections across pages stayed together on one chart. Changing accounts cleared the comparison and active stars.
 
 All data was synthetic. The new controls made no game requests. The review packet records separate validation of the pinned Library script. Live gameplay remains unverified.
+
+## v0.12.1 graph choices and tribe sorting
+
+The new regressions reproduced both issues on v0.12.0. All 20 focused tests passed on v0.12.1 across `gains-view`, `player-tools`, `player-comparison` and `player-history`. They cover graph changes in both directions, adding and removing players, switching views, and sorting a player heading to end Biggest gains. Both generated scripts passed freshness and syntax checks.
+
+Offline Chrome used 3,996 synthetic players in each edition. With distance enabled, sorting Tribes kept the same Combined record gains leader on return to Players. After changing settings on both graphs and closing the individual graph, adding a third player kept the seven-day Points changes at −2,718 and +8,432. Neither run made a game request. Live gameplay remains unverified.

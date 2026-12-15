@@ -2,6 +2,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {JSDOM}=require('jsdom');
+const {IDBFactory}=require('fake-indexeddb');
 const dev=require('../scripts/combined-records.js');
 const library=require('../scripts/library/combined-records.js');
 const hour=3600000,day=24*hour,quick=Date.UTC(2026,11,15,12),full=quick-6*hour;
@@ -28,6 +29,69 @@ function show(t,source,histories=new Map(),selection={},players=rows,meta={}){
 }
 
 for(const [name,source] of [['development',dev],['Library',library]]){
+    test(name+' keeps open charts synchronized when changing metric, range and players',async t=>{
+        const url='https://world.invalid/game.php?village=7&screen=ranking&mode=in_a_day';
+        const {window:w}=new JSDOM('<div id="content_value"></div>',{url});
+        t.after(()=>w.close());
+        w.indexedDB=new IDBFactory();w.game_data={world:'en1',player:{id:3}};
+        w.fetch=()=>assert.fail('chart controls must stay local');
+        const cache=source.createRankingCache(w),now=Date.now()-hour;
+        const roster=(points,firstTotal)=>[1,2,3].map(id=>({
+            id:String(id),name:'Player '+id,points:points*id,oda:points+id,odd:0,ods:0,odTotal:points+id,
+            loot:0,scavenge:id===1?firstTotal:100-id,total:id===1?firstTotal:100-id,
+            villages:2,lootDate:'today',scavengeDate:'today',villagesDate:'today'
+        }));
+        await cache.write(url,roster(0,98),now-10*day,{complete:true});
+        await cache.write(url,roster(2,98),now-2*day,{complete:true});
+        await cache.write(url,roster(90,120),now,{complete:true});
+        await cache.writeQuick(url,roster(100,120),now+hour/2,{fullLoadedAt:now});
+        const find=selector=>w.document.querySelector(selector);
+        const action=key=>find('[data-action="'+key+'"]').click();
+        const box=id=>find('[data-field=compare-player][data-id="'+id+'"]');
+        const input=key=>find('[data-field="'+key+'"]');
+        const choose=(key,value)=>{
+            const el=input(key);el.value=value;el.dispatchEvent(new w.Event('change',{bubbles:true}));
+        };
+        const both=(metric,range)=>{
+            for(const prefix of ['history','comparison']){
+                assert.equal(input(prefix+'-metric').value,metric,prefix+' metric');
+                assert.equal(input(prefix+'-range').value,range,prefix+' range');
+            }
+        };
+        const values=()=>Array.from(find('[data-role=comparison-legend] tr[data-player="1"]').cells).slice(1).map(cell=>cell.textContent);
+        const waitFor=async selector=>{
+            for(let i=0;i<100&&!find(selector);i++)await new Promise(resolve=>setImmediate(resolve));
+            assert.ok(find(selector),selector);
+        };
+        source.mount(w,cache);
+        await waitFor('[data-field=compare-player]');
+        action('compare-players');box(1).click();box(2).click();action('show-comparison');
+        await waitFor('[data-role=comparison-chart]');
+        choose('comparison-metric','oda');choose('comparison-range','7');
+        await box(1).closest('tr').querySelector('[data-action=player-history]').onclick();
+        both('oda','7');
+        choose('history-metric','rank');both('rank','7');
+        choose('history-range','30');both('rank','30');
+        assert.deepEqual(values(),['1','1','0']);
+        choose('comparison-metric','points');both('points','30');
+        assert.deepEqual(values(),['0','100','+100']);
+        choose('comparison-range','7');both('points','7');
+        assert.deepEqual(values(),['2','100','+98']);
+        const dots=w.document.querySelectorAll('[data-role=history-chart] circle[data-at]');
+        assert.deepEqual(Array.from(dots,dot=>Number(dot.dataset.at)),[now-2*day,now,now+hour/2]);
+        action('close-player-history');
+        for(const id of [3,2]){
+            box(id).click();
+            await waitFor('[data-role=comparison-chart]');
+            assert.equal(input('comparison-metric').value,'points');
+            assert.equal(input('comparison-range').value,'7');
+            assert.deepEqual(values(),['2','100','+98']);
+        }
+        await box(3).closest('tr').querySelector('[data-action=player-history]').onclick();
+        both('points','7');
+        assert.equal(find('[data-role=history-reading] strong').textContent,'300');
+    });
+
     test(name+' compares players on shared axes with real times, gaps and an interactive reading',t=>{
         const start=quick-day;
         const histories=new Map([

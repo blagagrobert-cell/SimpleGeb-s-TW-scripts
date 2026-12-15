@@ -614,7 +614,7 @@
         const searchLabel=add('label','Search',searchForm),search=add('input',undefined,searchLabel);search.type='text';search.name='sg-record-search';search.autocomplete='off';search.dataset.field='search';search.style.cssText='width:12em;max-width:100%;box-sizing:border-box;';
         const searchCount=add('span',undefined,searchLabel);searchCount.dataset.role='search-results';searchCount.hidden=true;
         const columns=createRankingColumns(window,panel,add,(action,key)=>{
-            if(action==='sort')playerTools.resetGain();
+            if(action==='sort'&&viewName!=='tribes')playerTools.resetGain();
             const left=output.querySelector('[data-role="ranking-scroll"]')?.scrollLeft||0;
             page=0;render();
             const scroll=output.querySelector('[data-role="ranking-scroll"]');
@@ -638,7 +638,7 @@
             if(radiusTimer!==null)window.clearTimeout(radiusTimer);
             radiusTimer=null;
         };
-        const chartSelection={};
+        const chartSelection={events:new window.EventTarget()};
         const playerDetails=createPlayerDetails(window,add,cache,currentURL,()=>model,chartSelection);
         const playerTools=createPlayerTools(window,add,{parent:filters,before:tools,cache,base:currentURL,
             world:settingsWorld,selection:chartSelection,checkContext:checkTodayContext,
