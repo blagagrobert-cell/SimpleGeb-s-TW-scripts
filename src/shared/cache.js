@@ -134,7 +134,8 @@
                 };
                 get(key+'|history',index=>{
                     const entries=checkedIndex(index,key);
-                    const context={store,done,get,key,world,entries:entries||[],corrupt:index!==undefined&&!entries};
+                    const startedAt=validTime(index?.startedAt)&&index.startedAt<=entries?.[0]?.loadedAt?index.startedAt:undefined;
+                    const context={store,done,get,key,world,startedAt,entries:entries||[],corrupt:index!==undefined&&!entries};
                     // New indexes pin both compact full snapshots. Only legacy modes
                     // need to read the entire saved ranking to find missing dates.
                     if(timelineOnly && entries?.length && index.indexedFull===true)operation(context);
@@ -238,7 +239,7 @@
             }
             return keep.size<=maxHistoryEntries?keep:new Set([...keep].slice(0,maxHistoryEntries));
         }
-        function saveObservation({store,key,entries},next,legacy,previousAt) {
+        function saveObservation({store,key,entries},next,legacy,previousAt,startedAt) {
             const additions=new Map([[next.meta.loadedAt,next]]);
             for(const old of legacy){
                 if(old && !additions.has(old.loadedAt) && !entries.some(entry=>entry.loadedAt===old.loadedAt)){
@@ -253,9 +254,19 @@
             for(const [time,{meta,data}] of additions){
                 if(keep.has(time))store.put({schema,key,loadedAt:time,fullLoadedAt:meta.fullLoadedAt,data},[key,time]);
             }
-            store.put({schema,key,indexedFull:true,entries:combined.filter(item=>keep.has(item.loadedAt))},key+'|history');
+            store.put({schema,key,indexedFull:true,startedAt,entries:combined.filter(item=>keep.has(item.loadedAt))},key+'|history');
         }
         const staleRanking=()=>Object.assign(new Error('Stale or invalid ranking cache. Reload the latest saved ranking.'),{code:'STALE_RANKING_SNAPSHOT'});
+        // A suspended tab can finish after a later collection. Check the last
+        // committed start inside the write transaction, across both kinds of
+        // ranking saves. Older indexes have only the completion timestamp.
+        function checkOrder(context,fullAt,loadedAt,startedAt=loadedAt){
+            const indexedAt=context.entries[0]?.loadedAt;
+            const latest=Math.max(fullAt||0,indexedAt||0);
+            const lastStart=latest===indexedAt?context.startedAt??latest:latest;
+            if(!validTime(startedAt)||startedAt>loadedAt||lastStart>=startedAt||latest>=loadedAt)throw staleRanking();
+            return startedAt;
+        }
         function requireFull({snapshot,world,entries,corrupt},includeVillages,fullLoadedAt) {
             if(corrupt || !validTime(fullLoadedAt) || snapshot?.loadedAt!==fullLoadedAt ||
                 entries[0]?.fullLoadedAt>fullLoadedAt)throw staleRanking();
@@ -325,7 +336,9 @@
                 bytes+=128+item.count*(isFull(item)?80:48);
                 if(isFull(item)&&rosters++<2)bytes+=128+item.count*256;
             }
-            return {count:choices.length,oldestAt:choices.at(-1)?.loadedAt??null,bytes,periods};
+            const storedAt=choices.find(isFull)?.loadedAt??null;
+            const retained=storedAt&&choices[0].fullLoadedAt===storedAt&&!isFull(choices[0])?2:1;
+            return {count:choices.length,oldestAt:choices.at(-1)?.loadedAt??null,bytes,periods,storedAt,retained};
         }
         return {
             // Older development builds could save rankings without a shared start
@@ -365,12 +378,12 @@
                 const records=publicRecords(normalizeRows(rows,null));
                 const next=observation(records,loadedAt,loadedAt);
                 return access(base,includeVillages,'readwrite',options.signal,context=>{
-                    const {world,key,store,snapshot,entries,done}=context;
+                    const {world,key,store,snapshot,done}=context;
                     const previous=normalizedSnapshot(snapshot,base,world,includeVillages);
-                    if(previous?.loadedAt>=loadedAt || entries[0]?.loadedAt>=loadedAt)throw staleRanking();
+                    const startedAt=checkOrder(context,previous?.loadedAt,loadedAt,options.startedAt);
                     const saved={schema,world,complete:true,loadedAt,includeVillages,rows:records};
                     if(previous)saved.previous={schema,world,complete:true,loadedAt:previous.loadedAt,includeVillages,rows:publicRecords(previous.rows)};
-                    saveObservation(context,next,[previous,embeddedPrevious(context,includeVillages)],previous?.loadedAt);
+                    saveObservation(context,next,[previous,embeddedPrevious(context,includeVillages)],previous?.loadedAt,startedAt);
                     store.put(saved,key);
                     done({previous});
                 });
@@ -419,7 +432,7 @@
                             }
                         };
                         store.put({schema,key,loadedAt:fullLoadedAt,fullLoadedAt,data:full.data},[key,fullLoadedAt]);
-                        store.put({schema,key,indexedFull:true,entries:retained},key+'|history');
+                        store.put({schema,key,indexedFull:true,startedAt:context.startedAt,entries:retained},key+'|history');
                         store.put({schema,world,complete:true,includeVillages,loadedAt:fullLoadedAt,rows:publicRecords(current.rows)},key);
                         // The clearing tab may have missed a Quick update. Return the
                         // exact overlay kept by this transaction once it commits.
@@ -434,17 +447,17 @@
                     }else clear(null);
                 });
             },
-            async writeQuick(base,rows,loadedAt,{includeVillages=true,fullLoadedAt,signal}={}) {
+            async writeQuick(base,rows,loadedAt,{includeVillages=true,fullLoadedAt,signal,startedAt=loadedAt}={}) {
                 aborted(signal);
                 if(!validTime(fullLoadedAt) || !validTime(loadedAt) || loadedAt<=fullLoadedAt)throw new Error('Invalid or stale quick update time.');
                 const next=observation(rows,loadedAt,fullLoadedAt);
                 return access(base,includeVillages,'readwrite',signal,context=>{
                     const current=requireFull(context,includeVillages,fullLoadedAt);
-                    if(context.entries[0]?.loadedAt>=loadedAt)throw staleRanking();
+                    checkOrder(context,fullLoadedAt,loadedAt,startedAt);
                     const ids=new Set(next.data.map(values=>values[0]));
                     if(!ids.size || ids.size!==current.rows.length || current.rows.some(row=>!ids.has(row.id)))throw new Error('Quick update must match the complete ranking roster.');
                     const previous=embeddedPrevious(context,includeVillages);
-                    saveObservation(context,next,[current,previous],previous?.loadedAt);
+                    saveObservation(context,next,[current,previous],previous?.loadedAt,startedAt);
                 });
             },
             async readHistory(base,{includeVillages=true,days,fullLoadedAt,statsLoadedAt=fullLoadedAt,currentRows}={}) {

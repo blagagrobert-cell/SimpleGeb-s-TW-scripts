@@ -428,3 +428,71 @@ test('a blocked ranking read times out without losing the saved snapshot or spen
     assert.deepEqual(calls,[]);
     assert.equal((await gate.read()).nextAllowedAt,0);
 });
+
+for(const actionName of ['refresh','quick-refresh','refresh-continents']){
+    test('Cancel as '+actionName+' commits keeps the saved data, status and receipt consistent',async t=>{
+        const {cache,gate,calls,open}=await fixture(t,actionName==='refresh'?development:library);
+        const p=await open();
+        const mapOnly=actionName==='refresh-continents';
+        const transaction=IDBDatabase.prototype.transaction;
+        let cancelled=false;
+        t.mock.method(IDBDatabase.prototype,'transaction',function(...args){
+            const tx=transaction.apply(this,args);
+            if(args[1]==='readwrite'&&(mapOnly?this.name==='sg-combined-continent-cache':this.name==='sg-combined-ranking-cache')){
+                tx.addEventListener('complete',()=>{
+                    cancelled=true;
+                    action(p,'cancel').click();
+                });
+            }
+            return tx;
+        });
+        await action(p,actionName).onclick();
+        assert.ok(cancelled);
+        assert.equal((await gate.read()).nextAllowedAt,stamp+hour);
+        assert.ok(action(p,'cancel').hidden);
+        if(mapOnly){
+            assert.match(report(p),/Saved/i);
+            assert.doesNotMatch(report(p),/Cancelled/i);
+            return;
+        }
+        const snapshot=await cache.read(base);
+        assert.equal((snapshot.quick||snapshot).rows[0].points,152);
+        assert.match(role(p,'player-points').textContent,/^152/);
+        assert.match(report(p),actionName==='refresh'?/Ranking saved/i:/Statistics saved/i);
+        assert.match(report(p),/cancel/i);
+        assert.doesNotMatch(p.querySelector('[role=status]').textContent,/Refreshing|previous complete|no ranking/i);
+        assert.equal(calls.filter(path=>path==='/map/village.txt').length,actionName==='refresh'?0:1);
+        const reopened=await open();
+        assert.match(role(reopened,'player-points').textContent,/^152/);
+        assert.match(report(reopened),/saved/i);
+    });
+}
+
+test('Cancel before a map write commits leaves the old map visible beside committed Quick scores',async t=>{
+    const {w,open,cache}=await fixture(t,library);
+    const maps=library.createContinentCache(w);
+    await maps.write(base,library.parseContinentVillages('1,Old,500,500,1,1,1'),old);
+    const p=await open();
+    const distance=p.querySelector('[data-field=distance-enabled]');
+    await until(()=>!distance.disabled&&!action(p,'quick-refresh').disabled);
+    distance.click();
+    assert.equal(role(p,'distance').textContent,'0.00');
+    const transaction=IDBDatabase.prototype.transaction;
+    t.mock.method(IDBDatabase.prototype,'transaction',function(...args){
+        const tx=transaction.apply(this,args);
+        if(this.name==='sg-combined-continent-cache'&&args[1]==='readwrite'){
+            const store=tx.objectStore('snapshots'),put=store.put.bind(store);
+            t.mock.method(store,'put',(...args)=>{
+                const pending=put(...args);
+                pending.addEventListener('success',()=>action(p,'cancel').click());
+                return pending;
+            });
+        }
+        return tx;
+    });
+    await action(p,'quick-refresh').onclick();
+    assert.equal((await maps.read(base)).loadedAt,old);
+    assert.equal((await cache.read(base)).quick.rows[0].points,152);
+    assert.match(report(p),/Statistics saved.*cancel/i);
+    assert.equal(role(p,'distance').textContent,'0.00');
+});

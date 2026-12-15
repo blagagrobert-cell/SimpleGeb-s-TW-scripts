@@ -71,16 +71,24 @@
     // Treat notifications as hints only. Read authoritative time and records back
     // from this origin's databases, never install rows from a message.
     function connectRecordsTabs(window,onChange) {
-        let channel;
+        const name='sg-combined-records:updates:v1';
+        let channel,closed=false;
         try{
-            channel=new window.BroadcastChannel('sg-combined-records:updates:v1');
+            channel=new window.BroadcastChannel(name);
             channel.onmessage=event=>{
                 if(['gate','map','full','quick','cleanup','cleanup:villages','cleanup:resources'].includes(event.data))onChange(event.data);
             };
         }catch{/* IndexedDB admission also serializes browsers without notifications. */}
         return {
-            send(type){try{channel?.postMessage(type);}catch{/* Best effort only. */}},
-            close(){channel?.close();}
+            send(type){
+                if(!channel)return;
+                try{
+                    // A committed write may complete after this panel was removed.
+                    const sender=closed?new window.BroadcastChannel(name):channel;
+                    try{sender.postMessage(type);}finally{if(closed)sender.close();}
+                }catch{/* Best effort only. */}
+            },
+            close(){closed=true;channel?.close();}
         };
     }
 

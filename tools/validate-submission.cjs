@@ -271,6 +271,14 @@ async function main(){
     fetch:async url=>({url,ok:true,...partial,text:async()=>smallRanking(new URL(url).searchParams.get('type'),0,0,null)})});
    await assert.rejects(sim.drive(job),{code:'PARTIAL_RANKING'});
   }
+  const interrupted=scheduler();
+  const truncated=source.loadRankings({url:base,includeVillages:false,clock:interrupted.clock,wait:interrupted.wait,parseHTML,
+   fetch:async url=>({url,ok:true,status:200,text:async()=>{
+    const type=new URL(url).searchParams.get('type');
+    const page=smallRanking(type,0,1,null);
+    return type==='scavenge'?page.slice(0,page.indexOf('</tr>')+5):page;
+   }})});
+  await assert.rejects(interrupted.drive(truncated),{code:'PARTIAL_RANKING'});
   const hidden=smallRanking('scavenge',0,1,null).replace('>99<','>9<span hidden>9</span><');
   assert.throws(()=>source.parsePage(parseHTML(hidden),base,'scavenge'),/hidden/i);
   for(const score of ['12<br>99','1,234.567']){
@@ -278,7 +286,7 @@ async function main(){
    assert.throws(()=>source.parsePage(parseHTML(ambiguous),base,'scavenge'),/score|number/i);
   }
   assert.equal(source.parseScore('1,234,567'),1234567);
-  return {rejected:Object.keys(defects),occupiedPageBeyondFailure:true,partial206Rejected:true,contentRangeRejected:true,hiddenDigitsRejected:true,ambiguousScoresRejected:true};
+  return {rejected:Object.keys(defects),occupiedPageBeyondFailure:true,partial206Rejected:true,truncated200Rejected:true,contentRangeRejected:true,hiddenDigitsRejected:true,ambiguousScoresRejected:true};
  });
  await check('actual Library full HTML traversal, ID join, ranks and bounded request pool',async()=>{
   const sim=scheduler(),starts=[],requested=new Map(),progress=[];let active=0,peak=0,firstPages=0;

@@ -251,3 +251,72 @@ test('changing a village without navigation updates an idle distance table on th
     assert.deepEqual(names(),['Alpha']);
     assert.equal(requests(),0);
 });
+
+test('profile links follow the current village, then drop the old sitter context',async t=>{
+    const {window:w}=new JSDOM('<div id="content_value"><table id="in_a_day_ranking_table"></table></div>',{url:url+'&t=123'});
+    t.after(()=>w.close());
+    w.game_data={player:{id:1,ally:5},village};
+    w.indexedDB=new (require('fake-indexeddb').IDBFactory)();
+    const cache=require('../scripts/combined-records.js').createRankingCache(w);
+    await cache.write(w.location.href,records,map.loadedAt,{complete:true});
+    mount(w,cache);
+    for(let i=0;i<100&&!w.document.querySelector('[data-role=ranking-table]');i++)await new Promise(r=>setTimeout(r,5));
+    const panel=w.document.querySelector('#sg-combined-records');
+    const links=()=>[...panel.querySelectorAll('tbody a[href]')].map(a=>new URL(a.href));
+    assert.ok(links().length>2);
+    assert.ok(links().every(u=>u.searchParams.get('village')==='7'&&u.searchParams.get('t')==='123'));
+    w.game_data.village={id:8,x:501,y:501};
+    w.history.replaceState({},'',url.replace('village=7','village=8')+'&t=123');
+    w.dispatchEvent(new w.PopStateEvent('popstate'));
+    const updated=links();
+    assert.ok(updated.some(u=>u.searchParams.get('screen')==='info_ally'));
+    assert.ok(updated.some(u=>u.searchParams.get('screen')==='info_player'));
+    assert.ok(updated.every(u=>u.searchParams.get('village')==='8'&&u.searchParams.get('t')==='123'));
+    // No popstate is sent by replaceState. Check context again at activation.
+    w.history.replaceState({},'',url.replace('village=7','village=8'));
+    const link=panel.querySelector('[data-role=ranking-table] tbody a');
+    let prevented;
+    link.addEventListener('click',event=>{prevented=event.defaultPrevented;event.preventDefault();});
+    link.click();
+    assert.equal(prevented,true);
+    assert.equal(links().length,0);
+    assert.match(panel.querySelector('[data-role=ranking-table]').textContent,/Alpha/);
+});
+
+test('same player changing tribes updates the highlight and jump even after leaving a tribe',async t=>{
+    const {panel,set}=await openPanel(t,{player:{id:2,ally:5}});
+    const w=panel.ownerDocument.defaultView;
+    set('view','tribes');
+    const jump=panel.querySelector('[data-action=self]');
+    const marked=()=>panel.querySelector('tr[aria-label="Your tribe"]');
+    assert.equal(marked().cells[1].textContent,'Tribe 5');
+    w.game_data.player={id:2,ally:9};
+    // The shortcut can be the first interaction after a membership change.
+    jump.click();
+    assert.equal(marked().cells[1].textContent,'Tribe 9');
+    assert.equal(w.document.activeElement,marked());
+    w.game_data.player.ally=0;
+    w.dispatchEvent(new w.Event('focus'));
+    assert.equal(marked(),null);
+    assert.equal(jump.disabled,true);
+});
+
+test('changing villages with distance off preserves the page and the next click',async t=>{
+    const {window:w}=new JSDOM('<div id="content_value"></div>',{url});
+    t.after(()=>w.close());
+    w.game_data={player:{id:1},village};
+    const rows=Array.from({length:64},(_,i)=>({...records[0],id:String(i+1),rank:i+1,name:'P'+(i+1)}));
+    mount(w,{read:async()=>({rows,loadedAt:map.loadedAt})});
+    await new Promise(resolve=>setImmediate(resolve));
+    const next=()=>w.document.querySelector('[data-action=next]').click();
+    const page=()=>w.document.querySelector('[data-field=page-number]').value;
+    next();assert.equal(page(),'2');
+    w.game_data.village={id:8,x:501,y:501};
+    w.dispatchEvent(new w.Event('focus'));
+    assert.equal(page(),'2');
+    w.game_data.village={id:9,x:512,y:515};
+    next();assert.equal(page(),'3');
+    const link=w.document.querySelector('[data-role=ranking-table] tbody a');
+    assert.equal(link.textContent,'P51');
+    assert.equal(new URL(link.href).searchParams.get('village'),'9');
+});

@@ -17,13 +17,15 @@
         const bytes=value=>value<1024?value+' B':value<1048576?(value/1024).toFixed(1)+' KiB':(value/1048576).toFixed(1)+' MiB';
         let current,details,pending,locked=true;
         const updateButton=()=>{
-            clear.disabled=locked||!details||!current?.saved||details.count<=(current.statsLoadedAt>current.loadedAt?2:1);
+            const matches=details?.storedAt&&(current.saved?details.storedAt===current.loadedAt:details.storedAt<current.loadedAt);
+            clear.disabled=locked||!matches||details.count<=details.retained;
         };
         function display(data){
             const mode=current.includeVillages?'on':'off';
             const samples=data.count.toLocaleString()+(data.count===1?' reading':' readings');
             usage.textContent='Villages '+mode+' · '+samples+' · about '+bytes(data.bytes)+' of ranking data';
             if(data.oldestAt)usage.textContent+=' · since '+date(data.oldestAt);
+            if(!current.saved)usage.textContent+=' · Current result is unsaved. Latest saved ranking: '+date(data.storedAt)+'.';
             periods.replaceChildren();
             const line=(name,records,stats,strong=false)=>{
                 for(const text of [name,records,stats])add(strong?'strong':'span',text,periods);
@@ -38,7 +40,7 @@
             updateButton();
         }
         function inspect(){
-            if(!current?.saved||pending||details||(!recordInfo.open&&!settings.open))return;
+            if(!current?.complete||pending||details||(!recordInfo.open&&!settings.open))return;
             const source=current;
             pending=Promise.resolve().then(()=>readSummary(source)).then(data=>{
                 if(source!==current)return;
@@ -64,11 +66,11 @@
                     if(count<model.rows.length)item.dataset.partial='true';
                 }
             }
-            usage.textContent=periods.textContent=model?.saved?'Reading local history…':'No saved ranking for this view.';
+            usage.textContent=periods.textContent=model?.complete?'Reading local history…':'No saved ranking for this view.';
             updateButton();inspect();
         }
         function setLocked(value){locked=value;updateButton();}
-        return {show,setLocked,clear,feedback};
+        return {show,setLocked,clear,feedback,get storedAt(){return details?.storedAt;}};
     }
 
     function confirmCollection(window,action,includeVillages) {

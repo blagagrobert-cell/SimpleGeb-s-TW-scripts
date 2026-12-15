@@ -388,6 +388,117 @@ test('a local cleanup installs a newer Quick reading missed by this tab',async t
  assert.equal(read(p,'points-change'),'+50');
  assert.deepEqual(calls,[]);
 });
+test('a late Full Refresh cannot hide a newer full snapshot from a different tab',async t=>{
+ let now=stamp+hour;
+ t.mock.method(Date,'now',()=>now);
+ const db=new IDBFactory();
+ let finish;
+ const a=open(t,development,db,{loader:()=>new Promise(resolve=>{finish=()=>resolve([row(120)]);})});
+ const b=open(t,library,db,{loader:async()=>[row(180)]});
+ await seed(a.cache);
+ const first=a.mount(),second=b.mount();
+ await until(()=>!action(first,'quick-refresh').disabled&&!action(second,'quick-refresh').disabled);
+ const loading=action(first,'refresh').onclick();
+ await until(()=>!!finish);
+ now+=hour+1;
+ await action(second,'refresh').onclick();
+ now+=5000;finish();await loading;
+ const saved=await a.cache.read(base);
+ assert.equal(saved.rows[0].total,190);
+ assert.equal(saved.previous.loadedAt,stamp);
+ await until(()=>read(first,'total-change')==='+80');
+ assert.equal(a.calls.includes('/map/village.txt'),false);
+});
+test('Quick, full and map writes use committed starts even when completion order differs',async t=>{
+ const {cache,w}=open(t,library);
+ await cache.write(base,[row(15)],stamp,{complete:true});
+ await cache.writeQuick(base,[row(33)],stamp+3*hour,{fullLoadedAt:stamp,startedAt:stamp+2*hour});
+ await cache.clearHistory(base,{fullLoadedAt:stamp});
+ await assert.rejects(cache.writeQuick(base,[row(25)],stamp+4*hour,{fullLoadedAt:stamp,startedAt:stamp+hour}),
+  {code:'STALE_RANKING_SNAPSHOT'});
+ await assert.rejects(cache.write(base,[row(25)],stamp+4*hour,{complete:true,startedAt:stamp+hour}),
+  {code:'STALE_RANKING_SNAPSHOT'});
+ assert.equal((await cache.read(base)).quick.rows[0].points,33);
+ // A newer start remains valid even when it started before the first result was saved.
+ await cache.write(base,[row(44)],stamp+4*hour,{complete:true,startedAt:stamp+3*hour});
+ assert.equal((await cache.read(base)).rows[0].points,44);
+ const map=library.createContinentCache(w);
+ const newer={continents:['55'],players:{1:['55']}},older={continents:['44'],players:{1:['44']}};
+ await map.write(base,newer,stamp+3*hour,{startedAt:stamp+2*hour});
+ await assert.rejects(map.write(base,older,stamp+4*hour,{startedAt:stamp+hour}),{code:'STALE_MAP_SNAPSHOT'});
+ assert.deepEqual((await map.read(base)).continents,['55']);
+});
+test('a missed ranking read retries once on focus and clears its timeout notice',async t=>{
+ const {cache,mount,w,calls}=open(t,library);
+ await seed(cache);
+ const readCache=cache.read;let reads=0;
+ cache.read=(...args)=>++reads===1?Promise.reject(Error('Ranking cache read timed out.')):readCache(...args);
+ const p=mount();
+ await until(()=>read(p,'cache-notice').includes('timed out'));
+ assert.equal(reads,1);
+ w.dispatchEvent(new w.Event('focus'));
+ await until(()=>read(p,'points-change')==='+10');
+ assert.equal(read(p,'cache-notice'),'');
+ w.dispatchEvent(new w.Event('focus'));
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(reads,2);
+ assert.deepEqual(calls,[]);
+});
+test('a missed Quick notification rereads local data on focus without polling',async t=>{
+ const db=new IDBFactory(),a=open(t,development,db,{sync:true}),b=open(t,library,db,{sync:true});
+ await seed(a.cache);
+ const p=a.mount(),other=b.mount();
+ await until(()=>!action(p,'quick-refresh').disabled&&!action(other,'quick-refresh').disabled);
+ const original=a.cache.read;let reads=0;
+ a.cache.read=(...args)=>++reads===1?Promise.reject(Error('Read failed')):original(...args);
+ await action(other,'quick-refresh').onclick();
+ await until(()=>read(p,'cache-notice').includes('Read failed'));
+ assert.equal(reads,1);
+ a.w.dispatchEvent(new a.w.Event('focus'));
+ await until(()=>read(p,'points-change')==='+52');
+ assert.equal(reads,2);
+ assert.deepEqual(a.calls,[]);
+});
+test('closing during a confirmed cleanup still notifies the other open tab after commit',async t=>{
+ const db=new IDBFactory(),a=open(t,development,db,{sync:true}),b=open(t,library,db,{sync:true});
+ await seed(a.cache);
+ const p=a.mount(),other=b.mount();
+ p.querySelector('[data-role=settings]').open=true;
+ await until(()=>!action(p,'clear-history').disabled&&read(other,'total-change')==='+10');
+ const clearing=action(p,'clear-history').onclick();
+ action(p,'close').click();
+ await clearing;
+ assert.equal((await b.cache.read(base)).previous,undefined);
+ await until(()=>read(other,'total-change')===undefined);
+ assert.deepEqual([...a.calls,...b.calls],[]);
+});
+test('quota recovery clears older saved history without sacrificing an unsaved full result',async t=>{
+ t.mock.method(Date,'now',()=>stamp+3*hour);
+ const {cache,w,mount,calls}=open(t,library,new IDBFactory(),{loader:async()=>[row(152)]});
+ await seed(cache);
+ await cache.writeQuick(base,[row(117)],stamp+hour,{fullLoadedAt:stamp});
+ await cache.write(base,[row(18)],stamp-day,{complete:true,includeVillages:false});
+ const p=mount(),clear=action(p,'clear-history');
+ p.querySelector('[data-role=settings]').open=true;
+ await until(()=>!clear.disabled&&!action(p,'refresh').disabled);
+ cache.write=async()=>{throw Error('Storage quota reached');};
+ await action(p,'refresh').onclick();
+ await until(()=>!clear.disabled);
+ assert.match(read(p,'local-storage'),/5 readings/);
+ w.confirm=message=>{assert.match(message,/unsaved/i);return true;};
+ await clear.onclick();
+ await until(()=>read(p,'local-storage').includes('2 readings'));
+ assert.ok(clear.disabled);
+ const saved=await cache.read(base);
+ assert.equal(saved.previous,undefined);
+ assert.equal(saved.rows[0].points,100);
+ assert.equal(saved.quick.rows[0].points,117);
+ assert.equal((await cache.read(base,{includeVillages:false})).rows[0].points,18);
+ assert.equal(read(p,'total-change'),'+52');
+ assert.equal(read(p,'points-change'),'+52');
+ assert.match(read(p,'snapshot'),/Not saved/);
+ assert.equal(calls.length,6);
+});
 test('a cleanup queued during Full Refresh preserves the newly committed comparison',async t=>{
  t.mock.method(Date,'now',()=>stamp+2*hour);
  const db=new IDBFactory(),other=open(t,library,db);

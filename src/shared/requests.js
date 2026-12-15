@@ -8,15 +8,49 @@
             if (signal) signal.addEventListener('abort', cancel, {once:true});
         });
     }
+    function retryAfterDelay(response,now) {
+        const value=response?.headers?.get?.('Retry-After')?.trim();
+        if(!value)return 0;
+        return /^\d+(?:\.\d+)?$/.test(value)?Math.ceil(Number(value)*1000):Date.parse(value)-now;
+    }
+    // Both editions and all collection actions on this origin share the
+    // requested deadline. Keep only the timestamp, even if the request fails.
+    function createServerPause(window,changed) {
+        const key='sg-combined-records:retry-after:v1',memory=Symbol.for(key);
+        const page=window.document;
+        const valid=value=>Number.isSafeInteger(value)&&value>0&&Number.isFinite(new Date(value).getTime());
+        const extend=until=>{
+            if(!valid(until)||until<=Date.now()||until<=(page[memory]||0))return false;
+            page[memory]=until;
+            return true;
+        };
+        const read=()=>{
+            try{extend(Number(window.localStorage.getItem(key)));}catch{/* Stay on this page if storage is unavailable. */}
+        };
+        const storage=event=>{
+            if(event.key===key&&extend(Number(event.newValue)))changed();
+        };
+        read();
+        window.addEventListener('storage',storage);
+        return {
+            remaining(now=Date.now()){return Math.max(0,(page[memory]||0)-now);},
+            blocked(){read();return page[memory]>Date.now();},
+            observe(response){
+                const now=Date.now(),delay=retryAfterDelay(response,now);
+                if(!(delay>0))return;
+                read();
+                if(!extend(now+delay))return;
+                try{window.localStorage.setItem(key,String(page[memory]));}catch{/* The page still enforces the pause. */}
+                changed();
+            },
+            close(){window.removeEventListener('storage',storage);}
+        };
+    }
     function recoveryDelay(error,attempt,timedOut,now=Date.now()) {
         if(attempt>=2)return null;
         if(!timedOut&&error?.name!=='TypeError'&&!error?.transientResponse)return null;
-        let retryAfter=0;
-        const header=error?.transientResponse?.headers?.get?.('Retry-After');
-        if(header){
-            retryAfter=/^\d+(?:\.\d+)?$/.test(header.trim())?Number(header)*1000:Date.parse(header)-now;
-            if(!Number.isFinite(retryAfter)||retryAfter>60000)return null;
-        }
+        const retryAfter=retryAfterDelay(error?.transientResponse,now);
+        if(!Number.isFinite(retryAfter)||retryAfter>60000)return null;
         return Math.max(1000*2**attempt,retryAfter,0);
     }
     // One deadline covers the request, its body and any rejected-body cleanup.

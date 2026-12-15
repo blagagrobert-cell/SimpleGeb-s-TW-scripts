@@ -364,3 +364,15 @@ Separate browser checks switched players and returned to the original player, re
 Focused checks cover partial score exports, zero values and older history formats. Other cases simulate stalled cleanup of rejected ranking and personal responses and verify cancellation and the original request deadline. The standalone Library validator rejects scores split across lines and mixed thousands separators while accepting consistent grouping.
 
 All game responses and players were synthetic. No live game session or world allowance was used.
+
+## v0.10.21 refresh integrity and account changes
+
+In offline Chromium, three simulated HTTP 200 responses ended at the five-column ranking header. The previous version reported success and replaced a 3,996-player ranking with an empty one. The new build stopped at the first incomplete page and kept all 3,996 saved players through reopening. The hourly countdown remained active because the request had started. A separate replay held an IndexedDB lock until the local read timed out. Returning to the tab after releasing the lock restored all 3,996 players with zero game requests.
+
+Cancelling Quick Refresh at the ranking transaction's completion event left the displayed and saved score at 152 before and after reopening. The panel reported that the statistics were saved and the map update was cancelled. Focused tests also cancel a full ranking save and a map save at commit, and cancel a map write before commit. The last case preserves the previous map and the newly committed Quick scores. With distance filtering off, changing the active village on page 2 and clicking Next opened page 3. Player links followed the new village.
+
+In a two-tab test with a simulated clock, the later collection saved a total of 80 before the earlier collection returned 40. The later result stayed saved with its original comparison of +51. Other checks exercised history cleanup during panel closure, quota recovery, stale map and statistics writes, and retrying an interrupted local read after a tab notification. A simulated Retry-After pause blocked subsequent personal and world actions independently of hourly admission. Expiry sent no requests.
+
+Both editions ignored a score that arrived between closing on a placeholder and reopening under another account. Two updates during a personal read preserved 1,250 scavenged, 110 plundered and 18 villages, with a total of 1,360. Additional checks covered expired sitter links, tribe changes and the personal shortcut. The Library validator also exercises the interrupted HTTP 200 response on the pinned artifact.
+
+These checks used synthetic data. They required no live login, game requests or world allowance.

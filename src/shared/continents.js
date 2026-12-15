@@ -202,7 +202,7 @@
                 }catch(error){finish(error);}
             });
         }
-        async function transaction(mode,key,value,signal) {
+        async function transaction(mode,key,value,signal,startedAt) {
             const db=await open(signal);
             return new Promise((resolve,reject)=>{
                 let tx,result,failure,timer,finished=false;
@@ -211,7 +211,14 @@
                     finished=true;window.clearTimeout(timer);signal?.removeEventListener('abort',cancel);db.close();
                     if(error)reject(error);else resolve(result);
                 };
-                const abort=error=>{failure=error;try{tx.abort();}catch(_){finish(error);}};
+                const abort=error=>{
+                    failure=error;
+                    try{tx.abort();}
+                    catch(cause){
+                        // A commit can be final while its completion event is queued.
+                        if(cause.name!=='InvalidStateError')finish(error);
+                    }
+                };
                 const cancel=()=>abort(new Error('Continent cache operation cancelled.'));
                 try {
                     continentAborted(signal);
@@ -221,8 +228,27 @@
                     tx.onabort=()=>finish(failure || tx.error || new Error('Continent cache transaction aborted.'));
                     signal?.addEventListener('abort',cancel,{once:true});
                     timer=window.setTimeout(()=>abort(new Error('Continent cache transaction timed out.')),3000);
-                    const request=mode==='readonly'?tx.objectStore(storeName).get(key):tx.objectStore(storeName).put(value,key);
-                    request.onsuccess=()=>{result=mode==='readonly'?request.result:value;};
+                    const store=tx.objectStore(storeName);
+                    const request=store.get(key);
+                    request.onsuccess=()=>{
+                        const previous=request.result;
+                        if(mode==='readonly'){result=previous;return;}
+                        // The map is shared by every collection and village mode.
+                        // Check and replace it in this same transaction.
+                        if(previous?.world===key&&previous.schema===1&&Number.isSafeInteger(previous.loadedAt)&&
+                            (startedAt!==undefined||previous.startedAt!==undefined)){
+                            const prior=Number.isSafeInteger(previous.startedAt)&&previous.startedAt>0&&
+                                previous.startedAt<=previous.loadedAt?previous.startedAt:previous.loadedAt;
+                            if(previous.loadedAt>=value.loadedAt||prior>=(startedAt??value.loadedAt)){
+                                abort(Object.assign(new Error('A newer map is already saved.'),{code:'STALE_MAP_SNAPSHOT'}));
+                                return;
+                            }
+                        }
+                        try{
+                            store.put(startedAt===undefined?value:{...value,startedAt},key);
+                            result=value;
+                        }catch(error){abort(error);}
+                    };
                     request.onerror=()=>{failure=request.error;};
                 }catch(error){if(tx)abort(error);else finish(error);}
             });
@@ -233,11 +259,14 @@
                 if(!saved)return null;
                 try{return snapshotFor(saved,world);}catch(_){return null;}
             },
-            async write(base,index,loadedAt,{signal}={}) {
+            async write(base,index,loadedAt,{signal,startedAt}={}) {
                 continentAborted(signal);
                 const world=continentWorld(base),{continents,players,positions}=index;
                 const snapshot=snapshotFor({schema:1,world,loadedAt,continents,players,positions},world);
-                return transaction('readwrite',world,snapshot,signal);
+                if(startedAt!==undefined&&(!Number.isSafeInteger(startedAt)||startedAt<=0||startedAt>loadedAt)){
+                    throw new Error('Invalid map collection start.');
+                }
+                return transaction('readwrite',world,snapshot,signal,startedAt);
             }
         };
     }

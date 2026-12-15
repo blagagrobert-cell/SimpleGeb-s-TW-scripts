@@ -121,6 +121,11 @@
                 parsed=parsePage(document,next,state.type,probe,state.pageSize,probe?rows=>{
                     for(const row of rows)state.probePlayers.set(row.id,offset);
                 }:undefined);
+                if(parsed.empty&&!closedRankingTable(html)){
+                    const error=new Error('Incomplete ranking response [category='+state.type+'; requested offset='+offset+'].');
+                    error.code='PARTIAL_RANKING';
+                    throw error;
+                }
             }
             catch(error) {
                 if(error.code === 'UNSUPPORTED_RANKING_LAYOUT') error.message += ` [category=${state.type}; phase=${probe ? 'count-probe' : 'ranking-page'}; requested offset=${offset}]`;

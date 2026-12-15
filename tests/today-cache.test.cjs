@@ -243,6 +243,40 @@ test('same-day updates compare the relevant personal timestamp during collection
  assert.equal(store.getItem(key),saved);
 });
 
+test('a pending read retains the latest native change in each category for a complete row',async t=>{
+ for(const outcome of ['success','failure','cancel','native only']){
+  const reading=await timedReading(40,'09:17:01','09:17:02','09:17:08');
+  const options={result:reading},f=fixture(t,library,options),p=f.mount();
+  if(outcome==='failure'||outcome==='cancel')await act(p,'refresh-today').onclick();
+  let resolve,reject;
+  options.result=new Promise((yes,no)=>{resolve=yes;reject=no;});
+  const loading=act(p,'refresh-today').onclick();
+  const select=f.w.document.querySelector('#content_value > select');
+  select.add(new f.w.Option('Loot','loot_res'));select.add(new f.w.Option('Villages','loot_vil'));
+  for(const [type,score,second] of [['scavenge',48,4],['loot_res',120,5],['loot_vil',2,6],['scavenge',51,7]]){
+   f.w.history.replaceState({},'',base+'&type='+type);
+   select.value=type;
+   f.w.document.getElementById('serverTime').textContent='09:17:0'+second;
+   f.w.document.querySelector('#content_value > p b').textContent=String(score);
+   await tick();
+  }
+  if(outcome==='cancel')act(p,'cancel').click();
+  if(outcome==='success')resolve(reading);
+  else reject(Error('Offline'));
+  await loading;
+  if(outcome==='native only'){
+   assert.deepEqual(values(p),['—','—','—','51'],'only the most recent category is shown without a complete reading');
+   assert.equal(f.w.localStorage.length,0);
+   continue;
+  }
+  assert.deepEqual(values(p),['171','120','0','51'],'the later server village count takes precedence');
+  assert.match(status(p),/page.*09:17:05–09:17:08/);
+  if(outcome==='cancel')assert.match(status(p),/cancelled/i);
+  const saved=JSON.parse(f.w.localStorage.getItem('sg-combined-records:today:v1:en1:42'));
+  assert.deepEqual([saved.scavenge,saved.loot,saved.villages],[40,110,0]);
+ }
+});
+
 test('one delayed category cannot roll back a newer saved category in another tab',async t=>{
  let finish;
  const options={result:new Promise(done=>{finish=done;})};
@@ -362,6 +396,25 @@ test('switching account or sitter between launches cannot relabel a previous nat
   assert.deepEqual(values(p),['—','—','—','9']);
   assert.deepEqual(f.calls,[]);
   assert.equal(f.w.localStorage.length,0);
+ }
+});
+
+test('opening on a placeholder records its account before the first score arrives',async t=>{
+ for(const change of [f=>{f.w.game_data.player={id:43,name:'Other'};},f=>{f.w.history.replaceState({},'',base+'&t=89');}]){
+  const f=fixture(t,development),label=f.w.document.querySelector('#content_value > p b');
+  label.textContent='…';
+  assert.deepEqual(values(f.mount()),['—','—','—','—']);
+  f.close();
+  label.textContent='86';
+  change(f);
+  const p=f.mount(library);
+  assert.deepEqual(values(p),['—','—','—','—'],'the previous account’s late score cannot be replayed');
+  label.textContent='86';await tick();
+  assert.deepEqual(values(p),['—','—','—','—']);
+  label.textContent='9';await tick();
+  assert.deepEqual(values(p),['—','—','—','9']);
+  assert.equal(f.w.localStorage.length,0);
+  assert.deepEqual(f.calls,[]);
  }
 });
 

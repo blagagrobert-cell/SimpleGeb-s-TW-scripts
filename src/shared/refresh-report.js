@@ -18,6 +18,7 @@
             partial:'The server returned a partial ranking page.',
             format:'Ranking page could not be verified.',
             stale:'A newer saved ranking was found.',
+            staleMap:'A newer saved map was found.',
             network:'Request failed or timed out.',
             export:'The public data was missing or invalid.',
             storage:'Could not save locally.',
@@ -48,10 +49,11 @@
             const subject=action==='full'?'Ranking':'Statistics';
             const partial=primary==='unsaved'?subject+' not saved. ':
                 primary==='saved'&&result!=='saved'?subject+' saved. ':'';
-            const problem=!['saved','timeout','blocked','pending','cancelled','storage','stale'].includes(result);
+            const problem=!['saved','timeout','blocked','pending','cancelled','storage','stale','staleMap'].includes(result);
             let note=messages[result];
             if(data===current)note='In progress.';
             if(result==='saved'&&primary==='unsaved')note='Map saved.';
+            if(result==='cancelled'&&primary==='saved')note='Map update cancelled.';
             if(result==='storage'&&(primary!=='none'||action==='map'))note='Could not save the map locally.';
             if(http)note=note.replace(/\.$/,'')+' (HTTP '+http+').';
             const summary=label+partial+(problem?'Failed during '+stages[stage]+'. ':'')+
@@ -71,6 +73,9 @@
             if(!current)return;
             const data=current;
             current=null;
+            // Cancellation can race with a local commit. The transaction
+            // result decides whether the data was actually saved.
+            if(error&&data.result==='cancelled'){record(data);return;}
             if(!error)data.result='saved';
             else{
                 const http=error.httpStatus??error.cause?.httpStatus??error.transientResponse?.status;
@@ -79,6 +84,7 @@
                 if(error.code==='RATE_LIMITED'||http===429)data.result='limited';
                 else if(error.code==='PARTIAL_RANKING')data.result='partial';
                 else if(error.code==='STALE_RANKING_SNAPSHOT')data.result='stale';
+                else if(error.code==='STALE_MAP_SNAPSHOT')data.result='staleMap';
                 else if(data.stage==='saving')data.result='storage';
                 else if(/login, verification/i.test(message))data.result='access';
                 else if(/incomplete|ranking position|different page position|repeated player/i.test(message))data.result='changed';
@@ -91,7 +97,9 @@
         function cancel(){
             if(!current)return;
             const data=current;
-            current=null;data.result='cancelled';record(data);
+            data.result='cancelled';
+            if(data.stage==='saving')return;
+            current=null;record(data);
         }
         function onStorage(event){if(!current&&(event.key===key||event.key===null))show(read());}
         window.addEventListener('storage',onStorage);
@@ -108,8 +116,10 @@
             stage(name){if(current)current.stage=name;},
             primary(saved,gaps=false){
                 if(!current)return;
-                current.primary=saved?'saved':'unsaved';current.gaps=gaps;current.stage='map';
-                record(current);
+                const data=current;
+                data.primary=saved?'saved':'unsaved';data.gaps=gaps;data.stage='map';
+                if(data.result==='cancelled')current=null;
+                record(data);
             },
             finish,cancel,
             close(){window.removeEventListener('storage',onStorage);}
