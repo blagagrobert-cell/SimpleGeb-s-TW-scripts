@@ -49,8 +49,14 @@ test('tribe view has global tribe percentages, listed player count and no aggreg
  const {dom,panel,requests}=await loaded([row(1,1,100,50,2),row(2,1,100,50,3),row(3,2,50,50,7),row(4,null,900,900)],{id:1,ally:1});
  try {
   assert.equal(panel.querySelector('[data-field="view"]').value,'players');
-  assert.ok([...panel.querySelectorAll('button:not([data-record-date],[data-sort],[data-filter])')].every(button=>button.classList.contains('btn')),'actions use the native brown style while record dates stay inline');
+  const inline='[data-record-date],[data-sort],[data-filter],[data-action="player-history"],[data-action="daily-history"]';
+  assert.ok([...panel.querySelectorAll('button:not('+inline+')')].every(button=>button.classList.contains('btn')),'regular actions use the native brown style');
+  assert.ok([...panel.querySelectorAll('button:is('+inline+')')].every(button=>!button.classList.contains('btn')),'inline controls stay compact');
+  const graphs=()=>panel.querySelectorAll('tbody [data-action="player-history"]');
+  assert.equal(graphs().length,4);
+  assert.equal(panel.querySelectorAll('[data-action="daily-history"]').length,1);
   view(dom,panel,'tribes');
+  assert.equal(graphs().length,0,'only individual players have graphs');
   assert.deepEqual([...panel.querySelectorAll('thead th')].map(e=>e.textContent),['Rank','Tribe','Combined total','Plundered record','Villages plundered','Scavenged record','Players listed']);
   const rows=panel.querySelectorAll('tbody tr');assert.equal(rows.length,2);
   assert.equal(rows[0].cells[1].textContent,'Tribe 1');assert.equal(rows[0].cells[6].textContent,'2');
@@ -63,6 +69,7 @@ test('tribe view has global tribe percentages, listed player count and no aggreg
   assert.match(panel.textContent,/1 unaffiliated player excluded/i);
   assert.ok(rows[0].classList.contains('lit2'));
   view(dom,panel,'players');assert.equal(panel.querySelectorAll('tbody tr').length,4);
+  assert.equal(graphs().length,4);
   assert.equal(requests(),9,'local navigation makes no further requests');
  } finally {dom.window.close();}
 });
