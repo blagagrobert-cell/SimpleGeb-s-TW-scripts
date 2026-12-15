@@ -1,0 +1,114 @@
+    // A best-effort local receipt never grants or delays a collection. Persist
+    // fixed codes only, since errors can contain private URLs or page content.
+    function createRefreshReport(window,add,statusCopy,settings) {
+        const key='sg-combined-records:last-refresh:v1';
+        const detail=add('div',undefined,settings),warning=add('span',undefined,statusCopy);
+        detail.dataset.role='last-refresh';warning.dataset.role='refresh-warning';
+        warning.setAttribute('aria-live','polite');
+        const actions={full:'Full Refresh',quick:'Quick Refresh',map:'Map refresh'};
+        const stages={rankings:'rankings',statistics:'statistics',today:'Today',map:'map',saving:'local save'};
+        const messages={
+            pending:'No recorded result. Check other tabs.',
+            timeout:'Storage timed out before the start. No hourly refresh used.',
+            blocked:'Storage unavailable before the start. No hourly refresh used.',
+            cancelled:'Cancelled.',
+            limited:'The server paused requests.',
+            access:'The game returned a login, verification or error page.',
+            changed:'The ranking changed or was incomplete.',
+            format:'Ranking page could not be verified.',
+            stale:'A newer saved ranking was found.',
+            network:'Request failed or timed out.',
+            export:'The public data was missing or invalid.',
+            storage:'Could not save locally.',
+            failed:'Could not complete the refresh.',
+            saved:'Saved.'
+        };
+        let current;
+        function read(){
+            try{
+                const raw=window.localStorage.getItem(key);
+                if(!raw||raw.length>512)return null;
+                const data=JSON.parse(raw);
+                const code=(list,value)=>typeof value==='string'&&Object.hasOwn(list,value);
+                if(!Number.isSafeInteger(data?.at)||data.at<=0||data.at>Date.now()||
+                    !code(actions,data.action)||!code(stages,data.stage)||!code(messages,data.result)||
+                    !['none','saved','unsaved'].includes(data.primary)||typeof data.gaps!=='boolean'||
+                    data.http!==undefined&&(!Number.isInteger(data.http)||data.http<400||data.http>599))return null;
+                return data;
+            }catch{return null;}
+        }
+        function show(data){
+            detail.hidden=!data;warning.hidden=true;
+            detail.textContent=warning.textContent='';
+            if(!data)return;
+            const {at,action,stage,result,primary,gaps,http}=data;
+            const label=actions[action]+' · '+new Date(at).toLocaleString()+' · ';
+            const subject=action==='full'?'Ranking':'Statistics';
+            const partial=primary==='unsaved'?subject+' not saved. ':
+                primary==='saved'&&result!=='saved'?subject+' saved. ':'';
+            const problem=!['saved','timeout','blocked','pending','cancelled','storage','stale'].includes(result);
+            let note=messages[result];
+            if(data===current)note='In progress.';
+            if(result==='saved'&&primary==='unsaved')note='Map saved.';
+            if(result==='storage'&&(primary!=='none'||action==='map'))note='Could not save the map locally.';
+            if(http)note=note.replace(/\.$/,'')+' (HTTP '+http+').';
+            const summary=label+partial+(problem?'Failed during '+stages[stage]+'. ':'')+
+                note+(gaps?' Some statistics unavailable.':'');
+            detail.textContent=summary;
+            if(data!==current&&(result!=='saved'||gaps||primary==='unsaved')){
+                warning.textContent=summary;warning.hidden=false;
+            }
+        }
+        function record(data){
+            const latest=read();
+            if(latest&&latest.at>data.at){show(latest);return;}
+            try{window.localStorage.setItem(key,JSON.stringify(data));}catch{/* The panel still shows the outcome. */}
+            show(data);
+        }
+        function finish(error){
+            if(!current)return;
+            const data=current;
+            current=null;
+            if(!error)data.result='saved';
+            else{
+                const http=error.httpStatus??error.cause?.httpStatus??error.transientResponse?.status;
+                if(Number.isInteger(http)&&http>=400&&http<=599)data.http=http;
+                const message=error.message||'';
+                if(error.code==='RATE_LIMITED'||http===429)data.result='limited';
+                else if(error.code==='STALE_RANKING_SNAPSHOT')data.result='stale';
+                else if(data.stage==='saving')data.result='storage';
+                else if(/login, verification/i.test(message))data.result='access';
+                else if(/incomplete|ranking position|different page position|repeated player/i.test(message))data.result='changed';
+                else if(http||['AbortError','TypeError'].includes(error.cause?.name??error.name)||/timed out/i.test(message))data.result='network';
+                else if(data.stage==='statistics'||data.stage==='map')data.result='export';
+                else data.result=data.stage==='rankings'?'format':'failed';
+            }
+            record(data);
+        }
+        function cancel(){
+            if(!current)return;
+            const data=current;
+            current=null;data.result='cancelled';record(data);
+        }
+        function onStorage(event){if(!current&&(event.key===key||event.key===null))show(read());}
+        window.addEventListener('storage',onStorage);
+        show(read());
+        return {
+            start(action,at){
+                current={at,action,stage:action==='full'?'rankings':action==='quick'?'statistics':'map',
+                    result:'pending',primary:'none',gaps:false};
+                record(current);
+            },
+            blocked(action,at,error){
+                record({at,action,stage:'saving',result:error.preStartTimeout?'timeout':'blocked',primary:'none',gaps:false});
+            },
+            stage(name){if(current)current.stage=name;},
+            primary(saved,gaps=false){
+                if(!current)return;
+                current.primary=saved?'saved':'unsaved';current.gaps=gaps;current.stage='map';
+                record(current);
+            },
+            finish,cancel,
+            close(){window.removeEventListener('storage',onStorage);}
+        };
+    }

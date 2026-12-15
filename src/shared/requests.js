@@ -24,6 +24,7 @@
     }
     function responseFailure(response,label) {
         const error=new Error(`${label} request failed (${response.status}).`);
+        error.httpStatus=response.status;
         if(requestsPaused(response)){
             error.code='RATE_LIMITED';
             error.message=`${label} request paused by server (HTTP ${response.status}).`;

@@ -19,6 +19,8 @@
 #sg-combined-records [data-role="today-heading"] { display:flex; align-items:center; gap:3px 12px; flex-wrap:wrap; }
 #sg-combined-records [data-role="status-line"] { margin-top:4px; font-size:93%; color:#543b20; }
 #sg-combined-records [data-role="status-copy"] { flex:1 1 0; overflow-wrap:anywhere; min-width:0; }
+#sg-combined-records [data-role="refresh-warning"] { display:block; color:#852e0d; font-weight:bold; margin-top:3px; }
+#sg-combined-records [data-role="last-refresh"] { margin-top:5px; overflow-wrap:anywhere; }
 #sg-combined-records [data-role="world-refresh"] { font-weight:bold; font-variant-numeric:tabular-nums; color:#486027; margin-right:5px; }
 #sg-combined-records [data-role="world-refresh"][data-state="waiting"] { color:#79501e; }
 #sg-combined-records [data-role="world-refresh"][data-state="error"] { color:#902309; flex-basis:100%; }

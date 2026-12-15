@@ -1,0 +1,236 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {JSDOM}=require('jsdom');
+const {IDBFactory,IDBDatabase}=require('fake-indexeddb');
+const development=require('../scripts/combined-records.js');
+const library=require('../scripts/library/combined-records.js');
+const base='https://synthetic-world.invalid/game.php?village=7&screen=ranking&mode=in_a_day&t=private-token';
+const key='sg-combined-records:last-refresh:v1';
+const hour=3600000,stamp=Date.UTC(2026,11,14,15),old=stamp-48*hour;
+const saved={id:'1',name:'PrivateName',scavenge:10,loot:10,total:20,villages:1,points:30,
+    lootDate:'yesterday',scavengeDate:'yesterday',villagesDate:'yesterday'};
+const privateText=/PrivateName|private-token|private-debug|https?:|game\.php|village=|synthetic-world/i;
+const role=(p,name)=>p.querySelector('[data-role="'+name+'"]');
+const action=(p,name)=>p.querySelector('[data-action="'+name+'"]');
+async function until(check){
+    for(let i=0;i<300;i++){
+        if(check())return;
+        await new Promise(resolve=>setTimeout(resolve,5));
+    }
+    assert.ok(check(),'panel reached expected local state');
+}
+function ranking(type){
+    return `<select><option selected value="${type}"></option></select><p>My score: <b>10</b></p>
+        <table id="in_a_day_ranking_table"><tr>${'<th>Heading</th>'.repeat(5)}</tr>
+        <tr><td>1</td><td><a href="?screen=info_player&id=1">PrivateName</a></td><td></td>
+        <td>50</td><td>yesterday</td></tr></table><table><tr><td></td></tr></table>
+        <span id="serverDate">14/12/2026</span><span id="serverTime">15:00:00</span>`;
+}
+async function fixture(t,source,options={}){
+    let now=stamp;
+    t.mock.method(Date,'now',()=>now);
+    const {window:w}=new JSDOM('<div id="content_value"></div><span id="serverDate">14/12/2026</span>',{url:base});
+    w.indexedDB=new IDBFactory();
+    w.game_data={player:{id:1,name:'PrivateName'},village:{x:500,y:500}};
+    w.confirm=()=>true;
+    t.after(()=>{w.document.querySelector('[data-action=close]')?.click();w.close();});
+    const calls=[];
+    w.fetch=async(url,{signal})=>{
+        const {pathname,searchParams}=new URL(url);
+        calls.push(pathname);
+        const failure=options.fail?.(pathname,signal);
+        if(failure)return {url,status:failure,ok:false,headers:new Headers(failure===429?{'Retry-After':'120'}:{})};
+        const body=pathname==='/game.php'?ranking(searchParams.get('type')):
+            pathname==='/map/player.txt'?'1,PrivateName,0,1,152,1':
+            pathname==='/map/village.txt'?'1,Forest,503,504,1,152,1':'1,1,20';
+        return {ok:true,status:200,url,text:async()=>body};
+    };
+    const cache=source.createRankingCache(w),gate=source.createWorldRefreshGate(w);
+    await cache.write(base,[saved],old,{complete:true});
+    const open=async()=>{
+        w.document.querySelector('[data-action=close]')?.click();
+        source.mount(w,cache);
+        const panel=w.document.getElementById('sg-combined-records');
+        await until(()=>role(panel,'player-points')&&/Refresh (ready|in)/.test(role(panel,'world-refresh').textContent));
+        return panel;
+    };
+    const nextHour=async panel=>{
+        now+=hour;
+        w.dispatchEvent(new w.Event('focus'));
+        await until(()=>!action(panel,'refresh').disabled);
+    };
+    return {w,cache,gate,calls,open,nextHour};
+}
+function warning(p,operation){
+    const value=role(p,'refresh-warning');
+    assert.ok(value&&!value.hidden&&value.style.display!=='none','warning visible without opening Settings');
+    assert.equal(value.closest('details'),null);
+    assert.match(value.textContent,operation);
+    assert.doesNotMatch(value.textContent,privateText);
+    return value.textContent;
+}
+function report(p){
+    const info=role(role(p,'settings'),'last-refresh');
+    assert.ok(info&&!info.hidden,'Settings contains the last refresh outcome');
+    assert.doesNotMatch(info.textContent,privateText);
+    return info.textContent;
+}
+
+for(const [name,source] of [['development',development],['Library',library]]){
+    test(name+' retains a 429 warning and the saved ranking until a successful Full Refresh',async t=>{
+        const options={fail:()=>429};
+        const {w,cache,gate,calls,open,nextHour}=await fixture(t,source,options);
+        let p=await open();
+        await action(p,'refresh').onclick();
+        assert.deepEqual(calls,['/game.php']);
+        assert.equal((await cache.read(base)).loadedAt,old);
+        assert.equal((await gate.read()).nextAllowedAt,stamp+hour);
+        p=await open();
+        assert.equal(role(p,'player-points').textContent,'30');
+        assert.equal(action(p,'refresh').disabled,true);
+        assert.deepEqual(calls,['/game.php']);
+        assert.match(warning(p,/Full Refresh/i),/429/);
+        assert.match(report(p),/Full Refresh/i);
+        assert.ok(w.localStorage.getItem(key));
+        assert.doesNotMatch(w.localStorage.getItem(key),privateText);
+        options.fail=null;
+        await nextHour(p);
+        await action(p,'refresh').onclick();
+        assert.equal((await cache.read(base)).rows[0].points,152);
+        assert.equal(role(p,'refresh-warning').hidden,true);
+        const count=calls.length;
+        p=await open();
+        assert.equal(calls.length,count);
+        assert.equal(role(p,'refresh-warning').hidden,true);
+        assert.match(report(p),/Full Refresh/i);
+        assert.match(report(p),/saved/i);
+        assert.doesNotMatch(report(p),/429/);
+        assert.doesNotMatch(w.localStorage.getItem(key),privateText);
+    });
+}
+
+test('cancelling an admitted full load records cancellation without replacing the snapshot',async t=>{
+    const options={};
+    const {cache,gate,calls,open}=await fixture(t,development,options);
+    const p=await open();
+    options.fail=(_path,signal)=>{
+        action(p,'cancel').click();
+        assert.equal(signal.aborted,true);
+    };
+    await action(p,'refresh').onclick();
+    assert.equal((await gate.read()).nextAllowedAt,stamp+hour);
+    assert.equal((await cache.read(base)).loadedAt,old);
+    assert.match(warning(await open(),/Full Refresh/i),/cancel|interrupt/i);
+    assert.deepEqual(calls,['/game.php']);
+});
+
+test('a failed Quick Refresh never persists raw error text, account details or URLs',async t=>{
+    const {w,cache,calls,open}=await fixture(t,library,{fail:()=>{throw Error('private-debug '+base+' PrivateName');}});
+    const p=await open();
+    await until(()=>!action(p,'quick-refresh').disabled);
+    await action(p,'quick-refresh').onclick();
+    assert.equal((await cache.read(base)).quick,undefined);
+    assert.ok(w.localStorage.getItem(key));
+    assert.doesNotMatch(w.localStorage.getItem(key),privateText);
+    const restored=await open();
+    warning(restored,/Quick Refresh/i);
+    assert.match(report(restored),/Quick Refresh/i);
+    assert.deepEqual(calls,['/map/player.txt']);
+});
+
+test('a failed map download after a saved full ranking remains a partial result on reopening',async t=>{
+    const {cache,calls,open}=await fixture(t,development,{fail:path=>path==='/map/village.txt'?429:null});
+    await action(await open(),'refresh').onclick();
+    const snapshot=await cache.read(base);
+    assert.equal(snapshot.rows[0].total,100);
+    assert.equal(snapshot.previous.loadedAt,old);
+    assert.equal(calls.at(-1),'/map/village.txt');
+    const restored=await open();
+    assert.match(warning(restored,/Full Refresh/i),/map|continent/i);
+    assert.match(report(restored),/saved|partial/i);
+});
+
+test('unreadable report storage still allows an admitted map refresh and an immediate failure warning',async t=>{
+    const {w,calls,open}=await fixture(t,library,{fail:()=>429});
+    Object.defineProperty(w,'localStorage',{get(){throw Error('storage denied');}});
+    const p=await open();
+    await action(p,'refresh-continents').onclick();
+    assert.deepEqual(calls,['/map/village.txt']);
+    warning(p,/map|continent/i);
+    assert.equal(action(p,'refresh').disabled,true);
+});
+
+test('malformed reports cannot inject warnings or interfere with restoring the saved ranking',async t=>{
+    const {w,calls,open}=await fixture(t,development);
+    for(const value of ['{',JSON.stringify({action:'full',reason:'private-debug '+base,at:stamp})]){
+        w.localStorage.setItem(key,value);
+        const p=await open();
+        assert.equal(role(p,'player-points').textContent,'30');
+        assert.ok(role(p,'refresh-warning')?.hidden);
+        assert.doesNotMatch(role(p,'settings').textContent,/private-debug|private-token/);
+        assert.equal(action(p,'refresh').disabled,false);
+    }
+    assert.deepEqual(calls,[]);
+});
+
+test('a timed-out Full Refresh sends no requests, leaves no cooldown and explains the old data on reopen',async t=>{
+    const {w,calls,open,gate,cache}=await fixture(t,development);
+    const p=await open();
+    const transaction=IDBDatabase.prototype.transaction;
+    let expire;
+    const schedule=setTimeout;
+    const timer=t.mock.method(global,'setTimeout',(fn,ms,...args)=>{
+        if(ms===3000)expire=fn;
+        return schedule(fn,ms,...args);
+    });
+    const hook=t.mock.method(IDBDatabase.prototype,'transaction',function(...args){
+        if(args[0]!=='starts'||args[1]!=='readwrite')return transaction.apply(this,args);
+        transaction.apply(this,args).objectStore('starts').get('other');
+        const pending=transaction.apply(this,args);
+        queueMicrotask(expire);
+        return pending;
+    });
+    try{await action(p,'refresh').onclick();}
+    finally{hook.mock.restore();timer.mock.restore();}
+    assert.match(report(p),/timed out.*no hourly refresh used/i);
+    assert.equal((await gate.read()).nextAllowedAt,0);
+    assert.equal((await cache.read(base)).loadedAt,old);
+    w.dispatchEvent(new w.Event('focus'));
+    await until(()=>!action(p,'refresh').disabled);
+    const restored=await open();
+    assert.match(warning(restored,/Full Refresh/i),/timed out.*no hourly refresh used/i);
+    assert.equal(action(restored,'refresh').disabled,false);
+    assert.deepEqual(calls,[]);
+});
+
+test('an unfinished attempt survives an abrupt exit without claiming a final result',async t=>{
+    const options={}, {w,open,calls}=await fixture(t,library,options);
+    const p=await open();
+    let pending;
+    options.fail=()=>{
+        pending=w.localStorage.getItem(key);
+        return 429;
+    };
+    await action(p,'refresh').onclick();
+    const final=w.localStorage.getItem(key);
+    w.localStorage.setItem(key,pending);
+    const restored=await open();
+    assert.match(warning(restored,/Full Refresh/i),/no recorded result/i);
+    w.localStorage.setItem(key,final);
+    w.dispatchEvent(new w.StorageEvent('storage',{key}));
+    assert.match(warning(restored,/Full Refresh/i),/429/);
+    assert.equal(action(restored,'refresh').disabled,true);
+    assert.equal(calls.length,1);
+});
+
+test('an ordinary failed score export retains the HTTP status without a server pause',async t=>{
+    const {open,calls}=await fixture(t,development,{fail:()=>404});
+    const p=await open();
+    await until(()=>!action(p,'quick-refresh').disabled);
+    await action(p,'quick-refresh').onclick();
+    const text=warning(await open(),/Quick Refresh/i);
+    assert.match(text,/statistics.*HTTP 404/i);
+    assert.doesNotMatch(text,/paused/i);
+    assert.deepEqual(calls,['/map/player.txt']);
+});

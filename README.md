@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.10.17 submission packet](docs/submissions/combined-daily-records-v0.10.17/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
+The [v0.10.18 submission packet](docs/submissions/combined-daily-records-v0.10.18/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
 
 ## Combined daily records
 
@@ -46,7 +46,7 @@ javascript:(async function(){if(document.getElementById('sg-combined-records')){
 
 Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
 
-This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.10.17, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.10.18, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
 
 ### Quickbar installation and use
 
@@ -70,7 +70,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel header shows **Made by Simple Geb** beside the running version, for example **Combined daily records v0.10.17**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
+The panel header shows **Made by Simple Geb** beside the running version, for example **Combined daily records v0.10.18**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
 
 Use **Update** beside the version to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -117,9 +117,13 @@ Choose the refresh that answers your question. A full collection is needed befor
 | **Map data → Refresh continents** | The public village export only | Updates continent and distance filters. The saved records and player statistics keep their dates. |
 | **Refresh today** | Up to three personal category pages | Updates your personal Today row independently of world collection. |
 
-**One world collection per hour.** Before you load rankings or refresh the world, the panel describes which data the action reads and asks for confirmation. Declining uses none of the allowance. Once a collection starts, cancelling, failing or reloading the page leaves the one-hour wait in effect. Both editions, all tabs and both village-count settings share that wait for this world.
+**One world collection per hour.** Before you load rankings or refresh the world, the panel describes which data the action reads and asks for confirmation. Declining uses none of the allowance. If IndexedDB times out before it records the start, the script aborts the pending write so it cannot use the hour later. Once the browser records the start, the one-hour wait survives cancellation, failure and reload. Both editions, all tabs and both village-count settings share that wait for this world.
 
 The countdown shows when you can start another collection. On upgrade, the script checks older saved rankings and the map once, including if you closed a previous version while its map was loading. If the browser cannot verify the last refresh, switch back to the tab or reopen the panel to retry the local check. Reaching zero never starts a request. Explicit **Refresh today** remains separate. The proposed treatment of personal reads, request volume and batching still needs reviewer confirmation.
+
+Open **Settings** for the most recent full, quick or map refresh attempt. You can see its time, last recorded step or result and a short reason, including the HTTP status when available. When you reopen a cached ranking after a failure or an unfinished attempt, a notice appears beside it. **No recorded result** can mean another tab is still working.
+
+Both editions share one summary per game origin in `localStorage`. Saving it is best effort. It excludes raw responses, player data, URLs and account details. It cannot reconstruct earlier incidents.
 
 The panel gives separate freshness information for **records**, **statistics**, **map** and **Today**. Green means collected less than an hour ago, amber means one hour to under one day, red means at least a day, and grey indicates unavailable data. These ages describe collection times in this browser. A recent Quick Refresh does not mean someone’s resource record or tribe has been checked again. Public exports can lag the game or update at different times. Relative dates such as “yesterday” refer to the full ranking's collection time.
 

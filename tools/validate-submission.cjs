@@ -338,7 +338,18 @@ async function main(){
    panel.querySelector('[data-action="clear-search"]').click();change(dom,panel.querySelector('[data-field="view"]'),'tribes');assert.equal(panel.querySelector('[data-role="continent-filter"]').hidden,true);assert.equal(panel.querySelectorAll('tbody tr').length,2);const own=panel.querySelector('tr[aria-label="Your tribe"]');assert.ok(own);assert.match(own.textContent,/Synthetic Tribe 5/);assert.match(own.cells[2].textContent,/499,694,375/); // sum over odd player IDs
    change(dom,panel.querySelector('[data-field="view"]'),'players');assert.equal(continent.value,'54');assert.equal(panel.querySelectorAll('tbody tr').length,2);
    await until(()=>!panel.querySelector('[data-action="refresh"]').disabled);panel.querySelector('[data-action="refresh"]').click();await until(()=>rankCalls===1);await until(()=>cancelledRankingRequests>0);panel.querySelector('[data-action="cancel"]').click();await until(()=>panel.querySelector('[data-action="cancel"]').hidden);assert.match(panel.textContent,/Cancelled/);assert.equal(writes,0);assert.ok(cancelledBodies>0);assert.equal((await cache.read(base)).loadedAt,stamp);assert.equal(panel.querySelectorAll('tbody tr').length,2);assert.equal(panel.querySelector('[data-action="refresh"]').disabled,true);assert.equal(panel.querySelector('[data-action="refresh-continents"]').disabled,true);
-   return {restoredRows:players,sortedAcrossPages:true,openingNetworkCalls:0,openingRankingCalls:0,openingTodayCalls:0,openingMapCalls:0,defaultRequestIntervalMs:50,defaultMaximumRequests:32,requestIntervalOptionsMs:[300,100,50,25],maximumRequestOptions:[64,32,18,6,3],cancelledRefreshWrites:writes,cancelledRankingRequests,cancelledBodies,cancellationKeepsHourlyRankingAndMapGate:true,playerView:true,tribeAggregateAndOwnMarks:true,continentAndTribeAndSearchIntersection:true,globalRankPreserved:true,continentOwnershipMarks:true};
+   panel.querySelector('[data-action="close"]').click();
+   source.mount(dom.window,backing);
+   const reopened=dom.window.document.getElementById('sg-combined-records');
+   await until(()=>reopened.querySelector('tbody tr')&&reopened.querySelector('[data-role="world-refresh"]').textContent.includes('Refresh in'));
+   const warning=reopened.querySelector('[data-role="refresh-warning"]');
+   assert.equal(warning.hidden,false);
+   assert.match(warning.textContent,/Full Refresh.*Cancelled/);
+   assert.match(reopened.querySelector('[data-role="last-refresh"]').textContent,/Full Refresh.*Cancelled/);
+   assert.equal(reopened.querySelector('[data-action="refresh"]').disabled,true);
+   assert.equal(blockedNetwork,0);
+   reopened.querySelector('[data-action="close"]').click();
+   return {restoredCancellationReason:true,restoredRows:players,sortedAcrossPages:true,openingNetworkCalls:0,openingRankingCalls:0,openingTodayCalls:0,openingMapCalls:0,defaultRequestIntervalMs:50,defaultMaximumRequests:32,requestIntervalOptionsMs:[300,100,50,25],maximumRequestOptions:[64,32,18,6,3],cancelledRefreshWrites:writes,cancelledRankingRequests,cancelledBodies,cancellationKeepsHourlyRankingAndMapGate:true,playerView:true,tribeAggregateAndOwnMarks:true,continentAndTribeAndSearchIntersection:true,globalRankPreserved:true,continentOwnershipMarks:true};
   });
  } finally {dom.window.close();}
  } finally {parserDOM.window.close();}

@@ -8,19 +8,38 @@
         // Recheck that migration once, keeping the shared start and any active wait intact.
         const marker=origin+'|legacy-checked:v2';
         const transact=(claim,signal,legacy)=>new Promise((resolve,reject)=>{
-            let request,db,settled=false;
-            const timeout=setTimeout(()=>fail(unavailable()),3000);
+            let request,db,tx,settled=false;
+            const timeout=setTimeout(()=>{
+                if(settled)return;
+                // Closing a connection lets queued transactions finish. Abort
+                // explicitly so a timed-out claim cannot spend the hour later.
+                try{tx?.abort();}
+                catch(cause){
+                    // A commit may already be final with its event still queued.
+                    // Let the actual completion or abort decide the outcome.
+                    if(cause.name==='InvalidStateError')return;
+                    fail(unavailable());return;
+                }
+                if(!claim){fail(unavailable());return;}
+                const reason=error('World refresh storage timed out. No world refresh started. Refocus this tab or reopen the panel to retry.','WORLD_REFRESH_STORAGE');
+                reason.preStartTimeout=true;
+                fail(reason);
+            },3000);
             const fail=reason=>{if(settled)return;settled=true;clearTimeout(timeout);db?.close();reject(reason);};
             try{if(!window.indexedDB)throw unavailable();request=window.indexedDB.open('sg-combined-records:world-refresh:v1',1);}catch{fail(unavailable());return;}
-            request.onupgradeneeded=()=>{request.result.createObjectStore('starts');};
+            request.onupgradeneeded=()=>{
+                if(settled){request.transaction?.abort();return;}
+                request.result.createObjectStore('starts');
+            };
             request.onerror=()=>fail(unavailable());request.onblocked=()=>fail(unavailable());
             request.onsuccess=()=>{
                 db=request.result;if(settled){db.close();return;}
-                let tx,result,denial;
+                let result,denial;
                 try{
                     tx=db.transaction('starts',claim||legacy!==undefined?'readwrite':'readonly');
                     const store=tx.objectStore('starts'),checked=store.get(marker),read=store.get(origin);
                     read.onsuccess=()=>{
+                        if(settled)return;
                         if(claim&&signal?.aborted){denial=error('World refresh cancelled.','ABORT_ERR');return;}
                         const now=clock(),saved=read.result;
                         // Corrupt persisted state must not silently admit a collection.

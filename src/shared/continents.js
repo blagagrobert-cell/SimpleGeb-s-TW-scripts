@@ -92,7 +92,7 @@
             let text='';
             try{
                 continentAborted(controller.signal);
-                if(requestsPaused(response))throw responseFailure(response,'Map export');
+                if(requestsPaused(response)||response.status>=400)throw responseFailure(response,'Map export');
                 if(!response.ok || response.status!==200 || response.headers?.get('content-range') || response.redirected || !response.url || new URL(response.url).href!==target.href ||
                     /html/i.test(response.headers?.get('content-type')||'')) throw new Error('Invalid map export response.');
                 const length=response.headers?.get('content-length');

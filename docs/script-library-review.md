@@ -2,7 +2,7 @@
 
 ## Identity and status
 
-Simple Geb prepared [Combined daily records v0.10.17](submissions/combined-daily-records-v0.10.17/README.md) on `codex/combined-records` for review. The panel header displays **Made by Simple Geb** beside the version. The packet identifies the exact `scripts/library/combined-records.js` commit and SHA-256. Preparing it leaves `acceptance` and `live` unchanged. The author has yet to submit the candidate for approval.
+Simple Geb prepared [Combined daily records v0.10.18](submissions/combined-daily-records-v0.10.18/README.md) on `codex/combined-records` for review. The panel header displays **Made by Simple Geb** beside the version. The packet identifies the exact `scripts/library/combined-records.js` commit and SHA-256. Preparing it leaves `acceptance` and `live` unchanged. The author has yet to submit the candidate for approval.
 
 Shared modules and explicit edition entries under `src/` generate both standalone scripts. Use the Library file for submission. The development file `scripts/combined-records.js` includes a hosted launcher and Update feature for testing.
 
@@ -32,9 +32,9 @@ The **Within distance** checkbox starts off and uses the active village as the c
 
 **The proposed default is 50 ms between starts and up to 32 simultaneous requests.** The game team has yet to confirm any numerical per-request limits. Both editions enforce global start spacing and count each response body against the selected concurrency limit.
 
-The **Script Library Rules** observed on Beta zz1 on 3 December 2026 prohibit world-data collection more than once per hour. Both editions share one persistent hourly allowance in the browser for the current origin. This covers Load rankings, Full Refresh, Quick Refresh and map-only refreshes in both village-count modes. A committed start counts even if the operation fails or is cancelled. IndexedDB serializes competing starts across tabs and reloads. Missing or invalid gate storage prevents world collection. The countdown never triggers requests. The browser rechecks the allowance locally on focus and uses BroadcastChannel where available to coordinate same-world panels.
+The **Script Library Rules** observed on Beta zz1 on 3 December 2026 prohibit world-data collection more than once per hour. Both editions share one persistent hourly allowance in the browser for the current origin. This covers Load rankings, Full Refresh, Quick Refresh and map-only refreshes in both village-count modes. A timeout aborts a pending IndexedDB transaction so it cannot record a start later. A committed start counts even if the operation fails or is cancelled. IndexedDB serializes competing starts across tabs and reloads. Missing or invalid gate storage prevents world collection. The countdown never triggers requests. The browser rechecks the allowance locally on focus and uses BroadcastChannel where available to coordinate same-world panels.
 
-Before a collection, the player confirms its scope and the one-hour cost. Declining consumes no allowance. Quick Refresh checks the selected village-count mode and current saved roster before starting the hour. The upgrade check uses both saved ranking modes and the map to carry forward the remaining wait. It rechecks the previous version’s migration once. Closing the panel while the map loads cannot erase that wait. A failed storage check blocks world collection until a successful local retry on focus or reopening.
+Before a collection, the player confirms its scope and the one-hour cost. Declining consumes no allowance. Quick Refresh checks the selected village-count mode and current saved roster before starting the hour. The upgrade check uses both saved ranking modes and the map to carry forward the remaining wait. It rechecks older migration markers from v0.10.16 once. Closing the panel while the map loads cannot erase that wait. A failed storage check blocks world collection until a successful local retry on focus or reopening.
 
 Library controls offer intervals of **300/100/50/25 ms** and request caps of **64/32/18/6/3**, ordered high to low and defaulting to **50 ms/32 requests**. Saved valid per-world Library preferences take precedence. The hard concurrency ceiling is 64; the job uses the selected pace and cap without changing completeness checks.
 
@@ -60,6 +60,8 @@ The preference namespace is `sg-combined-records:library-settings:v1:`. Shared s
 Names and record details render as text; remaining native tooltip integration escapes HTML. Private saved game HTML is development input and is excluded from Git. Fixtures use synthetic records. Do not include account credentials or session/village/sitter URLs in the submission package.
 
 ## Local storage and accuracy
+
+**Settings** shows the last full, quick or map refresh attempt. Both editions share one best-effort `localStorage` entry per game origin with the time, operation, last step or outcome and safe reason codes, including HTTP status when available. It excludes raw responses, player data, URLs and account details. A restored ranking also flags failures or missing results. Another tab may still be working. Reading the summary makes no requests.
 
 IndexedDB stores complete public snapshots and a compact history by world origin and village-count setting. The two latest full snapshots retain public player and tribe IDs, names, records, available scores and collection times. Older observations use compact numeric data for comparisons. Quick observations preserve player IDs and statistics separately from the full rankings. Profile URLs are rebuilt from the current page. The public history excludes personal Today values, session context and URLs.
 

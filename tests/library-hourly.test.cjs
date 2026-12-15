@@ -1,5 +1,5 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const {IDBFactory}=require('fake-indexeddb'),{JSDOM}=require('jsdom');
+const {IDBFactory,IDBDatabase}=require('fake-indexeddb'),{JSDOM}=require('jsdom');
 const library=require('../scripts/library/combined-records.js'),development=require('../scripts/combined-records.js');
 const base='https://zz1.tribalwars.works/game.php?screen=ranking&mode=in_a_day',hour=3600000;
 const surface=indexedDB=>({location:{href:base},indexedDB});
@@ -129,12 +129,64 @@ test('unavailable storage fails closed, aborted admission does not start, develo
  await assert.rejects(gate.claim({signal:controller.signal}),{code:'ABORT_ERR'});assert.equal((await gate.read()).nextAllowedAt,0);
  await assert.rejects(development.createWorldRefreshGate(surface(undefined)).claim(),{code:'WORLD_REFRESH_STORAGE'});
 });
-test('corrupt persisted timestamps fail closed and stalled storage times out',async()=>{
+test('corrupt persisted timestamps fail closed and stalled storage times out',async t=>{
  const indexedDB=new IDBFactory();
  const db=await new Promise((resolve,reject)=>{const request=indexedDB.open('sg-combined-records:world-refresh:v1',1);request.onupgradeneeded=()=>request.result.createObjectStore('starts');request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});
  await new Promise(resolve=>{const tx=db.transaction('starts','readwrite');tx.objectStore('starts').put(Number.MAX_SAFE_INTEGER,new URL(base).origin);tx.oncomplete=resolve;});db.close();
  const gate=library.createWorldRefreshGate(surface(indexedDB));await assert.rejects(gate.read(),{code:'WORLD_REFRESH_STORAGE'});await assert.rejects(gate.claim(),{code:'WORLD_REFRESH_STORAGE'});
- await assert.rejects(library.createWorldRefreshGate(surface({open:()=>({})})).claim(),{code:'WORLD_REFRESH_STORAGE'});
+ t.mock.timers.enable({apis:['setTimeout']});
+ const late={};
+ const pending=library.createWorldRefreshGate(surface({open:()=>late})).claim();
+ t.mock.timers.tick(3000);
+ await assert.rejects(pending,{code:'WORLD_REFRESH_STORAGE',preStartTimeout:true});
+ let closed=false;
+ late.result={close(){closed=true;},transaction(){assert.fail('late open cannot start a claim');}};
+ late.onsuccess();
+ assert.equal(closed,true);
+});
+
+// Fire the deadline at a fixed transaction stage. fake-indexeddb handles
+// locking, rollback and commit while the test controls the timeout.
+for(const phase of ['queued','writing','committed'])test('hourly timeout while the claim is '+phase,async t=>{
+ const indexedDB=new IDBFactory(),gate=library.createWorldRefreshGate(surface(indexedDB),hour,()=>1000);
+ const other=development.createWorldRefreshGate(surface(indexedDB),hour,()=>1000);
+ await gate.read();
+ t.mock.timers.enable({apis:['setTimeout']});
+ const transaction=IDBDatabase.prototype.transaction;
+ let armed=true,deadlines=0;
+ const expire=()=>{deadlines++;t.mock.timers.tick(3000);};
+ t.mock.method(IDBDatabase.prototype,'transaction',function(...args){
+  if(!armed||args[0]!=='starts'||args[1]!=='readwrite')return transaction.apply(this,args);
+  armed=false;
+  if(phase==='queued')transaction.apply(this,args).objectStore('starts').get('other');
+  const tx=transaction.apply(this,args);
+  if(phase==='queued')queueMicrotask(expire);
+  else if(phase==='writing'){
+   const store=tx.objectStore('starts'),put=store.put.bind(store);
+   t.mock.method(store,'put',(value,key)=>{
+    const request=put(value,key);
+    // The start has been written, but the marker is still pending.
+    if(key===new URL(base).origin)request.addEventListener('success',expire);
+    return request;
+   });
+  }else{
+   // Before the gate's completion handler runs, abort already throws InvalidStateError.
+   tx.addEventListener('complete',expire);
+  }
+  return tx;
+ });
+ const [outcome]=await Promise.allSettled([gate.claim()]);
+ assert.equal(deadlines,1);
+ if(phase==='committed'){
+  assert.deepEqual(outcome,{status:'fulfilled',value:{nextAllowedAt:1000+hour}});
+  await assert.rejects(other.claim(),{code:'WORLD_REFRESH_COOLDOWN'});
+ }else{
+  assert.equal(outcome.status,'rejected');
+  assert.equal((await other.read()).nextAllowedAt,0,'no late claim or partial write survives');
+  assert.equal(outcome.reason.code,'WORLD_REFRESH_STORAGE');
+  assert.equal(outcome.reason.preStartTimeout,true);
+  assert.deepEqual(await other.claim(),{nextAllowedAt:1000+hour});
+ }
 });
 function panelFixture(indexedDB,loader,continentLoader,read=async()=>null){
  const dom=new JSDOM('<div id="content_value"></div><table id="in_a_day_ranking_table"></table>',{url:base});dom.window.indexedDB=indexedDB;dom.window.confirm=()=>true;
