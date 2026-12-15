@@ -21,6 +21,16 @@
         return date.toISOString().slice(0,10);
     }
 
+    const personalFields=['scavenge','loot','villages'];
+    const validPersonalTime=time=>typeof time==='string'&&/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(time);
+    function personalTimeRange(serverTimes){
+        const times=personalFields.map(key=>serverTimes[key]).sort();
+        return times[0]===times[2]?times[0]:times[0]+'–'+times[2];
+    }
+    // Older rows only carry the aggregate range. Its end is the latest
+    // possible observation time for any one of the three categories.
+    const personalTime=(row,key)=>row.serverTimes?.[key]??row.time.slice(-8);
+
     // One personal row per player and world. Never store names, navigation
     // context, computed percentages or the values observed on a single page.
     function createTodayCache(window,world) {
@@ -38,11 +48,16 @@
             const timestamp=Date.parse(date+'T00:00:00Z');
             if(!Number.isFinite(timestamp)||timestamp<0||new Date(timestamp).toISOString().slice(0,10)!==date)return null;
             const times=time.split('–');
-            if(times.length>2||times.some(t=>!/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(t))||times[0]>times.at(-1))return null;
+            if(times.length>2||!times.every(validPersonalTime)||times[0]>times.at(-1))return null;
+            let serverTimes;
+            if(value.serverTimes!==undefined){
+                serverTimes=Object.fromEntries(personalFields.map(key=>[key,value.serverTimes?.[key]]));
+                if(!Object.values(serverTimes).every(validPersonalTime)||personalTimeRange(serverTimes)!==time)return null;
+            }
             const total=scavenge+loot;
             if(![scavenge,loot,villages,total].every(validSnapshotScore)||
                 !Number.isSafeInteger(readAt)||readAt<=0||readAt>Date.now())return null;
-            return {date,time,scavenge,loot,villages,total,readAt};
+            return {date,time,scavenge,loot,villages,total,readAt,serverTimes};
         }
         // Check the whole saved timestamp before applying this tab's day filter.
         // A tab with yesterday's clock must not overwrite a newer tab's scores.
@@ -65,13 +80,15 @@
         function save(data,readAt){
             try{
                 if(!eligible()||data.pageOnly||data.mixed||data.cached)return 'unavailable';
-                const reading=normalize({...data,readAt});
+                const reading=normalize({...data,readAt,serverTimes:data.serverTimes});
                 if(!reading||reading.date!==serverDay(window.document)||data.total!==reading.total)return 'unavailable';
                 const previous=stored();
-                if(previous&&(previous.date>reading.date||
-                    previous.date===reading.date&&previous.time.slice(-8)>reading.time.slice(-8)))return 'superseded';
-                const {date,time,scavenge,loot,villages}=reading;
-                window.localStorage.setItem(key,JSON.stringify({date,time,scavenge,loot,villages,readAt}));
+                // A slow last response must not authorize stale scores from earlier
+                // pages to replace a newer complete reading saved by another tab.
+                if(previous&&(previous.date>reading.date||previous.date===reading.date&&
+                    personalFields.some(key=>personalTime(previous,key)>personalTime(reading,key))))return 'superseded';
+                const {date,time,scavenge,loot,villages,serverTimes}=reading;
+                window.localStorage.setItem(key,JSON.stringify({date,time,scavenge,loot,villages,readAt,serverTimes}));
                 return 'saved';
             }catch{return 'unavailable';}
         }
@@ -162,8 +179,10 @@
         if(scavenge.date!==loot.date||scavenge.date!==villages.date)throw new Error('Today values unavailable: server day changed between reads. Refresh today again.');
         const total=scavenge.value+loot.value;
         if(!Number.isSafeInteger(total))throw new Error('Today resource total exceeds the supported integer range.');
-        const times=[scavenge.time,loot.time,villages.time].sort();
-        return {scavenge:scavenge.value,loot:loot.value,villages:villages.value,total,date:scavenge.date,time:times[0]===times[2]?times[0]:times[0]+'–'+times[2]};
+        const serverTimes={scavenge:scavenge.time,loot:loot.time,villages:villages.time};
+        const row={scavenge:scavenge.value,loot:loot.value,villages:villages.value,total,date:scavenge.date,time:personalTimeRange(serverTimes)};
+        // Preserve the enumerable shape of the standalone reader's public result.
+        return Object.defineProperty(row,'serverTimes',{value:serverTimes});
     }
     async function loadPersonalToday(options) {
         const {url,fetch:fetchPage,parseHTML,signal,initialValues,clock=()=>performance.now(),wait=pause,delay:requestedDelay=300}=options;

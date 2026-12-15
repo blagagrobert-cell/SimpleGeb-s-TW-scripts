@@ -39,7 +39,7 @@ function sortRanking(panel,key,direction){
 const recordDates={scavenge:'01.12.2026',loot_res:'02.12.2026',loot_vil:'03.12.2026'};
 function smallRanking(type,offset,count,next,defect){
  const records=Array.from({length:count},(_,i)=>{
-  const id=offset+i+1,rank=defect==='rank gap'&&i===1?id+1:id;
+  const id=offset+i+1,rank=defect==='tied probe'?offset+1:defect==='rank gap'&&i===1?id+1:id;
   return `<tr><td>${rank}</td><td><a href="?screen=info_player&id=${id}">Player ${id}</a></td><td></td><td>${100-id}</td><td>${recordDates[type]}</td></tr>`;
  }).join('');
  const rows=defect==='notice'?'<tr><td colspan="5">Temporarily unavailable</td></tr>':defect==='empty'?'':records;
@@ -248,13 +248,18 @@ async function main(){
  try {
  await check('Library points, opponents defeated, snapshot changes, shared hourly collection and local restore',()=>checkPlayerScores(source,candidate.requestProfile.worldExports));
  await check('Library rejects interrupted rankings before publishing totals',async()=>{
-  const defects={notice:/Unsupported ranking row/i,empty:/Incomplete ranking/i,'invalid offset':/Invalid ranking navigation offset/i,'rank gap':/ranking.*(gap|position)/i};
+  const defects={notice:/Unsupported ranking row/i,empty:/Incomplete ranking/i,'tied probe':/Incomplete ranking.*probe offset=8/i,'invalid offset':/Invalid ranking navigation offset/i,'rank gap':/ranking.*(gap|position)/i};
   for(const [defect,message] of Object.entries(defects)){
    const sim=scheduler(),offsets=[];
    const job=source.loadRankings({url:base,includeVillages:false,delay:50,concurrency:32,clock:sim.clock,wait:sim.wait,parseHTML,fetch:async url=>{
     const params=new URL(url).searchParams,type=params.get('type'),offset=Number(params.get('offset'));
     if(type==='scavenge')offsets.push(offset);
-    const html=smallRanking(type,offset,2,offset<8?offset+2:null,type==='scavenge'&&offset===6?defect:null);
+    let issue=null;
+    if(type==='scavenge'){
+     if(offset===6)issue=defect==='tied probe'?'empty':defect;
+     if(offset===8&&defect==='tied probe')issue=defect;
+    }
+    const html=smallRanking(type,offset,2,offset<8?offset+2:null,issue);
     return {ok:true,url,text:async()=>html};
    }});
    await assert.rejects(sim.drive(job),message);

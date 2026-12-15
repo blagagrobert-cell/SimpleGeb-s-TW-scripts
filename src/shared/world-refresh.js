@@ -4,7 +4,9 @@
         const error=(message,code,nextAllowedAt)=>Object.assign(new Error(message),{code,nextAllowedAt});
         const unavailable=()=>error('World refresh storage is unavailable. Enable IndexedDB to collect world data; cached rankings and Refresh today remain available.','WORLD_REFRESH_STORAGE');
         const origin=new URL(window.location.href).origin;
-        const marker=origin+'|legacy-checked';
+        // v0.10.16 could mark a missing map as checked after a timeout or early close.
+        // Recheck that migration once, keeping the shared start and any active wait intact.
+        const marker=origin+'|legacy-checked:v2';
         const transact=(claim,signal,legacy)=>new Promise((resolve,reject)=>{
             let request,db,settled=false;
             const timeout=setTimeout(()=>fail(unavailable()),3000);
@@ -46,7 +48,14 @@
         if(!interval)return {read:async()=>({nextAllowedAt:0}),claim:async()=>({nextAllowedAt:0})};
         async function read(legacyTime){
             let state=await transact(false);
-            if(!state.checked&&legacyTime)state=await transact(false,undefined,await legacyTime());
+            if(!state.checked&&legacyTime){
+                let legacy;
+                try{legacy=await legacyTime();}catch{/* Unreadable history is different from empty history. */}
+                if(!Number.isSafeInteger(legacy)||legacy<0||Number.isNaN(new Date(legacy+interval).getTime())){
+                    throw error('Could not verify the last world refresh. Refocus this tab or reopen the panel to retry.','WORLD_REFRESH_STORAGE');
+                }
+                state=await transact(false,undefined,legacy);
+            }
             return {nextAllowedAt:state.nextAllowedAt};
         }
         return {read,claim:({signal}={})=>transact(true,signal)};

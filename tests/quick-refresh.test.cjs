@@ -48,7 +48,7 @@ function open(t,source,indexedDB=new IDBFactory(),options={}){
  };
  const cache=source.createRankingCache(w);
  const mount=()=>{
-  source.mount(w,cache);
+  source.mount(w,cache,options.loader);
   return w.document.getElementById('sg-combined-records');
  };
  t.after(()=>{w.document.querySelector('[data-action=close]')?.click();w.close();});
@@ -239,6 +239,109 @@ test('a same-world notification switches a fallback view to the selected mode',a
  assert.equal(action(p,'quick-refresh').disabled,false);
  assert.deepEqual(calls,[]);
 });
+test('a cleanup for either mode cannot replace a fresher unsaved ranking',async t=>{
+ t.mock.method(Date,'now',()=>stamp+2*hour);
+ const ctx=open(t,development,new IDBFactory(),{loader:async()=>[row(152)]});
+ let channel;
+ ctx.w.BroadcastChannel=class{
+  constructor(){channel=this;}
+  postMessage(){}
+  close(){}
+ };
+ await seed(ctx.cache);
+ const p=ctx.mount();
+ await until(()=>!action(p,'refresh').disabled&&!action(p,'refresh').hidden);
+ ctx.cache.write=async()=>{throw Error('Storage quota reached');};
+ await action(p,'refresh').onclick();
+ const points=()=>p.querySelector('[data-role=player-points]').firstChild.textContent;
+ assert.equal(points(),'152');
+ await ctx.cache.clearHistory(base,{includeVillages:true,fullLoadedAt:stamp});
+ const reads=[],readCache=ctx.cache.read;
+ ctx.cache.read=(...args)=>{
+  const pending=readCache(...args);
+  reads.push(pending);return pending;
+ };
+ channel.onmessage({data:'cleanup:resources'});
+ assert.equal(reads.length,0);
+ for(const data of ['cleanup:villages','cleanup']){
+  channel.onmessage({data});
+  assert.equal(reads.length,1);
+  await reads.pop();
+  assert.equal(points(),'152');
+  assert.equal(read(p,'total-change'),'+52','the saved full baseline is retained');
+ }
+ assert.match(read(p,'snapshot'),/Not saved/);
+});
+test('a cleanup refreshes the displayed mode even if a different mode is selected but unavailable',async t=>{
+ const db=new IDBFactory(),first=open(t,development,db,{sync:true}),second=open(t,library,db,{sync:true});
+ await seed(first.cache);
+ const p=first.mount(),other=second.mount();
+ for(const panel of [p,other])panel.querySelector('[data-role=settings]').open=true;
+ await until(()=>!action(other,'clear-history').disabled&&read(p,'local-storage').includes('4 readings'));
+ assert.equal(read(p,'total-change'),'+10');
+ field(p,'include-villages').click();
+ await action(other,'clear-history').onclick();
+ await until(()=>read(p,'local-storage').includes('1 reading'));
+ assert.equal(read(p,'total-change'),undefined);
+ assert.ok(!field(p,'include-villages').checked);
+ assert.ok(action(p,'quick-refresh').disabled);
+ assert.deepEqual([...first.calls,...second.calls],[]);
+});
+test('a committed cleanup invalidates displayed deltas even when cache readback fails',async t=>{
+ const {cache,mount}=open(t,library);
+ await seed(cache);
+ const p=mount();
+ p.querySelector('[data-role=settings]').open=true;
+ await until(()=>!action(p,'clear-history').disabled);
+ assert.equal(read(p,'total-change'),'+10');
+ const readCache=cache.read;
+ cache.read=async()=>{throw Error('Read failed');};
+ await action(p,'clear-history').onclick();
+ assert.equal((await readCache(base)).previous,undefined);
+ assert.equal(read(p,'total-change'),undefined);
+ await until(()=>read(p,'local-storage').includes('1 reading'));
+ assert.ok(action(p,'clear-history').disabled);
+});
+test('last-full statistics require comparable scores in the underlying full snapshot',async t=>{
+ for(const overlay of [true,false]){
+  const {cache,mount}=open(t,library);
+  const old=row(35);
+  for(const field of ['points','oda','odd','ods','odTotal'])old[field]=null;
+  await cache.write(base,[old],stamp-day,{complete:true});
+  if(overlay)await cache.writeQuick(base,[row(55)],stamp,{fullLoadedAt:stamp-day});
+  else await cache.write(base,[row(55)],stamp,{complete:true});
+  const p=mount();
+  p.querySelector('[data-role=record-info]').open=true;
+  const dates=()=>p.querySelectorAll('[data-role=periods] span');
+  await until(()=>dates().length===12);
+  assert.equal(dates()[2].textContent,'Unavailable');
+  assert.equal(read(p,'points-change'),undefined);
+  assert.equal(read(p,'total-change'),overlay?undefined:'+20');
+  action(p,'close').click();
+ }
+});
+test('changing pages can restore the wider layout after a page of wider scores',async t=>{
+ const {cache,mount,w}=open(t,development);
+ const rows=Array.from({length:26},(_,i)=>({...row(100-i),id:String(i+1)}));
+ await cache.write(base,rows,stamp,{complete:true});
+ Object.defineProperties(w.HTMLElement.prototype,{
+  clientWidth:{configurable:true,get(){return this.dataset.role==='ranking-scroll'?704:0;}},
+  scrollWidth:{configurable:true,get(){
+   if(this.dataset.role!=='ranking-scroll')return 0;
+   const table=this.querySelector('table');
+   if(table.dataset.fit==='stack')return 704;
+   return table.tBodies[0].rows.length===1?760:700;
+  }}
+ });
+ const p=mount();await until(()=>!action(p,'quick-refresh').disabled);
+ const table=p.querySelector('[data-role=ranking-table]');
+ assert.equal(table.dataset.fit,undefined);
+ action(p,'next').click();assert.equal(table.dataset.fit,'stack');
+ action(p,'previous').click();
+ assert.equal(table.dataset.fit,undefined);assert.equal(table.tHead.hidden,false);
+ assert.equal(table,p.querySelector('[data-role=ranking-table]'));
+});
+
 test('layout wraps percentages before stacking, keeps every score and restores headings on resize',async t=>{
  const {cache,mount,w,calls}=open(t,development);
  let width=804,measure;

@@ -166,6 +166,130 @@ test('a late response cannot publish under a changed player or sitter context',a
  }
 });
 
+function timedReading(scavenge,scavengeTime,lootTime,villagesTime){
+ const initialValues=new Map([
+  ['scavenge',scavenge,scavengeTime],['loot_res',110,lootTime],['loot_vil',0,villagesTime]
+ ].map(([type,value,time])=>[type,{type,value,time,date:scores.date}]));
+ return library.loadPersonalToday({url:base,initialValues,fetch:()=>{throw Error('Unexpected request');}});
+}
+
+test('same-day updates compare the relevant personal timestamp during collection and after reopening',async t=>{
+ const reading=await timedReading(40,'09:17:01','09:17:02','09:17:08');
+ let resolve;
+ const options={result:new Promise(done=>{resolve=done;})};
+ const f=fixture(t,library,options);
+ let p=f.mount();
+ const loading=act(p,'refresh-today').onclick();
+ const time=f.w.document.getElementById('serverTime'),score=f.w.document.querySelector('#content_value > p b');
+ time.textContent='09:17:04';score.textContent='48';await tick();
+ resolve(reading);await loading;
+ assert.deepEqual(values(p),['158','110','0','48']);
+ assert.match(status(p),/Server.*page.*09:17:02–09:17:08/);
+ const store=f.w.localStorage,key=store.key(0),saved=store.getItem(key);
+ assert.equal(JSON.parse(saved).scavenge,40,'the overlay is display-only');
+ f.close();p=f.mount(development);
+ assert.deepEqual(values(p),['150','110','0','40']);
+ time.textContent='09:17:06';score.textContent='49';await tick();
+ assert.deepEqual(values(p),['159','110','0','49']);
+ assert.equal(store.getItem(key),saved);
+});
+
+test('one delayed category cannot roll back a newer saved category in another tab',async t=>{
+ let finish;
+ const options={result:new Promise(done=>{finish=done;})};
+ const f=fixture(t,development,options),p=f.mount();
+ const loading=act(p,'refresh-today').onclick();
+ const other=fixture(t,library,{result:await timedReading(62,'09:17:03','09:17:04','09:17:05')});
+ await act(other.mount(),'refresh-today').onclick();
+ const store=other.w.localStorage,key=store.key(0),saved=store.getItem(key);
+ f.w.localStorage.setItem(key,saved);
+ finish(await timedReading(40,'09:17:01','09:17:06','09:17:08'));
+ await loading;
+ assert.deepEqual(values(p),['172','110','0','62']);
+ assert.match(status(p),/Cached.*09:17:03–09:17:05/);
+ assert.equal(f.w.localStorage.getItem(key),saved);
+});
+
+test('legacy personal ranges remain usable while inconsistent category times fail closed',async t=>{
+ const f=fixture(t,library),key='sg-combined-records:today:v1:en1:42';
+ const legacy={...scores,readAt:Date.now()};
+ f.w.localStorage.setItem(key,JSON.stringify(legacy));
+ assert.deepEqual(values(f.mount()),['150','110','0','40']);f.close();
+ for(const serverTimes of [null,{}, {scavenge:'09:05:00',loot:'09:05:03',villages:'25:00:00'},
+  {scavenge:'09:05:00',loot:'09:05:03',villages:'09:10:00'}]){
+  f.w.localStorage.setItem(key,JSON.stringify({...legacy,serverTimes}));
+  assert.equal(values(f.mount())[0],'—');f.close();
+ }
+});
+
+test('a rejected abort after Cancel does not clear a newer queued native score',async t=>{
+ let reject;
+ const options={result:new Promise((_,no)=>{reject=no;})};
+ const f=fixture(t,library,options),p=f.mount();
+ const loading=act(p,'refresh-today').onclick();
+ f.w.document.querySelector('#content_value > p b').textContent='43';await tick();
+ act(p,'cancel').click();
+ assert.equal(values(p)[3],'43');
+ reject(Error('Aborted'));await loading;
+ assert.equal(values(p)[3],'43');
+ assert.match(status(p),/cancelled/i);
+ assert.equal(f.w.localStorage.length,0);
+});
+
+test('an idle account change clears the visible personal row and prevents requests until reload',async t=>{
+ for(const change of [f=>{f.w.game_data.player={id:43,name:'Other'};},f=>{f.w.history.replaceState({},'',base+'&t=89');}]){
+  const f=fixture(t,development),p=f.mount();
+  await act(p,'refresh-today').onclick();
+  assert.deepEqual(values(p),['150','110','0','40']);
+  change(f);f.w.dispatchEvent(new f.w.Event('focus'));
+  for(let i=0;i<100&&!act(p,'refresh-today').disabled;i++)await tick();
+  assert.deepEqual(values(p),['—','—','—','—']);
+  assert.equal(p.querySelector('[data-role=personal-today] a'),null);
+  assert.match(status(p),/context changed/i);
+  assert.equal(act(p,'refresh-today').disabled,true);
+  await act(p,'refresh-today').onclick();
+  assert.deepEqual(f.calls,['today']);
+ }
+});
+
+test('switching account or sitter between launches cannot relabel a previous native score',async t=>{
+ for(const change of [f=>{f.w.game_data.player.id=43;},f=>{f.w.history.replaceState({},'',base+'&t=89');}]){
+  const f=fixture(t,library);
+  assert.equal(values(f.mount())[3],'5');
+  f.close();change(f);
+  const p=f.mount(development);
+  assert.deepEqual(values(p),['—','—','—','—']);
+  f.w.document.querySelector('#content_value > p b').textContent='9';await tick();
+  assert.deepEqual(values(p),['—','—','—','9']);
+  assert.deepEqual(f.calls,[]);
+  assert.equal(f.w.localStorage.length,0);
+ }
+});
+
+test('resource-only loads skip the extra personal village read after an identity change',async t=>{
+ for(const switchAfterPages of [false,true]){
+  let loaded=false;
+  const f=fixture(t,library,{loader:async opts=>{
+   loaded=true;
+   if(!switchAfterPages)f.w.game_data.player.id=43;
+   for(const [type,score] of [['scavenge',21],['loot_res',11]]){
+    const doc=new JSDOM(native(type,score));
+    opts.onFirstPage({type,document:doc.window.document});doc.window.close();
+   }
+   if(switchAfterPages)f.w.game_data.player.id=43;
+   return [];
+  }}),p=f.mount();
+  p.querySelector('[data-field=include-villages]').checked=false;
+  for(let i=0;i<100&&act(p,'load').disabled;i++)await tick();
+  await act(p,'load').onclick();
+  assert.equal(loaded,true);
+  assert.equal(f.calls.includes('today'),false);
+  assert.deepEqual(values(p),['—','—','—','—']);
+  assert.match(status(p),/context changed/i);
+  assert.equal(f.w.localStorage.getItem('sg-combined-records:today:v1:en1:42'),null);
+ }
+});
+
 test('only newer same-day native changes during Refresh today overlay the complete result',async t=>{
  for(const outcome of ['success','failure','no cache','older','midnight']){
   const options={},f=fixture(t,library,options),p=f.mount();

@@ -59,6 +59,26 @@ test('native label and paragraph replacements remain observable without reading 
     assert.equal(parts.length,4);
 });
 
+test('a replaced score paragraph can pass through a placeholder and resume validated updates',async t=>{
+    const {watch,find,parts,panel}=page(t);
+    const stop=watch();
+    find('select + p').outerHTML='<p>My score today: <b>...</b></p>';
+    await tick();
+    panel.append('Updating...');
+    find('#serverTime').textContent='9:01:31';
+    await tick();
+    assert.equal(parts.length,1);
+    find('select + p b').textContent='1250';
+    await tick();
+    find('select + p b').textContent='1300';
+    await tick();
+    assert.deepEqual(parts.map(({value})=>value),[1200,1250,1300]);
+    stop();
+    find('select + p b').textContent='1400';
+    await tick();
+    assert.equal(parts.length,3);
+});
+
 test('fetched and passive readings share the same visible score validation',t=>{
     for(const markup of ['<b hidden>1</b>','<b>1<span hidden>99</span></b>','<b>1<span aria-hidden="true">99</span></b>',
         '<b>1<span style="display:none">99</span></b>','<b><a href="#">2</a></b>','<b>3<button>2</button></b>']){

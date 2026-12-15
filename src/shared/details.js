@@ -3,16 +3,28 @@
     function observeNativeLabel(window,panel,read) {
         let label=panel.isConnected&&read();
         if(!label||!window.MutationObserver)return ()=>{};
+        let parent=label.parentNode;
         const observer=new window.MutationObserver(records=>{
             if(!panel.isConnected){observer.disconnect();return;}
             if(label.isConnected&&!records.some(record=>label.contains(record.target)))return;
-            const replacement=read();
+            let replacement=read();
+            // A replacement may first contain a loading placeholder. Follow its
+            // text, but only the normal validated reader can publish a score.
+            if(!replacement&&!label.isConnected){
+                for(const record of records){
+                    if(record.target!==parent)continue;
+                    replacement=[...record.addedNodes].find(node=>node.parentNode===parent&&
+                        node.nodeName===label.nodeName&&!panel.contains(node));
+                    if(replacement)break;
+                }
+            }
             if(replacement&&label!==replacement){label=replacement;connect();}
         });
         function connect(){
             observer.disconnect();
             observer.observe(label,{subtree:true,characterData:true,childList:true});
-            observer.observe(label.parentNode,{childList:true});
+            parent=label.parentNode;
+            observer.observe(parent,{childList:true});
             observer.observe(panel.parentNode,{childList:true});
         }
         connect();

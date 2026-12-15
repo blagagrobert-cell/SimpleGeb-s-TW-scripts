@@ -26,7 +26,7 @@ test('hourly starts persist across instances, modes, failures and exact deadline
  now+=hour-1;await assert.rejects(gate().claim(),{code:'WORLD_REFRESH_COOLDOWN'});
  now++;assert.deepEqual(await gate().claim(),{nextAllowedAt:now+hour});
 });
-test('an expired pre-upgrade marker checks for recent world data once, including across tabs',async()=>{
+test('an expired start with an unreliable v0.10.16 marker rechecks legacy data once across tabs',async()=>{
  const indexedDB=new IDBFactory(),now=Date.now();
  const db=await new Promise((resolve,reject)=>{
   const req=indexedDB.open('sg-combined-records:world-refresh:v1',1);
@@ -36,6 +36,7 @@ test('an expired pre-upgrade marker checks for recent world data once, including
  await new Promise((resolve,reject)=>{
   const tx=db.transaction('starts','readwrite');
   tx.objectStore('starts').put(now-24*hour,new URL(base).origin);
+  tx.objectStore('starts').put(true,new URL(base).origin+'|legacy-checked');
   tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);
  });
  db.close();
@@ -45,6 +46,74 @@ test('an expired pre-upgrade marker checks for recent world data once, including
  for(let i=0;i<3;i++)assert.equal((await gate().read(last)).nextAllowedAt,now+5*hour/6);
  assert.equal(calls,1);
  await assert.rejects(gate().claim(),{code:'WORLD_REFRESH_COOLDOWN'});
+});
+
+function legacyPanel(t,indexedDB,readMap){
+ const dom=new JSDOM('<div id="content_value"></div>',{url:base});
+ const w=dom.window;
+ w.indexedDB=indexedDB;
+ t.after(()=>w.close());
+ let checks=0;
+ const cache=library.createRankingCache(w);
+ cache.lastFullCollection=async()=>{checks++;return Date.now()-4*hour;};
+ library.mount(w,cache,undefined,undefined,null,{cache:{read:readMap}});
+ const action=name=>w.document.querySelector('[data-action="'+name+'"]');
+ const status=()=>w.document.querySelector('[data-role="world-refresh"]').textContent;
+ return {w,action,status,checks:()=>checks};
+}
+
+test('closing during legacy map restore still protects the next panel until the hourly deadline',async t=>{
+ const indexedDB=new IDBFactory(),loadedAt=Date.now()-30000;
+ let finish;
+ const first=legacyPanel(t,indexedDB,()=>new Promise(resolve=>{finish=resolve;}));
+ await settle(()=>first.checks()===1);
+ first.action('close').click();
+ finish({loadedAt});await tick();
+ const gate=development.createWorldRefreshGate(surface(indexedDB));
+ assert.equal((await gate.read()).nextAllowedAt,loadedAt+hour);
+ const second=legacyPanel(t,indexedDB,async()=>null);
+ await settle(()=>!second.status().includes('Checking'));
+ assert.equal(second.checks(),0,'no migration rescan after a successful check');
+ assert.equal(second.action('load').disabled,true);
+ await assert.rejects(gate.claim(),{code:'WORLD_REFRESH_COOLDOWN'});
+});
+
+test('a failed legacy ranking lookup cannot certify empty history or override a concurrent start',async()=>{
+ const indexedDB=new IDBFactory(),now=Date.now();
+ const gate=()=>development.createWorldRefreshGate(surface(indexedDB),hour,()=>now);
+ await assert.rejects(gate().read(async()=>{throw Error('cache unavailable');}),{code:'WORLD_REFRESH_STORAGE'});
+ let checked=false;
+ const state=await gate().read(async()=>{
+  checked=true;
+  await gate().claim();
+  return now-hour/2;
+ });
+ assert.equal(checked,true);
+ assert.equal(state.nextAllowedAt,now+hour);
+});
+
+for(const retry of ['focus','reopen'])test('legacy map timeout blocks world reads until successful '+retry+' retry',async t=>{
+ const indexedDB=new IDBFactory(),loadedAt=Date.now()-30000;
+ let mapReads=0;
+ const read=async()=>{
+  if(++mapReads===1)throw Error('Continent cache storage timed out.');
+  return {loadedAt,continents:['55'],players:{1:['55']}};
+ };
+ let panel=legacyPanel(t,indexedDB,read);
+ await settle(()=>!panel.status().includes('Checking'));
+ assert.equal(panel.action('load').disabled,true);
+ assert.equal(panel.action('refresh-today').disabled,false);
+ assert.match(panel.status(),/retry/i);
+ if(retry==='focus')panel.w.dispatchEvent(new panel.w.Event('focus'));
+ else{
+  panel.action('close').click();
+  panel=legacyPanel(t,indexedDB,read);
+ }
+ await settle(()=>panel.status().includes('Refresh in'));
+ assert.equal(mapReads,2);
+ const gate=development.createWorldRefreshGate(surface(indexedDB));
+ assert.equal((await gate.read(()=>assert.fail('migration must be complete'))).nextAllowedAt,loadedAt+hour);
+ assert.equal(panel.action('load').disabled,true);
 });
 
 test('two tabs atomically admit one world job, origin scope remains separate',async()=>{

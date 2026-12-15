@@ -8,6 +8,19 @@
         });
     }
 
+    // A previous record date alone cannot establish a score comparison.
+    function fullScoreBaseline(model){
+        if(!model.statsLoadedAt)return null;
+        const baseline=model.statsLoadedAt>model.loadedAt?{rows:model.fullRows,loadedAt:model.loadedAt}:model.previous;
+        if(!baseline)return null;
+        const byId=new Map(baseline.rows.map(row=>[row.id,row]));
+        const comparable=model.rows.some(row=>{
+            const old=byId.get(row.id);
+            return old&&PLAYER_SNAPSHOT_SCORES.some(key=>validSnapshotScore(row[key])&&validSnapshotScore(old[key]));
+        });
+        return comparable?baseline:null;
+    }
+
     // Public scores can have a different comparison date from the ranking.
     function scoreChanges(rows,baseline) {
         const result=new Map();
@@ -61,7 +74,7 @@
         try{
             channel=new window.BroadcastChannel('sg-combined-records:updates:v1');
             channel.onmessage=event=>{
-                if(['gate','map','full','quick','cleanup'].includes(event.data))onChange(event.data);
+                if(['gate','map','full','quick','cleanup','cleanup:villages','cleanup:resources'].includes(event.data))onChange(event.data);
             };
         }catch{/* IndexedDB admission also serializes browsers without notifications. */}
         return {

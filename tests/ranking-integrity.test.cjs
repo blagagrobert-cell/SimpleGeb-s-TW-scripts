@@ -58,6 +58,56 @@ test('unknown ranks, competition ties and dense ties spanning pages remain valid
     }
 });
 
+// With two rows per page, discovery reaches offset 8 before native traversal visits 6.
+function probeChain(offset,probe,end) {
+    if(offset===8)return probe;
+    if(offset===6)return end;
+    return page(offset,[offset+1,offset+2],offset+2);
+}
+test('an unpositioned probe cannot hide players beyond an empty or premature end',async()=>{
+    const missingNavigation=page(8,[9,10]).split('<table><tr><td>')[0];
+    for(const [probe,end] of [
+        [page(8,[9,9]),page(6,[])],
+        [page(8,['?','?']),page(6,[7,8])],
+        [page(8,[8,9]),page(6,[])],
+        [page(8,[9,10],12),page(6,[])],
+        [missingNavigation,page(6,[7,8])]
+    ]){
+        const calls=[];
+        await assert.rejects(load(offset=>{
+            calls.push(offset);
+            return probeChain(offset,probe,end);
+        }),error=>{
+            assert.match(error.message,/Incomplete ranking.*category=scavenge.*end offset=6.*offset=8/);
+            assert.doesNotMatch(error.message,/Player|village=|https:/);
+            return true;
+        });
+        assert.deepEqual(calls,[0,2,4,8,6]);
+    }
+});
+
+test('probe players must survive a native re-read of the same offset',async()=>{
+    let visits=0;
+    await assert.rejects(load(offset=>{
+        if(!offset)return page(0,[1,2],2);
+        return ++visits===1?page(2,[3,3]):page(2,[3]);
+    }),/Incomplete ranking/);
+    assert.equal(visits,2);
+});
+
+test('ignored and clamped probes succeed when the native chain accounts for every player',async()=>{
+    for(const terminal of [[7,8],[7,7],['?','?'],null]){
+        const calls=[];
+        const end=page(6,terminal||[7,8]);
+        const rows=await load(offset=>{
+            calls.push(offset);
+            return probeChain(offset,terminal?end:page(0,[1,2],2),end);
+        });
+        assert.deepEqual(rows.map(row=>row.id),['1','2','3','4','5','6','7','8']);
+        assert.deepEqual(calls,[0,2,4,8,6]);
+    }
+});
+
 // Discovery sees occupied pages at 0, 1, 2, 4 and 8 before visiting 3.
 function brokenChain(offset) {
     if(offset===3)return page(3,[],4);
@@ -84,13 +134,15 @@ test('contradictory pagination cannot overwrite the previous complete snapshot',
     const saved={id:'99',name:'Saved player',rank:1,href:base,scavenge:1,loot:0,total:1,villages:0};
     const cache={read:async()=>({rows:[saved],loadedAt:Date.now()}),write:async()=>{writes++;}};
     try {
-        dom.window.fetch=source(brokenChain);
         mount(dom.window,cache,options=>loadRankings({...options,delay:0}));
         await tick();
         const panel=dom.window.document.getElementById('sg-combined-records');
-        await panel.querySelector('[data-action="refresh"]').onclick();
-        assert.match(panel.querySelector('[role="status"]').textContent,/previous complete snapshot/i);
-        assert.match(panel.querySelector('[data-role="ranking-table"]').textContent,/Saved player/);
-        assert.equal(writes,0);
+        for(const chain of [brokenChain,offset=>probeChain(offset,page(8,[9,9]),page(6,[]))]){
+            dom.window.fetch=source(chain);
+            await panel.querySelector('[data-action="refresh"]').onclick();
+            assert.match(panel.querySelector('[role="status"]').textContent,/previous complete snapshot/i);
+            assert.match(panel.querySelector('[data-role="ranking-table"]').textContent,/Saved player/);
+            assert.equal(writes,0);
+        }
     } finally {dom.window.close();}
 });

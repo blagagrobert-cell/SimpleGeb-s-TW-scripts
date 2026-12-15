@@ -120,6 +120,21 @@ test('radius input coalesces a typing burst, flushes on Enter and cancels a stal
     assert.equal(requests(),0);
 });
 
+test('a radius commit preserves the pressed header and navigation controls',async t=>{
+    const {panel,field,rows}=await openPanel(t);
+    field('distance-enabled').click();
+    const input=field('distance'),w=panel.ownerDocument.defaultView;
+    const next=panel.querySelector('[data-action=next]');
+    const header=panel.querySelector('[data-sort=oda]');
+    input.value='5';
+    input.dispatchEvent(new w.Event('input'));
+    input.dispatchEvent(new w.Event('change'));
+    assert.equal(rows().length,2);
+    assert.ok(next.isConnected);assert.ok(header.isConnected);
+    header.click();
+    assert.equal(panel.querySelector('th[aria-sort] button').dataset.sort,'oda');
+});
+
 test('distance uses the unrounded inclusive cutoff and intersects continent, tribe and search locally',async t=>{
     const {panel,field,set,names,requests}=await openPanel(t);
     field('distance-enabled').click();

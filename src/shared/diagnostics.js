@@ -30,7 +30,7 @@
             };
             line('Comparison','Records since','Statistics since',true);
             const previous=current.previous?.loadedAt;
-            line('Last full',date(previous),date(!current.statsLoadedAt?null:current.statsLoadedAt>current.loadedAt?current.loadedAt:previous));
+            line('Last full',date(previous),date(current.fullScoreBaseline?.loadedAt));
             for(const days of [1,7,30]){
                 const pair=data.periods[days];
                 line(days===1?'24 hours':days+' days',date(pair.records),date(pair.stats));

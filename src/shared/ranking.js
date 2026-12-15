@@ -9,7 +9,7 @@
         if(signal) signal.addEventListener('abort',cancel,{once:true});
         if(signal?.aborted) cancel();
         let requests=0, overallPages=0, lastStartedAt=null, lastPreviewAt=null, lastPreviewPages=0,cooldownUntil=0;
-        const states=TYPES.filter(type=>includeVillages || type!=='loot_vil').map(type=>({type,cache:new Map(),pending:new Map(),total:null,probes:0,pageSize:null,regular:false,discoveryReason:null,previewRows:new Map(),done:false,pages:0}));
+        const states=TYPES.filter(type=>includeVillages || type!=='loot_vil').map(type=>({type,cache:new Map(),pending:new Map(),total:null,probes:0,probePlayers:new Map(),pageSize:null,regular:false,discoveryReason:null,previewRows:new Map(),done:false,pages:0}));
         const overallTotal=()=>states.every(state=>state.total !== null) ? states.reduce((sum,state)=>sum+state.total,0) : null;
         const emit=(state,phase,pages=0,players=0)=>onProgress({phase,type:state.type,pages,totalPages:state.total,overallPages,overallTotalPages:overallTotal(),players,requests,discoveryReason:state.discoveryReason,categoryProgress:states.map(item=>({type:item.type,pages:item.pages,total:item.total,done:item.done})),unknownReasons:states.filter(item=>item.total === null && item.discoveryReason).map(item=>({type:item.type,...item.discoveryReason}))});
         // Preview rows are separate from traversal duplicate checks and are never definitive results.
@@ -113,7 +113,12 @@
             }
             aborted(runSignal);
             let parsed,document;
-            try {document=parseHTML(html);parsed=parsePage(document,next,state.type,probe,state.pageSize);}
+            try {
+                document=parseHTML(html);
+                parsed=parsePage(document,next,state.type,probe,state.pageSize,probe?rows=>{
+                    for(const row of rows)state.probePlayers.set(row.id,offset);
+                }:undefined);
+            }
             catch(error) {
                 if(error.code === 'UNSUPPORTED_RANKING_LAYOUT') error.message += ` [category=${state.type}; phase=${probe ? 'count-probe' : 'ranking-page'}; requested offset=${offset}]`;
                 // Optional count probes may encounter unsupported navigation beyond the real list.
@@ -218,18 +223,6 @@
                     const followsTie=previousRank!=null && firstRank!=null && !players.has(parsed.rows[0].id) &&
                         (firstRank===previousRank || previousRank<rows.length && firstRank===previousRank+1);
                     if(parsed.ordinal && parsed.actualOffset!==offset && !followsTie)throw new Error(`Ranking returned a different page position [category=${state.type}; requested offset=${offset}; returned offset=${parsed.actualOffset}]; no complete ranking can be produced.`);
-                    if(!parsed.next) {
-                        // Later pages may finish after this apparent end. Check all evidence before declaring completion.
-                        if(state.pending.size) await Promise.all([...state.pending.values()].map(entry=>entry.promise));
-                        aborted(runSignal);
-                        for(const [position,page] of state.cache) {
-                            if(position>offset && page.rows.length) {
-                                throw new Error(`Incomplete ranking [category=${state.type}; end offset=${offset}; later records at offset=${position}].`);
-                            }
-                        }
-                    }
-                    // Empty boundary probes are not extra loaded record pages.
-                    if(parsed.empty && pages>0) {state.total=pages;state.discoveryReason=null;state.done=true;emit(state,'load',pages,rows.length);emitPreview(true);break;}
                     if(previousShort && !parsed.empty) throw new Error(`Incomplete source page followed by records [category=${state.type}; phase=ranking-page; offset=${offset}]; no complete ranking can be produced.`);
                     for(const row of parsed.rows) {
                         if(players.has(row.id)) throw new Error('Repeated player across ranking pages; reload once the rankings settle.');
@@ -244,6 +237,23 @@
                         players.add(row.id);rows.push(row);
                         if(typeof onPreview === 'function') state.previewRows.set(row.id,row);
                     }
+                    if(!parsed.next) {
+                        // Later pages may finish after this apparent end. Check all evidence before declaring completion.
+                        if(state.pending.size) await Promise.all([...state.pending.values()].map(entry=>entry.promise));
+                        aborted(runSignal);
+                        for(const [position,page] of state.cache) {
+                            if(position>offset && page.rows.length) {
+                                throw new Error(`Incomplete ranking [category=${state.type}; end offset=${offset}; later records at offset=${position}].`);
+                            }
+                        }
+                        // Ties and ignored offsets can prevent positioning a probe. A clamp is
+                        // harmless only when its players were found on the native chain.
+                        for(const [id,position] of state.probePlayers){
+                            if(!players.has(id))throw new Error(`Incomplete ranking [category=${state.type}; end offset=${offset}; missing records from probe offset=${position}].`);
+                        }
+                    }
+                    // Empty boundary probes are not extra loaded record pages.
+                    if(parsed.empty && pages>0) {state.total=pages;state.discoveryReason=null;state.done=true;emit(state,'load',pages,rows.length);emitPreview(true);break;}
                     if(!parsed.rows.length && parsed.next) throw new Error('Empty page with more ranking pages.');
                     next=parsed.next;
                     // A newer positive next link may contradict an earlier empty discovery probe.

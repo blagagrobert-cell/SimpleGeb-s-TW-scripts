@@ -19,7 +19,7 @@
         const classes = screen === 'info_player' ? [...anchor.classList].filter(name => /^(?:cosmetic-name|cosmetic-name-animated|cosmetic-name-(?:pink|green|turquoise|blue|red|purple|brown))$/.test(name)) : [];
         return {id: url.searchParams.get('id'), name: anchor.textContent.trim(), classes, href: gameURL(base, {screen, id: url.searchParams.get('id')})};
     }
-    function parsePage(document, base, type, probe = false, pageSize = null) {
+    function parsePage(document, base, type, probe = false, pageSize = null, onProbeRows) {
         if (document.querySelector('#bot_check, #bot_protection, .g-recaptcha, iframe[src*="captcha"], #login_form, input[type="password"], .error_box')) throw new Error('Game returned a login, verification or error page. Stop and check the game.');
         const select = [...document.querySelectorAll('select')].find(el => el.querySelector('option[value="scavenge"], option[value="loot_res"], option[value="loot_vil"]'));
         // Observable category failures must stay fatal even when a probe has no table.
@@ -48,6 +48,8 @@
             try {sourceRank=parseScore(rankText);} catch (_) { /* Invalid ordinal evidence leaves count discovery unknown. */ }
             rows.push({...player, tribe, score: parseScore(cells[3].textContent), date, sourceRank});
         }
+        // Valid player rows remain evidence even if the probe's navigation is unsupported.
+        if(probe)onProbeRows?.(rows);
         const offset = Number(new URL(base).searchParams.get('offset') || 0);
         const ordinal = rows.length > 0 && rows.every((row,i)=>row.sourceRank !== null && row.sourceRank === rows[0].sourceRank+i) && rows[0].sourceRank > 0;
         const actualOffset = ordinal ? rows[0].sourceRank-1 : null;

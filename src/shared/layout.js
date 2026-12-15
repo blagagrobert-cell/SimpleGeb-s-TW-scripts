@@ -213,9 +213,10 @@
             },
             rowsChanged(){
                 if(!current?.isConnected)return;
-                if(current.dataset.fit==='stack'){labelRows();return;}
                 const wrapper=current.parentElement;
-                if(wrapper.scrollWidth>width){width=0;fit();}
+                if(current.dataset.fit==='stack'&&wrapper.clientWidth<640){labelRows();return;}
+                // New rows can require less space as well as more.
+                if(current.dataset.fit||wrapper.scrollWidth>width){width=0;fit();}
             },
             close(){observer?.disconnect();current=null;toggle=null;}
         };
