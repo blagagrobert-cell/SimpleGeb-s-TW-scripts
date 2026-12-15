@@ -166,6 +166,30 @@ async function checkPlayerScores(source,worldExports){
    assert.equal(nextGraph.querySelector('[data-role=history-reading] strong').textContent,'240');
    nextGraph.querySelector('[data-action=close-player-history]').click();
    assert.equal(requests.length,types.length+worldExports.length,'player history must stay local');
+   const selectField=(field,value)=>change(dom,panel.querySelector('[data-field="'+field+'"]'),value);
+   const button=key=>panel.querySelector('[data-action="'+key+'"]');
+   const stars=()=>panel.querySelectorAll('[data-action=favorite]');
+   const names=()=>[...panel.querySelectorAll('.sg-player a')].map(a=>a.textContent);
+   stars()[0].click();stars()[1].click();
+   selectField('gains','points');
+   assert.deepEqual(names(),['Player 2','Player 1','Player 3'],'gains then losses then missing');
+   selectField('view','favorites');
+   assert.deepEqual(names(),['Player 2','Player 1']);
+   button('compare-players').click();
+   panel.querySelector('[data-field=compare-player]').click();
+   button('compare-self').click();
+   button('show-comparison').click();
+   await until(()=>panel.querySelector('[data-role=comparison-chart]'));
+   assert.equal(panel.querySelector('[data-field=comparison-metric]').value,'oda');
+   assert.deepEqual([...panel.querySelectorAll('[data-role=comparison-latest]')].map(n=>n.textContent),['240','120']);
+   selectField('comparison-metric','points');
+   assert.deepEqual([...panel.querySelectorAll('[data-role=comparison-latest]')].map(n=>n.textContent),[(12345).toLocaleString(),'0']);
+   button('compare-players').click();
+   stars()[0].click();assert.deepEqual(names(),['Player 1']);
+   stars()[0].click();assert.deepEqual(names(),[]);
+   selectField('view','players');selectField('gains','');
+   assert.deepEqual(names(),['Player 1','Player 2','Player 3']);
+   assert.equal(requests.length,types.length+worldExports.length,'favorites, gains and comparison must stay local');
    const area=panel.querySelector('[data-field="continent"]');
    const toggle=panel.querySelector('[data-field="distance-enabled"]');
    const radius=panel.querySelector('[data-field="distance"]');
@@ -265,7 +289,7 @@ async function checkPlayerScores(source,worldExports){
  return {rankingPages:3,worldExports,requestsOnRestore:0,scoresByPlayerId:scoreKeys,changesComparedWithPriorSnapshot:true,
   quickRefreshExports:quickPaths.length,quickPreservesFullSnapshot:true,quickBlocksAllWorldActions:true,localHistoryPeriods:['24h','7d','30d','full'],
   declinedRefreshUsesNoAdmission:true,coverageAndHistorySummary:true,cleanupPreservesQuickFullAndCooldown:true,
-  playerHistoryChart:true,chartChoicesRetainedBetweenPlayers:true,historyRequests:0,pointsSortBothDirections:true,missingPointsLast:true,rankOrderRestored:true,sortRequests:0,
+  favorites:true,biggestGains:true,playerComparison:true,playerHistoryChart:true,chartChoicesRetainedBetweenPlayers:true,historyRequests:0,pointsSortBothDirections:true,missingPointsLast:true,rankOrderRestored:true,sortRequests:0,
   independentODTotal:true,zeroDistinctFromMissing:true,olderSnapshotWithoutOD:true,recordDatesPreserved:true,recordDatesOnFocus:3,
   completionWaitsForMap:true,headerSignatureVerified:true,cachedDistanceFilterVerified:true,independentDistanceCheckbox:true,matchingSearchAndColumnRanks:true,resourceTotalsUnchanged:true,hourlyGuardActive:true};
 }
@@ -292,7 +316,7 @@ async function main(){
  });
  const parserDOM=new JSDOM(''),parser=new parserDOM.window.DOMParser();const parseHTML=text=>parser.parseFromString(text,'text/html');let rows;
  try {
- await check('Library points, opponents defeated, snapshot changes, shared hourly collection and local restore',()=>checkPlayerScores(source,candidate.requestProfile.worldExports));
+ await check('Library scores, favorites, gains, player comparison, shared hourly collection and local restore',()=>checkPlayerScores(source,candidate.requestProfile.worldExports));
  await check('Map-only retry clears a failed Full map warning in the open panel',async()=>{
   const {window:w}=new JSDOM('<div id="content_value"></div>',{url:base});
   const realNow=Date.now,paths=[],mapPath='/map/village.txt';

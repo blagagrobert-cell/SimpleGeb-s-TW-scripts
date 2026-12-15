@@ -444,3 +444,11 @@ All observations were synthetic. Live gameplay remains unverified.
 The new regression reproduced the reset to Points and 24 hours on a second player in both v0.11.2 editions. All 14 focused history and panel tests passed in v0.11.3, including missing scores and the temporary fallback when a snapshot omits village counts. Both builds passed freshness and syntax checks.
 
 Offline Chrome used 3,996 synthetic players in development at 945 pixels and the Library build at 395 pixels. ODA and 7 days stayed selected on a second player, after closing the graph and changing pages, and after returning from Tribes. The chart and overview showed each player's own ODA with the correct comparison period. Reopening the entire panel restored Points and 24 hours. These interactions made no external requests. Live gameplay remains unverified.
+
+## v0.12.0 favorites, biggest gains and player comparison
+
+Both standalone builds passed the freshness and syntax checks. The 107 focused tests covered Favorites, ranking filters, distance order, the comparison graph, history reads, the single-player graph, Today updates, layout and previews. An additional page transition in the gains test caught a period change leaving the player on the second page. The corrected test starts the new order on page one. The five-player cache check measured a single index lookup and one read per eligible observation.
+
+Offline Chrome used 3,996 synthetic players. The Library build showed five favorites and eight observations per player over seven days at 965 and 395 pixels without panel overflow. The checks exercised signed gains, different chart ranges, legend highlighting, keyboard navigation, selection limits and reopening. The development build also displayed the controls at 945 and 395 pixels. In a separate check, starring and removing players updated a second tab running the other edition. Add me and two selections across pages stayed together on one chart. Changing accounts cleared the comparison and active stars.
+
+All data was synthetic. The new controls made no game requests. The review packet records separate validation of the pinned Library script. Live gameplay remains unverified.

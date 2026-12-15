@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.11.3 submission packet](docs/submissions/combined-daily-records-v0.11.3/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
+The [v0.12.0 submission packet](docs/submissions/combined-daily-records-v0.12.0/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
 
 ## Combined daily records
 
@@ -46,7 +46,7 @@ javascript:(async function(){if(document.getElementById('sg-combined-records')){
 
 Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
 
-This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.11.3, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.12.0, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
 
 ### Quickbar installation and use
 
@@ -70,7 +70,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel header shows **Made by Simple Geb** beside the running version, for example **Combined daily records v0.11.3**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
+The panel header shows **Made by Simple Geb** beside the running version, for example **Combined daily records v0.12.0**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
 
 Use **Update** beside the version to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -207,6 +207,26 @@ Expand **Last reading per day** for observed totals and the best observed totals
 
 A separate IndexedDB database keeps the latest complete reading per server hour for today and the preceding 30 calendar days, up to 744 readings per player and world in this browser. Retention is applied on access. Both editions share the same history and skip it during account sitting or without a player ID. **Clear personal history** asks for confirmation and removes just this log. Your latest Today row, public rankings and hourly allowance stay intact.
 
+### Favorites
+
+Click the star after a player name to add or remove that player. Choose **View → Favorites** or click the star count to switch between the full list and your favorites. Favorites has its own search, column filters and sort order. Tribe, continent and distance filters still apply. The normal rank and leader percentages refer to the full world ranking. In distance mode the rank shows the nearest matching favorites first.
+
+Both editions share the list on this browser for the same game origin, world and viewing player. The list stores only the starred player IDs in `localStorage`. A renamed player keeps their star. A favorite missing from the current roster stays saved and reappears if listed again. Open tabs follow saved changes. Simultaneous edits can race. With unavailable storage, a missing player ID or account sitting, stars apply only in the open panel.
+
+### Biggest gains
+
+Choose a period with **Compare** at the top. In **Players** or **Favorites**, pick a **Biggest gains** metric. For example, choose **Last 24 hours**, enable **Within distance**, then choose **ODA** to see who gained the most ODA nearby. The highlighted change is the sort value. Positive changes come first, then zeroes and losses. New players and missing comparisons stay at the end. Rank keeps its original meaning. Choose **Off** to return to the previous order or click a heading to sort by current values.
+
+Points and OD changes use statistics readings. Resource and villages plundered changes use complete rankings. A higher personal record shows an improvement to a best-ever score. It cannot tell you the resources collected during the period. If no comparable scores exist, select another period or wait for another snapshot.
+
+### Compare players
+
+1. Choose **Compare players** and check two to five players in the **Rank** column. Use **Add me** to include your own listed player. Selections stay with you across searches, pages and Favorites.
+2. Select **Show graph**. Choose a metric and **24 hours**, **7 days** or **30 days**. The graph shares these settings with individual player graphs. Its range is independent of the ranking's **Compare** period.
+3. Hover, tap or use the arrow keys to inspect an observation. The legend compares that reading with the latest one. Click a name in the legend to highlight its line. One timestamp shows individual markers. Missing values leave gaps.
+
+Use **Hide graph** to keep the selection, the **×** beside a name to remove one player, or **Exit comparison** to clear the selection. The chart and gains use local data. They make no extra requests and do not spend the hourly allowance.
+
 ### Individual player history
 
 In a complete **Players** ranking, click the graph icon immediately before a name. The first graph opens on **Points** over **24 hours**. The expanded row shows current values and changes over 24 hours, 7 days and 30 days. Hover over a value or select a period heading to see the actual comparison times. Rank always means the world ranking by combined records, including when you sort by distance. Villages means the **villages plundered** record.
@@ -340,7 +360,7 @@ Submit the exact Library artifact from a frozen acceptance commit, with its SHA-
 
 The header groups the main actions on the right. **Record information**, **Settings** and **Map data** expand from the status line. Settings includes village-count loading, the request interval, the maximum simultaneous requests and controls for local comparison history. Cancel appears only during a job.
 
-The player view groups the view, tribe, continent and distance controls above the search and navigation row. In **Tribes**, contributor counts occupy the same space. Open **Record information** for details of tribe totals and membership changes. Type a page number between **Previous** and **Next** and press **Go** or Enter. The table checks the available space again when you change pages or resize the window. It first wraps percentages and tightens column spacing. If the columns still cannot fit, each player or tribe gets a grid of labelled values. Open **Sort & filter** to reach the same headings and funnels in this layout.
+The Players and Favorites views group the view, tribe, continent and distance controls above Biggest gains, Compare players, search and navigation. In **Tribes**, contributor counts occupy the same space. Open **Record information** for details of tribe totals and membership changes. Type a page number between **Previous** and **Next** and press **Go** or Enter. The table checks the available space again when you change pages or resize the window. It first wraps percentages and tightens column spacing. If the columns still cannot fit, each player or tribe gets a grid of labelled values. Open **Sort & filter** to reach the same headings and funnels in this layout.
 
 Both editions enforce the same hourly world collection limit described under [Saved world rankings and Refresh](#saved-world-rankings-and-refresh). This reflects the Script Library Rules observed on Beta zz1 on 3 December 2026. Passing offline checks does not grant game approval.
 

@@ -66,7 +66,39 @@
 #sg-combined-records #sg-daily-history [data-sign="loss"] { color:#982d21; }
 #sg-combined-records #sg-daily-history details { margin:4px 0; }
 #sg-combined-records [data-role="daily-privacy"] span { flex:1 1 22em; font-size:93%; }
-#sg-combined-records .sg-player > :is(a,span) { display:inline-block; max-width:calc(100% - 20px); vertical-align:middle; }
+#sg-combined-records [data-role="player-tools"] { margin:0 0 5px; background:#fff3d280; border-block:var(--sg-rule); }
+#sg-combined-records :is([data-role="player-toolbar"],[data-role="compare-selection"]) { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; padding:4px 6px; }
+#sg-combined-records [data-role="player-toolbar"] label { display:inline-flex; align-items:center; gap:6px; font-weight:bold; }
+#sg-combined-records [data-field="gains"] { font-weight:normal; }
+#sg-combined-records [data-role="gains-status"] { color:#60411f; font-size:93%; }
+#sg-combined-records [data-role="gains-status"]:empty { display:none; }
+#sg-combined-records [data-role="favorites-info"] { margin-left:auto; padding:2px; color:#634925; cursor:pointer; font:inherit; border:0; background:none; box-shadow:none; text-shadow:none; }
+#sg-combined-records [data-role="favorites-info"]:is(:hover,[aria-pressed=true]) { text-decoration:underline; text-underline-offset:2px; }
+#sg-combined-records [data-role="favorites-info"]::before { content:"★ "; color:#905307; }
+#sg-combined-records [data-role="compare-selection"] { background:#e9c58560; border-top:var(--sg-rule); }
+#sg-combined-records [data-role="compare-chips"] { display:flex; flex:1 1 200px; flex-wrap:wrap; align-items:center; gap:4px; min-width:0; color:#664521; }
+#sg-combined-records [data-action="remove-player"].btn { max-width:100%; overflow-wrap:anywhere; white-space:normal; background:#fff7e2; color:#5f3914; border:1px solid #ba914d; box-shadow:none; text-shadow:none; }
+#sg-combined-records [data-action="remove-player"].btn:hover { background:#f7d8a1; }
+#sg-combined-records [data-role="player-comparison-body"] { padding:7px; background:#f8eaca; border-top:var(--sg-rule); }
+#sg-combined-records table[data-role="ranking-table"]:not([data-fit="stack"]) td.sg-comparing:first-child { position:relative; padding-left:20px; }
+#sg-combined-records table[data-role="ranking-table"]:not([data-fit="stack"]) [data-field="compare-player"] { position:absolute; left:3px; top:50%; transform:translateY(-50%); }
+#sg-combined-records table[data-fit="stack"] input[data-field="compare-player"] { margin-left:6px; vertical-align:middle; }
+#sg-combined-records th[data-gains] { background:#e6c374; color:#463008; }
+#sg-combined-records small[data-gain] { font-weight:bold !important; background:#ffe5a1; padding-inline:2px; }
+#sg-combined-records .sg-player > :is(a,span) { display:inline-block; max-width:calc(100% - 38px); vertical-align:middle; }
+#sg-combined-records button[data-action="favorite"] { display:inline-grid; place-items:center; vertical-align:middle; width:17px; height:18px; margin:0 0 0 1px; border:0; padding:0; background:none; box-shadow:none; color:#82633b; text-shadow:none; cursor:pointer; font:16px/1 Arial,sans-serif; }
+#sg-combined-records button[data-action="favorite"]::before { content:"☆"; }
+#sg-combined-records button[data-action="favorite"][aria-pressed=true]::before { content:"★"; color:#b66808; }
+#sg-combined-records button[data-action="favorite"]:hover { background:#f6cb80; }
+@container sg-filters (max-width: 580px) {
+    #sg-combined-records [data-role="player-toolbar"] label { flex:1 1 100%; }
+    #sg-combined-records [data-field="gains"] { flex:1; min-width:0; }
+    #sg-combined-records [data-role="favorites-info"] { margin-left:0; margin-right:auto; }
+    #sg-combined-records [data-role="gains-status"]:not(:empty) { flex:1 1 100%; }
+    #sg-combined-records [data-role="compare-selection"] { display:grid; grid-template-columns:1fr repeat(3,auto); gap:5px; }
+    #sg-combined-records [data-role="compare-chips"] { grid-row:1; grid-column:1/-1; }
+    #sg-combined-records [data-action="show-comparison"] { grid-column:4; }
+}
 #sg-combined-records button[data-action="player-history"] { vertical-align:middle; width:18px; height:18px; margin:0 2px 0 0; border-radius:2px; }
 #sg-combined-records button[data-action="player-history"] svg { width:100%; height:100%; display:block; }
 #sg-combined-records button[data-action="player-history"]:is(:hover,:focus-visible,[aria-expanded="true"]) { color:#fff9de; background:#664019; }
@@ -77,7 +109,7 @@
 #sg-combined-records table[data-fit="stack"] > tbody > tr[data-role="player-history"] > td::before { display:none; }
 #sg-combined-records [data-role="actions"] { min-width:0; }
 #sg-combined-records [data-role="filters"] { container:sg-filters / inline-size; min-width:0; }
-#sg-combined-records [data-role="filter-row"] { padding:5px 0; grid-template-columns:minmax(116px,.74fr) minmax(195px,1.3fr) minmax(166px,1fr) minmax(286px,1.42fr); }
+#sg-combined-records [data-role="filter-row"] { padding:5px 0; grid-template-columns:minmax(124px,.74fr) minmax(195px,1.3fr) minmax(166px,1fr) minmax(286px,1.42fr); }
 #sg-combined-records [data-role="filter-row"] > * { min-width:0; }
 #sg-combined-records [data-role="filter-row"] > label > span { min-width:3.2em; }
 #sg-combined-records [data-role="tribe-stats"] { display:contents; }
@@ -128,14 +160,14 @@
 #sg-combined-records [data-role="ranking-table"][data-distance] :is(th,td) { padding-inline:3px; }
 #sg-combined-records [data-role="ranking-table"] :is(.sg-numeric,td:not(.sg-name)) { text-align:right; }
 #sg-combined-records [data-role="ranking-table"] .sg-name { min-width:4em; max-width:7em; white-space:normal; overflow-wrap:anywhere; }
-#sg-combined-records [data-role="ranking-table"] td:nth-child(3).sg-name { min-width:6em; max-width:10em; }
+#sg-combined-records [data-role="ranking-table"] td:nth-child(3).sg-name { min-width:7.6em; max-width:10em; }
 #sg-combined-records [data-role="ranking-table"] [data-record-date] { line-height:1.35; text-underline-offset:2px; }
 /* Let the game allocate the panel width. Try wrapping percentages before changing the layout. */
 #sg-combined-records [data-role="ranking-scroll"] { container-type:inline-size; }
 #sg-combined-records table[data-fit] :is(th,td) { padding-inline:2px; }
 #sg-combined-records table[data-fit] .sg-resource, #sg-combined-records table[data-fit] .sg-resource [data-record-date] { white-space:normal !important; }
 #sg-combined-records table[data-fit] td.sg-name { min-width:3.3em; }
-#sg-combined-records table[data-fit] td.sg-name:nth-child(3) { min-width:5.25em; }
+#sg-combined-records table[data-fit] td.sg-name:nth-child(3) { min-width:7em; }
 #sg-combined-records table[data-fit="tight"] { font-size:92%; }
 #sg-combined-records table[data-fit="tight"] :is(th,td) { padding-inline:1px; }
 #sg-combined-records table[data-fit="stack"] { display:block; }

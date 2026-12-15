@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.11.3
+/* Simple Geb — Combined daily records v0.12.0
  * Script Library review candidate. Standalone ranking reads stay on the game origin.
  * The optional hosted entry resolves a public GitHub release and loads it through jsDelivr.
  * No automatic game actions.
@@ -7,7 +7,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.11.3';
+    const VERSION='0.12.0';
     const EDITION=Object.freeze({"maximumConcurrency":64,"minimumDelay":null,"defaultDelay":50,"defaultConcurrency":32,"delayOptions":[300,100,50,25],"concurrencyOptions":[64,32,18,6,3],"settingsNamespace":"sg-combined-records:settings:v1","worldRefreshInterval":3600000});
     // Source: src/development/bootstrap.js
     const UPDATE_LAUNCH_KEY='__sgCombinedRecordsUpdateV1';
@@ -1128,6 +1128,54 @@
             const retained=storedAt&&choices[0].fullLoadedAt===storedAt&&!isFull(choices[0])?2:1;
             return {count:choices.length,oldestAt:choices.at(-1)?.loadedAt??null,bytes,periods,storedAt,retained};
         }
+        async function readPlayersHistory(base,{ids,includeVillages=true,fullLoadedAt,statsLoadedAt=fullLoadedAt,currentRows,signal}={}) {
+            aborted(signal);
+            if(!Array.isArray(ids)||!ids.length||ids.length>5||!validTime(fullLoadedAt)||
+                statsLoadedAt!==null&&(!validTime(statsLoadedAt)||statsLoadedAt<fullLoadedAt)){
+                throw new Error('Invalid player history selection.');
+            }
+            const histories=new Map();
+            for(const id of ids){
+                if(!validId(id)||histories.has(id))throw new Error('Invalid player history selection.');
+                histories.set(id,[]);
+            }
+            const matches=currentRows&&statsLoadedAt?scoreMatcher(currentRows):null;
+            return access(base,includeVillages,'readonly',signal,context=>{
+                const {choices,legacy}=timeline(context,includeVillages);
+                // A newer refresh in another tab must not extend the displayed
+                // timeline. Decode one observation at a time for the whole selection.
+                let cursor=choices.length;
+                function advance(){
+                    if(!cursor)return context.done(histories);
+                    const item=choices[--cursor];
+                    if(item.fullLoadedAt>fullLoadedAt||item.loadedAt>(statsLoadedAt??fullLoadedAt))return context.done(histories);
+                    readObservation(context,legacy,item,decoded=>{
+                        // The comparison date is shared with the main ranking,
+                        // even when a score is missing for every selected player.
+                        const comparableStats=Boolean(decoded&&statsLoadedAt&&item.stats&&(!matches||matches(decoded.stats)));
+                        const selected=new Map();
+                        if(decoded)for(let i=0;i<decoded.stats.length;i++){
+                            const scores=decoded.stats[i];
+                            if(!histories.has(scores.id))continue;
+                            // Both arrays follow the same packed order. Quick has no records.
+                            selected.set(scores.id,{scores,record:decoded.records[i]});
+                            if(selected.size===histories.size)break;
+                        }
+                        for(const [id,samples] of histories){
+                            const {record,scores}=selected.get(id)||{};
+                            samples.push({
+                                loadedAt:item.loadedAt,fullLoadedAt:item.fullLoadedAt,full:isFull(item),
+                                valid:Boolean(decoded),comparableStats,...playerScores(scores||{}),
+                                total:record?.total??null,loot:record?.loot??null,scavenge:record?.scavenge??null,
+                                villages:includeVillages?record?.villages??null:null,rank:record?.rank??null
+                            });
+                        }
+                        advance();
+                    });
+                }
+                advance();
+            },true);
+        }
         return {
             // Older development builds could save rankings without a shared start
             // marker. Only consult both modes on first use of the hourly gate.
@@ -1250,39 +1298,10 @@
                     saveObservation(context,next,[current,previous],previous?.loadedAt,startedAt);
                 });
             },
-            async readPlayerHistory(base,{id,includeVillages=true,fullLoadedAt,statsLoadedAt=fullLoadedAt,currentRows,signal}={}) {
-                aborted(signal);
-                if(!validId(id)||!validTime(fullLoadedAt)||statsLoadedAt!==null&&(!validTime(statsLoadedAt)||statsLoadedAt<fullLoadedAt)){
-                    throw new Error('Invalid player history selection.');
-                }
-                const matches=currentRows&&statsLoadedAt?scoreMatcher(currentRows):null;
-                return access(base,includeVillages,'readonly',signal,context=>{
-                    const {choices,legacy}=timeline(context,includeVillages);
-                    const samples=[];
-                    // A newer refresh in another tab must not extend the displayed
-                    // timeline. Read one blob at a time and retain just this player.
-                    let cursor=choices.length;
-                    function advance(){
-                        if(!cursor)return context.done(samples);
-                        const item=choices[--cursor];
-                        if(item.fullLoadedAt>fullLoadedAt||item.loadedAt>(statsLoadedAt??fullLoadedAt))return context.done(samples);
-                        readObservation(context,legacy,item,decoded=>{
-                            const record=decoded?.records.find(row=>row.id===id);
-                            const scores=decoded?.stats.find(row=>row.id===id);
-                            // Match the table's roster-wide baseline even if this
-                            // player's own value is missing on that date.
-                            const comparableStats=Boolean(decoded&&statsLoadedAt&&item.stats&&(!matches||matches(decoded.stats)));
-                            samples.push({
-                                loadedAt:item.loadedAt,fullLoadedAt:item.fullLoadedAt,full:isFull(item),
-                                valid:Boolean(decoded),comparableStats,...playerScores(scores||{}),
-                                total:record?.total??null,loot:record?.loot??null,scavenge:record?.scavenge??null,
-                                villages:includeVillages?record?.villages??null:null,rank:record?.rank??null
-                            });
-                            advance();
-                        });
-                    }
-                    advance();
-                },true);
+            readPlayersHistory,
+            async readPlayerHistory(base,{id,...options}={}) {
+                const histories=await readPlayersHistory(base,{...options,ids:[id]});
+                return histories.get(id);
             },
             async readHistory(base,{includeVillages=true,days,fullLoadedAt,statsLoadedAt=fullLoadedAt,currentRows}={}) {
                 if(![1,7,30].includes(days) || !validTime(fullLoadedAt) || (statsLoadedAt!==null && !validTime(statsLoadedAt)))throw new Error('Invalid history comparison period.');
@@ -2061,7 +2080,39 @@
 #sg-combined-records #sg-daily-history [data-sign="loss"] { color:#982d21; }
 #sg-combined-records #sg-daily-history details { margin:4px 0; }
 #sg-combined-records [data-role="daily-privacy"] span { flex:1 1 22em; font-size:93%; }
-#sg-combined-records .sg-player > :is(a,span) { display:inline-block; max-width:calc(100% - 20px); vertical-align:middle; }
+#sg-combined-records [data-role="player-tools"] { margin:0 0 5px; background:#fff3d280; border-block:var(--sg-rule); }
+#sg-combined-records :is([data-role="player-toolbar"],[data-role="compare-selection"]) { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; padding:4px 6px; }
+#sg-combined-records [data-role="player-toolbar"] label { display:inline-flex; align-items:center; gap:6px; font-weight:bold; }
+#sg-combined-records [data-field="gains"] { font-weight:normal; }
+#sg-combined-records [data-role="gains-status"] { color:#60411f; font-size:93%; }
+#sg-combined-records [data-role="gains-status"]:empty { display:none; }
+#sg-combined-records [data-role="favorites-info"] { margin-left:auto; padding:2px; color:#634925; cursor:pointer; font:inherit; border:0; background:none; box-shadow:none; text-shadow:none; }
+#sg-combined-records [data-role="favorites-info"]:is(:hover,[aria-pressed=true]) { text-decoration:underline; text-underline-offset:2px; }
+#sg-combined-records [data-role="favorites-info"]::before { content:"★ "; color:#905307; }
+#sg-combined-records [data-role="compare-selection"] { background:#e9c58560; border-top:var(--sg-rule); }
+#sg-combined-records [data-role="compare-chips"] { display:flex; flex:1 1 200px; flex-wrap:wrap; align-items:center; gap:4px; min-width:0; color:#664521; }
+#sg-combined-records [data-action="remove-player"].btn { max-width:100%; overflow-wrap:anywhere; white-space:normal; background:#fff7e2; color:#5f3914; border:1px solid #ba914d; box-shadow:none; text-shadow:none; }
+#sg-combined-records [data-action="remove-player"].btn:hover { background:#f7d8a1; }
+#sg-combined-records [data-role="player-comparison-body"] { padding:7px; background:#f8eaca; border-top:var(--sg-rule); }
+#sg-combined-records table[data-role="ranking-table"]:not([data-fit="stack"]) td.sg-comparing:first-child { position:relative; padding-left:20px; }
+#sg-combined-records table[data-role="ranking-table"]:not([data-fit="stack"]) [data-field="compare-player"] { position:absolute; left:3px; top:50%; transform:translateY(-50%); }
+#sg-combined-records table[data-fit="stack"] input[data-field="compare-player"] { margin-left:6px; vertical-align:middle; }
+#sg-combined-records th[data-gains] { background:#e6c374; color:#463008; }
+#sg-combined-records small[data-gain] { font-weight:bold !important; background:#ffe5a1; padding-inline:2px; }
+#sg-combined-records .sg-player > :is(a,span) { display:inline-block; max-width:calc(100% - 38px); vertical-align:middle; }
+#sg-combined-records button[data-action="favorite"] { display:inline-grid; place-items:center; vertical-align:middle; width:17px; height:18px; margin:0 0 0 1px; border:0; padding:0; background:none; box-shadow:none; color:#82633b; text-shadow:none; cursor:pointer; font:16px/1 Arial,sans-serif; }
+#sg-combined-records button[data-action="favorite"]::before { content:"☆"; }
+#sg-combined-records button[data-action="favorite"][aria-pressed=true]::before { content:"★"; color:#b66808; }
+#sg-combined-records button[data-action="favorite"]:hover { background:#f6cb80; }
+@container sg-filters (max-width: 580px) {
+    #sg-combined-records [data-role="player-toolbar"] label { flex:1 1 100%; }
+    #sg-combined-records [data-field="gains"] { flex:1; min-width:0; }
+    #sg-combined-records [data-role="favorites-info"] { margin-left:0; margin-right:auto; }
+    #sg-combined-records [data-role="gains-status"]:not(:empty) { flex:1 1 100%; }
+    #sg-combined-records [data-role="compare-selection"] { display:grid; grid-template-columns:1fr repeat(3,auto); gap:5px; }
+    #sg-combined-records [data-role="compare-chips"] { grid-row:1; grid-column:1/-1; }
+    #sg-combined-records [data-action="show-comparison"] { grid-column:4; }
+}
 #sg-combined-records button[data-action="player-history"] { vertical-align:middle; width:18px; height:18px; margin:0 2px 0 0; border-radius:2px; }
 #sg-combined-records button[data-action="player-history"] svg { width:100%; height:100%; display:block; }
 #sg-combined-records button[data-action="player-history"]:is(:hover,:focus-visible,[aria-expanded="true"]) { color:#fff9de; background:#664019; }
@@ -2072,7 +2123,7 @@
 #sg-combined-records table[data-fit="stack"] > tbody > tr[data-role="player-history"] > td::before { display:none; }
 #sg-combined-records [data-role="actions"] { min-width:0; }
 #sg-combined-records [data-role="filters"] { container:sg-filters / inline-size; min-width:0; }
-#sg-combined-records [data-role="filter-row"] { padding:5px 0; grid-template-columns:minmax(116px,.74fr) minmax(195px,1.3fr) minmax(166px,1fr) minmax(286px,1.42fr); }
+#sg-combined-records [data-role="filter-row"] { padding:5px 0; grid-template-columns:minmax(124px,.74fr) minmax(195px,1.3fr) minmax(166px,1fr) minmax(286px,1.42fr); }
 #sg-combined-records [data-role="filter-row"] > * { min-width:0; }
 #sg-combined-records [data-role="filter-row"] > label > span { min-width:3.2em; }
 #sg-combined-records [data-role="tribe-stats"] { display:contents; }
@@ -2123,14 +2174,14 @@
 #sg-combined-records [data-role="ranking-table"][data-distance] :is(th,td) { padding-inline:3px; }
 #sg-combined-records [data-role="ranking-table"] :is(.sg-numeric,td:not(.sg-name)) { text-align:right; }
 #sg-combined-records [data-role="ranking-table"] .sg-name { min-width:4em; max-width:7em; white-space:normal; overflow-wrap:anywhere; }
-#sg-combined-records [data-role="ranking-table"] td:nth-child(3).sg-name { min-width:6em; max-width:10em; }
+#sg-combined-records [data-role="ranking-table"] td:nth-child(3).sg-name { min-width:7.6em; max-width:10em; }
 #sg-combined-records [data-role="ranking-table"] [data-record-date] { line-height:1.35; text-underline-offset:2px; }
 /* Let the game allocate the panel width. Try wrapping percentages before changing the layout. */
 #sg-combined-records [data-role="ranking-scroll"] { container-type:inline-size; }
 #sg-combined-records table[data-fit] :is(th,td) { padding-inline:2px; }
 #sg-combined-records table[data-fit] .sg-resource, #sg-combined-records table[data-fit] .sg-resource [data-record-date] { white-space:normal !important; }
 #sg-combined-records table[data-fit] td.sg-name { min-width:3.3em; }
-#sg-combined-records table[data-fit] td.sg-name:nth-child(3) { min-width:5.25em; }
+#sg-combined-records table[data-fit] td.sg-name:nth-child(3) { min-width:7em; }
 #sg-combined-records table[data-fit="tight"] { font-size:92%; }
 #sg-combined-records table[data-fit="tight"] :is(th,td) { padding-inline:1px; }
 #sg-combined-records table[data-fit="stack"] { display:block; }
@@ -2285,13 +2336,13 @@
     function createRankingColumns(window,panel,add,redraw) {
         const document=window.document;
         const initial=()=>({key:'rank',direction:'asc',filters:new Map()});
-        const views={players:initial(),tribes:initial()};
-        let distanceMode=false,closeMenu=()=>{};
+        const views={players:initial(),tribes:initial(),favorites:initial()};
+        let closeMenu=()=>{};
         function prepare(view,byDistance,includeVillages) {
             closeMenu();
             const state=views[view];
-            if(view==='players'&&distanceMode!==byDistance){
-                distanceMode=byDistance;
+            if(view!=='tribes'&&Boolean(state.distanceMode)!==byDistance){
+                state.distanceMode=byDistance;
                 state.key='rank';state.direction='asc';
                 state.filters.delete('distance');state.filters.delete('rank');
             }
@@ -2384,15 +2435,17 @@
             window.addEventListener('scroll',position,true);
             position();first.focus({preventScroll:true});first.select();
         }
-        function header(tr,state,key,title,disabled,help) {
+        function header(tr,state,key,title,disabled,help,gain) {
             const th=add('th',undefined,tr);th.scope='col';
             if(key!=='name'&&key!=='tribe')th.classList.add('sg-numeric');
             if(disabled){th.textContent=title;return;}
-            const selected=key===state.key;
-            if(selected)th.setAttribute('aria-sort',state.direction==='asc'?'ascending':'descending');
+            const selected=key===(gain||state.key);
+            if(selected)th.setAttribute('aria-sort',!gain&&state.direction==='asc'?'ascending':'descending');
+            if(selected&&gain)th.dataset.gains='true';
             const sort=add('button',title,th);sort.className='';sort.type='button';sort.dataset.sort=key;
-            const direction=selected?(state.direction==='asc'?'desc':'asc'):defaultSortDirection(key);
+            const direction=selected&&!gain?(state.direction==='asc'?'desc':'asc'):defaultSortDirection(key);
             sort.setAttribute('aria-label','Sort '+title+' '+(direction==='asc'?'ascending':'descending'));
+            if(selected&&gain)sort.setAttribute('aria-label','Highest change first. Sort by current '+title);
             if(help)sort.title=help;
             sort.onclick=()=>{state.key=key;state.direction=direction;redraw('sort',key);};
             const filter=add('button',undefined,th);filter.className='';filter.type='button';filter.dataset.filter=key;
@@ -3415,10 +3468,8 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
     // Source: src/shared/player-details.js
     // Row elements are reused across pages. Keep the expansion separate so
     // neither the chart nor an in-flight lookup can follow a detached row.
-    function createPlayerDetails(window,add,cache,base,getModel){
+    function createPlayerDetails(window,add,cache,base,getModel,selection){
         const document=window.document;
-        // Share only the two chart choices across expansions in this panel.
-        const selection={};
         let active;
         function close(focus=false){
             if(!active)return;
@@ -3493,6 +3544,480 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
             button.onkeydown=escape;
         }
         return {attach,close};
+    }
+    // Source: src/shared/favorites.js
+    // localStorage is origin-scoped. Both editions use one list of player IDs
+    // per world and viewer, independent of rankings and the current village.
+    function createFavorites(window,world,onChange) {
+        const valid=id=>typeof id==='string'&&/^[1-9]\d{0,29}$/.test(id);
+        const asId=id=>Number.isSafeInteger(id)?String(id):id;
+        const viewer=asId(window.game_data?.player?.id),initialWorld=window.game_data?.world;
+        let href=window.location.href;
+        const page=new URL(href),sitter=page.searchParams.get('t');
+        const expected=/^[a-z0-9_-]{1,40}$/i.test(initialWorld||'')?initialWorld:page.hostname;
+        const key='sg-combined-records:favorites:v1:'+world+':'+viewer;
+        let storage,disposed=false,ids=new Set();
+        function stopSync(){
+            storage=null;
+            window.removeEventListener('storage',sync);
+        }
+        function dispose(){
+            disposed=true;
+            ids.clear();
+            stopSync();
+        }
+        function active(){
+            if(disposed)return false;
+            if(window.game_data?.world!==initialWorld||asId(window.game_data?.player?.id)!==viewer)dispose();
+            if(href!==window.location.href){
+                href=window.location.href;
+                const current=new URL(href);
+                if(current.origin!==page.origin||current.searchParams.get('t')!==sitter)dispose();
+            }
+            return !disposed;
+        }
+        function read(){
+            let raw;
+            try{raw=storage.getItem(key);}
+            catch{stopSync();return;}
+            let values;
+            try{values=raw&&JSON.parse(raw);}catch{/* Ignore malformed preferences. */}
+            ids=new Set(Array.isArray(values)?values.filter(valid):[]);
+        }
+        function sync(event){
+            if(!storage||(event.key!==null&&event.key!==key)||!active())return;
+            // Delayed notifications may describe an already superseded list.
+            const before=ids;
+            read();
+            if(!storage||ids.size!==before.size||[...ids].some(id=>!before.has(id)))onChange?.();
+        }
+        function toggle(value){
+            const id=asId(value);
+            if(!active()||!valid(id))return false;
+            // Preserve the intent of the visible star and any other players
+            // added in a second tab before its storage event reached this one.
+            const add=!ids.has(id);
+            if(storage)read();
+            if(add)ids.add(id);else ids.delete(id);
+            if(storage){
+                try{
+                    if(ids.size)storage.setItem(key,JSON.stringify([...ids]));
+                    else storage.removeItem(key);
+                }catch{stopSync();}
+            }
+            return add;
+        }
+        if(valid(viewer)&&world===expected&&sitter===null&&/^https?:$/.test(page.protocol)){
+            try{storage=window.localStorage;}catch{/* The panel can still use its own list. */}
+            if(storage)read();
+            if(storage)window.addEventListener('storage',sync);
+        }
+        return {
+            has:id=>active()&&ids.has(asId(id)),
+            ids:()=>active()?[...ids]:[],
+            memoryOnly:()=>!active()||!storage,
+            toggle,dispose
+        };
+    }
+    // Source: src/shared/player-comparison.js
+    // Each cursor position represents a real observation shared by the selected players.
+    function renderPlayerComparison(window,container,{rows,model,histories,selection={}}) {
+        const document=window.document;
+        function add(parent,tag,text,role){
+            const node=document.createElement(tag);
+            if(text!==undefined)node.textContent=text;
+            if(role)node.dataset.role=role;
+            parent.append(node);
+            return node;
+        }
+        const scope='#sg-combined-records div[data-role="player-comparison-body"]';
+        add(container,'style',`
+${scope} { container:sg-comparison / inline-size; min-width:0; color:#37230f; font:normal 12px/1.35 Verdana,Arial,sans-serif; text-align:left; font-variant-numeric:tabular-nums; }
+${scope} [data-role=comparison-controls] { display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin-bottom:6px; }
+${scope} select[data-field=comparison-metric] { min-width:0; font-weight:bold; }
+${scope} [data-role=comparison-hint] { margin-left:auto; color:#704824; font-size:93%; }
+${scope} [data-role=comparison-grid] { display:grid; grid-template-columns:minmax(0,1.12fr) minmax(0,1fr); gap:8px; align-items:start; }
+${scope} [data-role=comparison-grid] > div { min-width:0; }
+${scope} [data-role=comparison-plot] { background:#fff8e9; border:1px solid #bb945d99; padding:4px; display:grid; place-items:center; }
+${scope} svg { display:block; width:100%; max-width:540px; height:auto; }
+${scope} svg[role=slider] { cursor:crosshair; touch-action:pan-y; }
+${scope} [data-role=comparison-reading] { display:flex; flex-wrap:wrap; gap:2px 12px; color:#704824; margin-bottom:5px; font-size:94%; }
+${scope} table { width:100%; border-collapse:collapse; margin:0; font:inherit; color:inherit; background:#fff6e2; }
+${scope} :is(th,td) { background:none; color:inherit; text-align:right; padding:4px; white-space:nowrap; }
+${scope} th:first-child { text-align:left; white-space:normal; overflow-wrap:anywhere; }
+${scope} thead tr { background:#eac887; color:#573412; }
+${scope} tbody tr { border-bottom:1px solid #bb945d70; }
+${scope} tbody tr:nth-child(even) { background:#f7e9c9; }
+${scope} tbody th { min-width:6em; }
+${scope} button { display:flex; align-items:center; gap:5px; padding:0; border:0; box-shadow:none; background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; white-space:normal; overflow-wrap:anywhere; text-decoration:underline dotted; text-underline-offset:2px; }
+${scope} button:is(:hover,[aria-pressed=true]) { text-decoration:underline; }
+${scope} button span { flex:none; width:1.55em; line-height:1.55; border-radius:50%; color:white; text-align:center; }
+${scope} [data-role=comparison-latest] { font-weight:bold; }
+${scope} td[data-sign=gain] { color:#236124; }
+${scope} td[data-sign=loss] { color:#982d21; }
+@container sg-comparison (max-width:760px) {
+    ${scope} [data-role=comparison-grid] { grid-template-columns:minmax(0,1fr); }
+    ${scope} [data-role=comparison-hint] { margin:0; }
+    ${scope} :is(th,td) { font-size:11px; padding:3px; }
+    ${scope} tbody th { min-width:5em; }
+    ${scope} svg text { font-size:13px; }
+}
+`);
+        const controls=add(container,'div',undefined,'comparison-controls');
+        function select(name,options,fallback){
+            const input=add(controls,'select');
+            input.dataset.field='comparison-'+name;
+            input.setAttribute('aria-label','Comparison '+name);
+            for(const [key,label] of options)add(input,'option',label).value=String(key);
+            input.value=selection[name]??fallback;
+            if(input.selectedIndex<0)input.value=fallback;
+            input.addEventListener('change',()=>{selection[name]=input.value;draw();});
+            return input;
+        }
+        const metric=select('metric',[
+            ['points','Points'],['oda','ODA'],['odd','ODD'],['ods','ODS'],['odTotal','OD total'],
+            ['total','Combined total'],['loot','Plundered'],['scavenge','Scavenged'],
+            ...(model.includeVillages?[['villages','Villages plundered']]:[]),['rank','World rank']
+        ],'points');
+        const range=select('range',[[1,'24 hours'],[7,'7 days'],[30,'30 days']],'1');
+        const hint=add(controls,'span',undefined,'comparison-hint');
+        const grid=add(container,'div',undefined,'comparison-grid');
+        const seriesColors=['#35642d','#265c9a','#a64021','#734083','#85600c'];
+        const format=value=>value==null?'—':value.toLocaleString();
+        const date=time=>new Date(time).toLocaleString();
+        function draw(){
+            grid.replaceChildren();
+            const key=metric.value,label=metric.selectedOptions[0].textContent;
+            const score=PLAYER_SNAPSHOT_SCORES.includes(key),rank=key==='rank';
+            const current=score?model.statsLoadedAt:model.loadedAt,end=current||model.loadedAt;
+            const cutoff=end-Number(range.value)*86400000;
+            const value=row=>validSnapshotScore(row[key])&&(!rank||row[key]>0)?row[key]:null;
+            const times=new Set();
+            const series=rows.map((row,index)=>{
+                const values=new Map();
+                for(const sample of histories.get(String(row.id))||[]){
+                    if(sample.loadedAt<cutoff||sample.loadedAt>=end||(!score&&!sample.full))continue;
+                    times.add(sample.loadedAt);
+                    values.set(sample.loadedAt,sample.valid===false?null:value(sample));
+                }
+                // The displayed row wins over a saved copy at the same timestamp.
+                if(current){times.add(current);values.set(current,value(row));}
+                return {row,values,index,color:seriesColors[index],latest:values.get(current)};
+            });
+            const timeline=[...times].sort((a,b)=>a-b);
+            const readings=timeline.filter(time=>series.some(item=>item.values.get(time)!=null));
+            if(!readings.length){
+                hint.textContent='Try a different metric or time range.';
+                add(grid,'div','No '+label+' readings in this period.');
+                return;
+            }
+            const single=readings.length===1,start=readings[0],compare=start!==current;
+            hint.textContent=single?'One reading in this period.':'Hover, tap or use ← and → to compare with the latest reading.';
+            const plot=add(grid,'div',undefined,'comparison-plot'),details=add(grid,'div');
+            const dates=add(details,'div',undefined,'comparison-reading');
+            const selectedDate=compare?add(dates,'span'):null;
+            add(dates,'span',current?'Latest · '+date(current)+(model.saved?'':' · Unsaved'):'Latest unavailable');
+            const scroll=add(details,'div');scroll.style.overflowX='auto';
+            const table=add(scroll,'table',undefined,'comparison-legend');
+            table.setAttribute('aria-label',label+' by player');
+            const header=add(add(table,'thead'),'tr'),body=add(table,'tbody');
+            for(const caption of compare?['Player','Selected','Latest','Change']:['Player','Latest'])add(header,'th',caption).scope='col';
+            function shape(parent,tag,attributes,text){
+                const element=document.createElementNS('http://www.w3.org/2000/svg',tag);
+                for(const [name,value] of Object.entries(attributes))element.setAttribute(name,String(value));
+                if(text!==undefined)element.textContent=text;
+                parent.append(element);
+                return element;
+            }
+            const values=series.flatMap(item=>[...item.values.values()].filter(v=>v!=null));
+            const min=Math.min(...values),max=Math.max(...values);
+            const high=rank?min:max,low=rank?max:min;
+            const width=400,left=10+Math.max(3,format(high).length,format(low).length)*8,right=390,top=12,bottom=single?92:147;
+            const x=time=>left+(time-start)/(end-start)*(right-left);
+            const y=value=>high===low?(top+bottom)/2:top+(high-value)/(high-low)*(bottom-top);
+            const svg=shape(plot,'svg',{viewBox:'0 0 '+width+' '+(bottom+30),'data-role':'comparison-chart',
+                role:single?'img':'slider','aria-label':label+' comparison',tabindex:0});
+            const text=(x,y,anchor,label)=>shape(svg,'text',{x,y,fill:'#704824','text-anchor':anchor,'font-size':12},label);
+            for(const value of new Set([high,low,min+Math.floor((max-min)/2)])){
+                shape(svg,'line',{x1:left,x2:right,y1:y(value),y2:y(value),stroke:'#d7bd89'});
+                text(left-6,y(value)+4,'end',format(value));
+            }
+            if(!single){
+                const stamp=time=>new Date(time).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+                text(left,bottom+23,'start',stamp(start));text(right,bottom+23,'end',stamp(end));
+            }
+            const guide=single?null:shape(svg,'line',{y1:top,y2:bottom,stroke:'#92652d','stroke-dasharray':'3 3'});
+            let highlighted;
+            function highlight(item){
+                highlighted=highlighted===item?null:item;
+                for(const other of series){
+                    other.button.setAttribute('aria-pressed',String(other===highlighted));
+                    other.group.setAttribute('opacity',!highlighted||highlighted===other?1:.22);
+                }
+                if(highlighted)svg.append(highlighted.group);
+            }
+            for(const item of series){
+                const {row,values,index,color,latest}=item;
+                const tr=add(body,'tr');tr.dataset.player=row.id;
+                const th=add(tr,'th');th.scope='row';
+                const button=item.button=add(th,'button');button.type='button';
+                button.title='Highlight this player';button.setAttribute('aria-label','Highlight '+row.name);
+                button.setAttribute('aria-pressed','false');
+                add(button,'span',index+1).style.backgroundColor=color;
+                button.append(row.name);button.onclick=()=>highlight(item);
+                if(compare)item.reading=add(tr,'td');
+                add(tr,'td',format(latest),'comparison-latest');
+                if(compare)item.change=add(tr,'td');
+                const group=item.group=shape(svg,'g',{'data-player':row.id,fill:color});
+                // Without a time interval, separate tied players by legend number.
+                const slot=left+(index+.5)*(right-left)/series.length;
+                if(single)text(slot,bottom+21,'middle',index+1).setAttribute('fill',color);
+                let gap=true;
+                const path=[],points=[];
+                for(const time of timeline){
+                    const value=values.get(time);
+                    if(value==null){gap=true;continue;}
+                    const cx=single?slot:x(time),cy=y(value);
+                    path.push((gap?'M':'L')+cx.toFixed(2)+' '+cy.toFixed(2));
+                    points.push({cx,cy,'data-at':time});
+                    gap=false;
+                }
+                if(path.some(part=>part.startsWith('L')))shape(group,'path',{d:path.join(' '),fill:'none',stroke:color,
+                    'stroke-linejoin':'round','stroke-width':2,'stroke-dasharray':['none','7 3','3 2','9 3 2 3','2 3'][index]});
+                for(const point of points)shape(group,'circle',{...point,r:single?5:points.length>60?1.6:2.7});
+                if(!single)item.marker=shape(group,'circle',{r:4.5,stroke:color,'stroke-width':2,fill:'#fff8e9','pointer-events':'none'});
+            }
+            let selected;
+            function inspect(index){
+                if(index===selected)return;
+                selected=index;
+                const time=readings[index],description=[label,date(time)];
+                if(selectedDate)selectedDate.textContent='Selected · '+date(time);
+                if(guide){guide.setAttribute('x1',x(time));guide.setAttribute('x2',x(time));}
+                for(const item of series){
+                    const value=item.values.get(time),latest=item.latest;
+                    description.push(item.row.name+' '+format(value));
+                    if(item.marker){
+                        item.marker.setAttribute('visibility',value==null?'hidden':'visible');
+                        if(value!=null){item.marker.setAttribute('cx',x(time));item.marker.setAttribute('cy',y(value));}
+                    }
+                    if(!compare)continue;
+                    item.reading.textContent=format(value);
+                    const change=value==null||latest==null||time===current?null:rank?value-latest:latest-value;
+                    item.change.dataset.sign=change>0?'gain':change<0?'loss':'';
+                    item.change.textContent=!change?format(change):rank?(change>0?'↑':'↓')+format(Math.abs(change)):
+                        (change>0?'+':'')+format(change);
+                }
+                if(single)svg.setAttribute('aria-label',description.join(' · '));
+                else{
+                    svg.setAttribute('aria-valuenow',index+1);
+                    svg.setAttribute('aria-valuetext',description.join(' · '));
+                }
+            }
+            inspect(0);
+            if(single)return;
+            svg.setAttribute('aria-valuemin',1);svg.setAttribute('aria-valuemax',readings.length);
+            svg.addEventListener('keydown',event=>{
+                const move={ArrowLeft:selected-1,ArrowDown:selected-1,ArrowRight:selected+1,ArrowUp:selected+1,Home:0,End:readings.length-1};
+                if(!Object.hasOwn(move,event.key))return;
+                event.preventDefault();
+                inspect(Math.max(0,Math.min(readings.length-1,move[event.key])));
+            });
+            function pointAt(event){
+                if(event.target.dataset.at)return inspect(readings.indexOf(Number(event.target.dataset.at)));
+                const box=svg.getBoundingClientRect();
+                if(!box.width)return;
+                const position=(event.clientX-box.left)*width/box.width;
+                let nearest=0;
+                for(let i=1;i<readings.length;i++){
+                    if(Math.abs(x(readings[i])-position)<Math.abs(x(readings[nearest])-position))nearest=i;
+                }
+                inspect(nearest);
+            }
+            svg.addEventListener('pointermove',pointAt);
+            svg.addEventListener('click',pointAt);
+        }
+        draw();
+    }
+    // Source: src/shared/player-tools.js
+    // The ordering uses the same deltas as the ranking, even when the most
+    // recent statistics were collected separately from the resource records.
+    function byBiggestGains(rows,model,key){
+        const changes=PLAYER_SNAPSHOT_SCORES.includes(key)?model.scoreChanges:model.changes?.players;
+        const values=rows.map(row=>{
+            const delta=changes?.get(row.id)?.[key+'Delta'];
+            return {row,value:Number.isSafeInteger(delta)?delta:null};
+        });
+        values.sort((a,b)=>a.value===b.value?0:a.value===null?1:b.value===null?-1:b.value-a.value);
+        return {rows:values.map(item=>item.row),count:values.filter(item=>item.value!==null).length};
+    }
+
+    function createPlayerTools(window,add,{parent,before,cache,base,world,selection,checkContext,redraw,favoritesChanged,toggleFavorites,refit}){
+        const block=add('div',undefined,parent);block.dataset.role='player-tools';block.hidden=true;
+        before.before(block);
+        const bar=add('div',undefined,block);bar.dataset.role='player-toolbar';
+        const label=add('label','Biggest gains ',bar);
+        const gains=add('select',undefined,label);gains.dataset.field='gains';
+        for(const [key,text] of [['','Off'],['points','Points'],['oda','ODA'],['odd','ODD'],['ods','ODS'],['odTotal','OD total'],
+            ['total','Combined record'],['loot','Plundered record'],['scavenge','Scavenged record'],['villages','Villages plundered']]){
+            add('option',text,gains).value=key;
+        }
+        gains.onchange=redraw;
+        const status=add('span',undefined,bar);status.dataset.role='gains-status';status.setAttribute('role','status');
+        const favoriteInfo=action(bar,'toggle-favorites',undefined,()=>{
+            if(checkContext())toggleFavorites();
+        });
+        favoriteInfo.className='';favoriteInfo.dataset.role='favorites-info';
+        function action(parent,key,text,run){
+            const button=add('button',text,parent);button.type='button';button.dataset.action=key;button.onclick=run;
+            return button;
+        }
+        const compare=action(bar,'compare-players','Compare players',()=>{
+            if(!checkContext())return;
+            selecting=!selecting;
+            if(!selecting){chosen.clear();hideGraph();}
+            updateControls();refit();
+        });
+        const tray=add('div',undefined,block);tray.dataset.role='compare-selection';tray.hidden=true;
+        const counter=add('strong',undefined,tray);counter.setAttribute('aria-live','polite');
+        const chips=add('div',undefined,tray);chips.dataset.role='compare-chips';
+        const me=String(window.game_data?.player?.id??'');
+        const addMe=action(tray,'compare-self','Add me',()=>selectPlayer(me,true));
+        const clear=action(tray,'clear-comparison','Clear',()=>{chosen.clear();hideGraph();updateControls();});
+        const show=action(tray,'show-comparison','Show graph',()=>{
+            if(!checkContext())return;
+            if(graph.hidden)loadGraph();else hideGraph();
+        });
+        const graph=add('div',undefined,block);graph.dataset.role='player-comparison-body';graph.hidden=true;
+        graph.id='sg-player-comparison';show.setAttribute('aria-controls',graph.id);
+        const chosen=new Set();
+        let selecting=false,controller,model,expired=false,roster=new Map(),stars=new Set();
+        const favorites=createFavorites(window,world,()=>{
+            if(!expired&&checkContext())syncFavorites();
+        });
+        function syncFavorites(){
+            stars=new Set(favorites.ids());
+            updateFavoriteInfo();
+            syncRows(parent);
+            favoritesChanged();
+        }
+        function updateFavoriteInfo(){
+            favoriteInfo.textContent=stars.size+' favorite'+(stars.size===1?'':'s')+
+                (favorites.memoryOnly()?' · this panel only':'');
+        }
+        function hideGraph(){
+            controller?.abort();controller=null;
+            graph.hidden=true;graph.replaceChildren();
+            show.setAttribute('aria-expanded','false');show.textContent='Show graph';
+        }
+        async function loadGraph(){
+            hideGraph();
+            if(chosen.size<2||block.hidden||!selecting)return;
+            const source=model,ids=[...chosen],rows=ids.map(id=>roster.get(id));
+            const run=new window.AbortController();controller=run;
+            show.textContent='Hide graph';show.setAttribute('aria-expanded','true');
+            graph.hidden=false;graph.textContent='Reading saved player history…';
+            try{
+                const histories=await cache.readPlayersHistory(base,{ids,includeVillages:source.includeVillages,
+                    fullLoadedAt:source.loadedAt,statsLoadedAt:source.statsLoadedAt,currentRows:source.rows,signal:run.signal});
+                if(run.signal.aborted||!graph.isConnected||source!==model||!checkContext())return;
+                graph.replaceChildren();
+                renderPlayerComparison(window,graph,{rows,model:source,histories,selection});
+            }catch{
+                if(run.signal.aborted||!graph.isConnected)return;
+                graph.textContent='Could not read saved history. ';
+                action(graph,'retry-comparison','Retry',()=>{if(checkContext())loadGraph();});
+            }
+        }
+        function selectPlayer(id,checked){
+            if(!checkContext()||!roster.has(id))return;
+            if(!checked)chosen.delete(id);
+            else if(chosen.size<5)chosen.add(id);
+            const open=!graph.hidden;
+            updateControls();
+            if(open)loadGraph();
+        }
+        function syncRows(root){
+            for(const button of root.querySelectorAll('[data-action="favorite"]')){
+                const active=stars.has(button.dataset.id);
+                button.setAttribute('aria-pressed',String(active));
+            }
+            for(const input of root.querySelectorAll('[data-field="compare-player"]')){
+                input.hidden=!selecting;
+                input.parentElement.classList.toggle('sg-comparing',selecting);
+                input.checked=chosen.has(input.dataset.id);
+                input.disabled=!input.checked&&chosen.size>=5;
+            }
+        }
+        function updateControls(){
+            compare.textContent=selecting?'Exit comparison':'Compare players';
+            compare.setAttribute('aria-expanded',String(selecting));
+            tray.hidden=!selecting;
+            counter.textContent=chosen.size+'/5';
+            chips.replaceChildren();
+            if(!chosen.size)chips.textContent='Select 2–5 players in the Rank column, across pages or views.';
+            for(const id of chosen){
+                const name=roster.get(id).name;
+                const chip=action(chips,'remove-player',name+' ×',()=>selectPlayer(id,false));
+                chip.setAttribute('aria-label','Remove '+name+' from comparison');
+            }
+            addMe.hidden=!roster.has(me)||chosen.has(me);
+            addMe.disabled=chosen.size>=5;
+            clear.hidden=!chosen.size;show.disabled=chosen.size<2;
+            show.setAttribute('aria-expanded',String(!graph.hidden));
+            syncRows(parent);
+        }
+        function attach(nameCell,rankCell,row){
+            if(expired)return;
+            const button=action(nameCell,'favorite',undefined,()=>{
+                if(!checkContext())return;
+                favorites.toggle(row.id);
+                syncFavorites();
+            });
+            button.className='';button.dataset.id=row.id;
+            button.setAttribute('aria-label','Favorite '+row.name);
+            button.title='Toggle favorite for '+row.name;
+            const input=add('input',undefined,rankCell);
+            input.type='checkbox';input.dataset.field='compare-player';input.dataset.id=row.id;
+            input.setAttribute('aria-label','Compare '+row.name);
+            input.onchange=()=>selectPlayer(row.id,input.checked);
+        }
+        function update(source,view,identityExpired){
+            if(identityExpired&&!expired)dispose();
+            const changed=source!==model;
+            const wasOpen=!graph.hidden,wasHidden=block.hidden;
+            block.hidden=expired||view==='tribes'||!source?.complete;
+            if(changed){
+                model=source;
+                roster=new Map(source?.complete&&!expired?source.rows.map(row=>[row.id,row]):[]);
+                for(const id of chosen)if(!roster.has(id))chosen.delete(id);
+            }
+            if(block.hidden){if(wasOpen)hideGraph();return;}
+            stars=new Set(favorites.ids());
+            const villages=gains.querySelector('[value="villages"]');
+            villages.disabled=!model.includeVillages;
+            if(villages.disabled&&gains.value==='villages')gains.value='';
+            if(!gains.value)status.textContent='';
+            updateFavoriteInfo();
+            favoriteInfo.setAttribute('aria-pressed',String(view==='favorites'));
+            favoriteInfo.setAttribute('aria-label',view==='favorites'?'Show all players':'Show favorites');
+            if(changed||wasHidden)updateControls();
+            if(wasOpen&&changed)loadGraph();
+        }
+        function order(rows,state,columns){
+            if(block.hidden||!gains.value)return columns.apply(rows,state);
+            const result=byBiggestGains(columns.filterRows(rows,state.filters),model,gains.value);
+            status.textContent=model.comparisonText==='Reading history…'?'Reading history…':
+                !result.rows.length?'':!result.count?'No comparable scores for this period.':
+                result.count.toLocaleString()+' compared · highest change first';
+            return result.rows;
+        }
+        function dispose(){
+            expired=true;favorites.dispose();stars.clear();chosen.clear();roster.clear();
+            selecting=false;chips.replaceChildren();favoriteInfo.textContent='';block.hidden=true;hideGraph();
+        }
+        return {attach,syncRows,update,order,dispose,filter:rows=>rows.filter(row=>stars.has(row.id)),
+            gain:()=>block.hidden?'':gains.value,resetGain:()=>{gains.value='';}};
     }
     // Source: src/shared/panel.js
     function mount(window, cache, loader = loadRankings, todayLoader = loadPersonalToday, launchContext=null, continentServices={}) {
@@ -3575,7 +4100,7 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
         const viewLabel=add('label',undefined,filterRow);
         add('span','View',viewLabel);
         const view=add('select',undefined,viewLabel);view.dataset.field='view';view.name='sg-record-view';view.disabled=true;
-        for(const [value,title] of [['players','Players'],['tribes','Tribes']]){const option=add('option',title,view);option.value=value;}
+        for(const [value,title] of [['players','Players'],['tribes','Tribes'],['favorites','Favorites']]){const option=add('option',title,view);option.value=value;}
         const tribeStats=add('div',undefined,filterRow);tribeStats.dataset.role='tribe-stats';tribeStats.hidden=true;
         const tribeCounts=['Tribes','Players listed','Unaffiliated'].map(label=>{
             const item=add('span',undefined,tribeStats);
@@ -3673,7 +4198,7 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
         };
         requestInterval.onchange=()=>{const value=Number(requestInterval.value);if(!controller&&!todayController&&!continentController&&!editionControls.busy&&EDITION.delayOptions.includes(value)){requestDelay=value;saveSettings();}requestInterval.value=String(requestDelay);};
         maximumRequests.onchange=()=>{const value=Number(maximumRequests.value);if(!controller&&!todayController&&!continentController&&!editionControls.busy&&EDITION.concurrencyOptions.includes(value)){requestMaximum=value;saveSettings();}maximumRequests.value=String(requestMaximum);};
-        const queries={players:'',tribes:''},drafts={players:'',tribes:''};
+        const queries={players:'',tribes:'',favorites:''},drafts={players:'',tribes:'',favorites:''};
         const currentURL=window.location.href;
         let viewer=window.game_data?.player;
         // A village switch can replace game_data or the URL without remounting.
@@ -3708,7 +4233,7 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
         let savedSettings=null;
         try{
             const value=JSON.parse(window.localStorage.getItem(settingsKey));
-            if(value?.version===1&&[25,50,100,250].includes(value.pageSize)&&['players','tribes'].includes(value.view)&&typeof value.tribeOnly==='boolean'&&typeof value.selectedTribe==='string'&&/^(?:[1-9]\d{0,19})?$/.test(value.selectedTribe)&&typeof value.includeVillages==='boolean'&&EDITION.delayOptions.includes(value.requestDelay)&&EDITION.concurrencyOptions.includes(value.requestMaximum))savedSettings=value;
+            if(value?.version===1&&[25,50,100,250].includes(value.pageSize)&&['players','tribes','favorites'].includes(value.view)&&typeof value.tribeOnly==='boolean'&&typeof value.selectedTribe==='string'&&/^(?:[1-9]\d{0,19})?$/.test(value.selectedTribe)&&typeof value.includeVillages==='boolean'&&EDITION.delayOptions.includes(value.requestDelay)&&EDITION.concurrencyOptions.includes(value.requestMaximum))savedSettings=value;
         }catch{/* Preferences must never prevent loading or restoring rankings. */}
         if(savedSettings){pageSize=savedSettings.pageSize;viewName=savedSettings.view;tribeOnly=savedSettings.tribeOnly;includeVillages.checked=savedSettings.includeVillages;requestDelay=savedSettings.requestDelay;requestMaximum=savedSettings.requestMaximum;}
         if(['full','1','7','30'].includes(savedSettings?.comparison))compare.value=savedSettings.comparison;
@@ -4022,7 +4547,7 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
                 if(remaining>0&&Date.now()>=now+remaining)updateActions();
                 else updateClock();
                 scheduleWorldAvailability();
-            },remaining>0?Math.min(remaining,1000):distanceEnabled.checked&&viewName==='players'?1000:30000);
+            },remaining>0?Math.min(remaining,1000):distanceEnabled.checked&&viewName!=='tribes'?1000:30000);
         }
         let gateRead=0;
         async function readWorldAvailability(){
@@ -4111,6 +4636,7 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
         const searchLabel=add('label','Search',searchForm),search=add('input',undefined,searchLabel);search.type='text';search.name='sg-record-search';search.autocomplete='off';search.dataset.field='search';search.style.cssText='width:12em;max-width:100%;box-sizing:border-box;';
         const searchCount=add('span',undefined,searchLabel);searchCount.dataset.role='search-results';searchCount.hidden=true;
         const columns=createRankingColumns(window,panel,add,(action,key)=>{
+            if(action==='sort')playerTools.resetGain();
             const left=output.querySelector('[data-role="ranking-scroll"]')?.scrollLeft||0;
             page=0;render();
             const scroll=output.querySelector('[data-role="ranking-scroll"]');
@@ -4134,7 +4660,15 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
             if(radiusTimer!==null)window.clearTimeout(radiusTimer);
             radiusTimer=null;
         };
-        const playerDetails=createPlayerDetails(window,add,cache,currentURL,()=>model);
+        const chartSelection={};
+        const playerDetails=createPlayerDetails(window,add,cache,currentURL,()=>model,chartSelection);
+        const playerTools=createPlayerTools(window,add,{parent:filters,before:tools,cache,base:currentURL,
+            world:settingsWorld,selection:chartSelection,checkContext:checkTodayContext,
+            redraw:()=>{page=0;render();},
+            favoritesChanged:()=>{if(viewName==='favorites')render();},
+            toggleFavorites:()=>{view.value=viewName==='favorites'?'players':'favorites';view.onchange();},
+            refit:()=>tableFit.rowsChanged()
+        });
         const render=()=>{
             if(!todayContextExpired&&!checkTodayContext())return;
             syncTribe();syncProfiles();
@@ -4148,8 +4682,12 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
             tribeStats.hidden=!model||viewName!=='tribes';
             tribeNote.hidden=tribeStats.hidden;
             historyBar.hidden=!model;compare.disabled=!model?.complete;
+            playerTools.update(model,viewName,todayContextExpired);
             if(!model){jumpToViewer=null;view.disabled=true;refreshPanelTooltips();return null;}
-            const isTribe=viewName==='tribes',allEntries=model.datasets[viewName],max=model.maxima[viewName],preview=!model.complete;
+            const isTribe=viewName==='tribes',isFavorite=viewName==='favorites',preview=!model.complete;
+            const source=isTribe?'tribes':'players',max=model.maxima[source];
+            const allEntries=isFavorite?playerTools.filter(model.rows):model.datasets[source];
+            const gain=playerTools.gain();
             const query=queries[viewName].toLowerCase();
             const byDistance=!isTribe&&distanceEnabled.checked;
             const columnState=columns.prepare(viewName,byDistance,model.includeVillages);
@@ -4182,7 +4720,7 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
                 }
                 entries=clipDistance();
             }else entries=query||members||continent?allEntries.filter(matches):allEntries;
-            if(!preview)entries=columns.apply(entries,displayState);
+            if(!preview)entries=playerTools.order(entries,displayState,columns);
             const viewerId=isTribe?viewer?.ally:viewer?.id;
             const identified=viewerId!=null&&String(viewerId)!=='0';
             let viewerIndex;
@@ -4205,7 +4743,8 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
             function updateCount(){
                 searchCount.textContent=filtered?`${entries.length}/${allEntries.length}`:'';
                 searchCount.setAttribute('aria-label',`${entries.length} of ${allEntries.length} ${isTribe?'tribes':'players'} shown`);
-                const message=byDistance&&maxDistance<0?'Enter a distance from 0 to 1413 fields.':
+                const message=isFavorite&&!allEntries.length?'No favorites in this ranking. Star a player in the Players view to follow them.':
+                    byDistance&&maxDistance<0?'Enter a distance from 0 to 1413 fields.':
                     !entries.length?`No matching ${isTribe?'tribes':'players'}. Clear the search or adjust the filters.`:'';
                 if(message){
                     empty??=add('p',undefined,output);
@@ -4223,7 +4762,7 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
             else headers.push(['oda','ODA'],['odd','ODD'],['ods','ODS'],['odTotal','OD total']);
             for(const [key,title] of headers){
                 const help=Object.hasOwn(DEFEATED_PATHS,key)?model.odHint:'';
-                columns.header(hr,columnState,key,title,preview||key==='villages'&&!model.includeVillages,help);
+                columns.header(hr,columnState,key,title,preview||key==='villages'&&!model.includeVillages,help,gain);
             }
             let selfRow=null;
             const link=(cell,record,screen)=>{
@@ -4242,14 +4781,15 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
             const metric={total:'Total resources',loot:'Plundered resources',scavenge:'Scavenged resources',villages:'Villages plundered',
                 points:'Player points',oda:'Opponents defeated attacking',odd:'Opponents defeated defending',ods:'Opponents defeated supporting',odTotal:'Total opponents defeated'};
             const change=(cell,row,kind)=>{
-                const delta=(PLAYER_SNAPSHOT_SCORES.includes(kind)?model.scoreChanges:model.changes?.[viewName])?.get(String(row.id));if(!delta)return;
+                const delta=(PLAYER_SNAPSHOT_SCORES.includes(kind)?model.scoreChanges:model.changes?.[source])?.get(String(row.id));if(!delta)return;
                 const value=delta[kind==='rank'?'rankDelta':kind+'Delta'];
                 const score=PLAYER_SNAPSHOT_SCORES.includes(kind);
                 if(score&&!Number.isSafeInteger(value))return;
                 const text=delta.isNew?'New':kind==='rank'?(value>0?'↑'+value.toLocaleString():value<0?'↓'+(-value).toLocaleString():'='):(value>0?'+':'')+value.toLocaleString();
                 const label=delta.isNew?'New entry since the selected baseline':kind==='rank'?(value>0?`Rank improved by ${value}`:value<0?`Rank fell by ${-value}`:'Rank unchanged'):`${metric[kind]} changed by ${value>0?'+':''}${value.toLocaleString()}`;
                 const indicator=add('small',' '+text,cell);indicator.dataset.role=kind+'-change';indicator.setAttribute('aria-label',label);indicator.style.cssText='display:block;font-weight:normal;white-space:nowrap;';
-                if((kind==='rank'||score)&&!delta.isNew&&value!==0)indicator.style.color=value>0?'#006400':'#b00020';
+                if(kind===gain&&!delta.isNew)indicator.dataset.gain='true';
+                if((kind==='rank'||score||kind===gain)&&!delta.isNew&&value!==0)indicator.style.color=value>0?'#006400':'#b00020';
             };
             const scoreCell=(row,key,tr)=>{
                 const available=validSnapshotScore(row[key]);
@@ -4262,9 +4802,9 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
             };
             // Sorting, narrowing the radius and paging back often show the same
             // players. Retain at most two pages of rows for the current comparison.
-            if(!rowCache||rowCache.model!==model||rowCache.view!==viewName||rowCache.byDistance!==byDistance||
+            if(!rowCache||rowCache.model!==model||rowCache.view!==viewName||rowCache.byDistance!==byDistance||rowCache.gain!==gain||
                 rowCache.changes!==model.changes||rowCache.scores!==model.scoreChanges||rowCache.stopped!==model.stopped){
-                rowCache={model,view:viewName,byDistance,changes:model.changes,scores:model.scoreChanges,stopped:model.stopped,rows:new Map()};
+                rowCache={model,view:viewName,byDistance,gain,changes:model.changes,scores:model.scoreChanges,stopped:model.stopped,rows:new Map()};
             }
             function drawRows(){
                 playerDetails.close();
@@ -4287,7 +4827,10 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
                     if(!isTribe)scoreCell(row,'points',tr);
                     const nameCell=add('td',undefined,tr);
                     link(nameCell,row,isTribe?'info_ally':'info_player');
-                    if(!isTribe&&!preview)playerDetails.attach(nameCell,row);
+                    if(!isTribe&&!preview){
+                        playerDetails.attach(nameCell,row);
+                        playerTools.attach(nameCell,rankCell,row);
+                    }
                     if(byDistance){
                         const distance=add('td',row.distance.toFixed(2),tr);
                         distance.dataset.role='distance';distance.style.textAlign='right';
@@ -4311,6 +4854,7 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
                     else for(const key of Object.keys(DEFEATED_PATHS))scoreCell(row,key,tr);
                 }
                 while(retained.size>pageSize*2)retained.delete(retained.keys().next().value);
+                if(!isTribe&&!preview)playerTools.syncRows(body);
                 if(table.tBodies.length)table.tBodies[0].replaceWith(body);
                 else table.append(body);
             }
@@ -4370,11 +4914,11 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
                 maxDistance=validRadius()?radius.valueAsNumber:-1;
                 radius.setAttribute('aria-invalid',String(maxDistance<0));
                 entries=clipDistance();
-                if(!preview)entries=columns.apply(entries,displayState);
+                if(!preview)entries=playerTools.order(entries,displayState,columns);
                 updateCount();updateSelf();navigate(0,true);refreshPanelTooltips();
             };
-            const sorted=headers.find(([key])=>key===columnState.key);
-            const toggle=add('button',preview?'Columns':'Sort & filter · '+(sorted?.[1]||'Rank')+(columnState.direction==='asc'?' ↑':' ↓')+
+            const sorted=headers.find(([key])=>key===(gain||columnState.key));
+            const toggle=add('button',preview?'Columns':'Sort & filter · '+(sorted?.[1]||'Rank')+(gain?' gains ↓':columnState.direction==='asc'?' ↑':' ↓')+
                 (columnState.filters.size?' · '+columnState.filters.size+' active':''),tableScroll);
             toggle.type='button';toggle.dataset.role='stack-controls';toggle.hidden=true;
             tableScroll.prepend(toggle);
@@ -4399,7 +4943,7 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
         radius.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();flushRadius();}};
         tribeSelect.onchange=()=>{selectedTribe=tribeSelect.value;page=0;saveSettings();render();};
         view.onchange=()=>{
-            if(!model||!model.datasets[view.value])return;
+            if(!model||!['players','tribes','favorites'].includes(view.value))return;
             viewName=view.value;page=0;saveSettings();render();
             if(!radius.disabled)scheduleWorldAvailability();
         };
@@ -4441,9 +4985,11 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
         compare.onchange=()=>{
             if(!model?.complete)return;
             saveSettings();
+            // The chosen period determines the entire order in Biggest gains.
+            if(playerTools.gain())page=0;
             const waiting=applyComparison();
             updateSnapshotInfo();
-            if(waiting){
+            if(waiting&&!playerTools.gain()){
                 if(rowCache){
                     rowCache.rows.clear();
                     rowCache.changes=rowCache.scores=null;
@@ -4903,7 +5449,7 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
             syncProfiles();
             const tribeChanged=syncTribe();
             const moved=activeVillage().origin!==renderedOrigin;
-            if(moved&&distanceEnabled.checked&&viewName==='players'){
+            if(moved&&distanceEnabled.checked&&viewName!=='tribes'){
                 page=0;render();return true;
             }
             if(tribeChanged){render();return true;}
@@ -4929,7 +5475,7 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
         const dispose=()=>{
             if(disposed)return;
             disposed=true;epoch++;todayEpoch++;
-            playerDetails.close();daily.dispose();columns.close();dates.hide();stop();
+            playerDetails.close();playerTools.dispose();daily.dispose();columns.close();dates.hide();stop();
             if(worldTimer!==null)window.clearTimeout(worldTimer);
             worldTimer=null;cancelRadius();tabs.close();serverPause.close();refreshReport.close();tableFit.close();stopToday?.();
             window.removeEventListener('focus',onFocus);
@@ -4949,7 +5495,7 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
         editionControls.mounted();
     }
     // Source: src/shared/exports.js
-    if (typeof module !== 'undefined' && module.exports) module.exports = {renderPlayerHistory, projectResources, comparePersonalDays, observePageToday, sortRankingRows, defaultSortDirection, parseScore, gameURL, parsePage, combine, aggregateTribes, compareSnapshots, loadRankings, createRankingCache, parsePersonalToday, loadPersonalToday, parsePlayerPoints, loadPlayerPoints, DEFEATED_PATHS, parseDefeated, loadDefeated, nearestVillageDistances, parseContinentVillages, loadContinents, createContinentCache, createWorldRefreshGate, mount};
+    if (typeof module !== 'undefined' && module.exports) module.exports = {createFavorites, renderPlayerComparison, renderPlayerHistory, projectResources, comparePersonalDays, observePageToday, sortRankingRows, defaultSortDirection, parseScore, gameURL, parsePage, combine, aggregateTribes, compareSnapshots, loadRankings, createRankingCache, parsePersonalToday, loadPersonalToday, parsePlayerPoints, loadPlayerPoints, DEFEATED_PATHS, parseDefeated, loadDefeated, nearestVillageDistances, parseContinentVillages, loadContinents, createContinentCache, createWorldRefreshGate, mount};
     // Source: src/entries/development.js
     else mount(window,undefined,undefined,undefined,entryUpdate);
 }());

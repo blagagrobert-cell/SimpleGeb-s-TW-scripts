@@ -45,6 +45,9 @@ module.exports={
     "src/shared/daily-performance.js",
     "src/shared/player-history.js",
     "src/shared/player-details.js",
+    "src/shared/favorites.js",
+    "src/shared/player-comparison.js",
+    "src/shared/player-tools.js",
     "src/shared/panel.js",
     "src/shared/exports.js",
     "src/entries/library.js"

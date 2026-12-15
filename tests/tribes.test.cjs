@@ -49,7 +49,7 @@ test('tribe view has global tribe percentages, listed player count and no aggreg
  const {dom,panel,requests}=await loaded([row(1,1,100,50,2),row(2,1,100,50,3),row(3,2,50,50,7),row(4,null,900,900)],{id:1,ally:1});
  try {
   assert.equal(panel.querySelector('[data-field="view"]').value,'players');
-  const inline='[data-record-date],[data-sort],[data-filter],[data-action="player-history"],[data-action="daily-history"]';
+  const inline='[data-record-date],[data-sort],[data-filter],[data-action="player-history"],[data-action="daily-history"],[data-action="favorite"],[data-action="toggle-favorites"]';
   assert.ok([...panel.querySelectorAll('button:not('+inline+')')].every(button=>button.classList.contains('btn')),'regular actions use the native brown style');
   assert.ok([...panel.querySelectorAll('button:is('+inline+')')].every(button=>!button.classList.contains('btn')),'inline controls stay compact');
   const graphs=()=>panel.querySelectorAll('tbody [data-action="player-history"]');

@@ -340,6 +340,54 @@
             const retained=storedAt&&choices[0].fullLoadedAt===storedAt&&!isFull(choices[0])?2:1;
             return {count:choices.length,oldestAt:choices.at(-1)?.loadedAt??null,bytes,periods,storedAt,retained};
         }
+        async function readPlayersHistory(base,{ids,includeVillages=true,fullLoadedAt,statsLoadedAt=fullLoadedAt,currentRows,signal}={}) {
+            aborted(signal);
+            if(!Array.isArray(ids)||!ids.length||ids.length>5||!validTime(fullLoadedAt)||
+                statsLoadedAt!==null&&(!validTime(statsLoadedAt)||statsLoadedAt<fullLoadedAt)){
+                throw new Error('Invalid player history selection.');
+            }
+            const histories=new Map();
+            for(const id of ids){
+                if(!validId(id)||histories.has(id))throw new Error('Invalid player history selection.');
+                histories.set(id,[]);
+            }
+            const matches=currentRows&&statsLoadedAt?scoreMatcher(currentRows):null;
+            return access(base,includeVillages,'readonly',signal,context=>{
+                const {choices,legacy}=timeline(context,includeVillages);
+                // A newer refresh in another tab must not extend the displayed
+                // timeline. Decode one observation at a time for the whole selection.
+                let cursor=choices.length;
+                function advance(){
+                    if(!cursor)return context.done(histories);
+                    const item=choices[--cursor];
+                    if(item.fullLoadedAt>fullLoadedAt||item.loadedAt>(statsLoadedAt??fullLoadedAt))return context.done(histories);
+                    readObservation(context,legacy,item,decoded=>{
+                        // The comparison date is shared with the main ranking,
+                        // even when a score is missing for every selected player.
+                        const comparableStats=Boolean(decoded&&statsLoadedAt&&item.stats&&(!matches||matches(decoded.stats)));
+                        const selected=new Map();
+                        if(decoded)for(let i=0;i<decoded.stats.length;i++){
+                            const scores=decoded.stats[i];
+                            if(!histories.has(scores.id))continue;
+                            // Both arrays follow the same packed order. Quick has no records.
+                            selected.set(scores.id,{scores,record:decoded.records[i]});
+                            if(selected.size===histories.size)break;
+                        }
+                        for(const [id,samples] of histories){
+                            const {record,scores}=selected.get(id)||{};
+                            samples.push({
+                                loadedAt:item.loadedAt,fullLoadedAt:item.fullLoadedAt,full:isFull(item),
+                                valid:Boolean(decoded),comparableStats,...playerScores(scores||{}),
+                                total:record?.total??null,loot:record?.loot??null,scavenge:record?.scavenge??null,
+                                villages:includeVillages?record?.villages??null:null,rank:record?.rank??null
+                            });
+                        }
+                        advance();
+                    });
+                }
+                advance();
+            },true);
+        }
         return {
             // Older development builds could save rankings without a shared start
             // marker. Only consult both modes on first use of the hourly gate.
@@ -462,39 +510,10 @@
                     saveObservation(context,next,[current,previous],previous?.loadedAt,startedAt);
                 });
             },
-            async readPlayerHistory(base,{id,includeVillages=true,fullLoadedAt,statsLoadedAt=fullLoadedAt,currentRows,signal}={}) {
-                aborted(signal);
-                if(!validId(id)||!validTime(fullLoadedAt)||statsLoadedAt!==null&&(!validTime(statsLoadedAt)||statsLoadedAt<fullLoadedAt)){
-                    throw new Error('Invalid player history selection.');
-                }
-                const matches=currentRows&&statsLoadedAt?scoreMatcher(currentRows):null;
-                return access(base,includeVillages,'readonly',signal,context=>{
-                    const {choices,legacy}=timeline(context,includeVillages);
-                    const samples=[];
-                    // A newer refresh in another tab must not extend the displayed
-                    // timeline. Read one blob at a time and retain just this player.
-                    let cursor=choices.length;
-                    function advance(){
-                        if(!cursor)return context.done(samples);
-                        const item=choices[--cursor];
-                        if(item.fullLoadedAt>fullLoadedAt||item.loadedAt>(statsLoadedAt??fullLoadedAt))return context.done(samples);
-                        readObservation(context,legacy,item,decoded=>{
-                            const record=decoded?.records.find(row=>row.id===id);
-                            const scores=decoded?.stats.find(row=>row.id===id);
-                            // Match the table's roster-wide baseline even if this
-                            // player's own value is missing on that date.
-                            const comparableStats=Boolean(decoded&&statsLoadedAt&&item.stats&&(!matches||matches(decoded.stats)));
-                            samples.push({
-                                loadedAt:item.loadedAt,fullLoadedAt:item.fullLoadedAt,full:isFull(item),
-                                valid:Boolean(decoded),comparableStats,...playerScores(scores||{}),
-                                total:record?.total??null,loot:record?.loot??null,scavenge:record?.scavenge??null,
-                                villages:includeVillages?record?.villages??null:null,rank:record?.rank??null
-                            });
-                            advance();
-                        });
-                    }
-                    advance();
-                },true);
+            readPlayersHistory,
+            async readPlayerHistory(base,{id,...options}={}) {
+                const histories=await readPlayersHistory(base,{...options,ids:[id]});
+                return histories.get(id);
             },
             async readHistory(base,{includeVillages=true,days,fullLoadedAt,statsLoadedAt=fullLoadedAt,currentRows}={}) {
                 if(![1,7,30].includes(days) || !validTime(fullLoadedAt) || (statsLoadedAt!==null && !validTime(statsLoadedAt)))throw new Error('Invalid history comparison period.');

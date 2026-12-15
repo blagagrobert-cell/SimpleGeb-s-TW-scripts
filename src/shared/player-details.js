@@ -1,9 +1,7 @@
     // Row elements are reused across pages. Keep the expansion separate so
     // neither the chart nor an in-flight lookup can follow a detached row.
-    function createPlayerDetails(window,add,cache,base,getModel){
+    function createPlayerDetails(window,add,cache,base,getModel,selection){
         const document=window.document;
-        // Share only the two chart choices across expansions in this panel.
-        const selection={};
         let active;
         function close(focus=false){
             if(!active)return;

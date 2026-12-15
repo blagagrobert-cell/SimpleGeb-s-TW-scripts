@@ -2,13 +2,13 @@
     function createRankingColumns(window,panel,add,redraw) {
         const document=window.document;
         const initial=()=>({key:'rank',direction:'asc',filters:new Map()});
-        const views={players:initial(),tribes:initial()};
-        let distanceMode=false,closeMenu=()=>{};
+        const views={players:initial(),tribes:initial(),favorites:initial()};
+        let closeMenu=()=>{};
         function prepare(view,byDistance,includeVillages) {
             closeMenu();
             const state=views[view];
-            if(view==='players'&&distanceMode!==byDistance){
-                distanceMode=byDistance;
+            if(view!=='tribes'&&Boolean(state.distanceMode)!==byDistance){
+                state.distanceMode=byDistance;
                 state.key='rank';state.direction='asc';
                 state.filters.delete('distance');state.filters.delete('rank');
             }
@@ -101,15 +101,17 @@
             window.addEventListener('scroll',position,true);
             position();first.focus({preventScroll:true});first.select();
         }
-        function header(tr,state,key,title,disabled,help) {
+        function header(tr,state,key,title,disabled,help,gain) {
             const th=add('th',undefined,tr);th.scope='col';
             if(key!=='name'&&key!=='tribe')th.classList.add('sg-numeric');
             if(disabled){th.textContent=title;return;}
-            const selected=key===state.key;
-            if(selected)th.setAttribute('aria-sort',state.direction==='asc'?'ascending':'descending');
+            const selected=key===(gain||state.key);
+            if(selected)th.setAttribute('aria-sort',!gain&&state.direction==='asc'?'ascending':'descending');
+            if(selected&&gain)th.dataset.gains='true';
             const sort=add('button',title,th);sort.className='';sort.type='button';sort.dataset.sort=key;
-            const direction=selected?(state.direction==='asc'?'desc':'asc'):defaultSortDirection(key);
+            const direction=selected&&!gain?(state.direction==='asc'?'desc':'asc'):defaultSortDirection(key);
             sort.setAttribute('aria-label','Sort '+title+' '+(direction==='asc'?'ascending':'descending'));
+            if(selected&&gain)sort.setAttribute('aria-label','Highest change first. Sort by current '+title);
             if(help)sort.title=help;
             sort.onclick=()=>{state.key=key;state.direction=direction;redraw('sort',key);};
             const filter=add('button',undefined,th);filter.className='';filter.type='button';filter.dataset.filter=key;
