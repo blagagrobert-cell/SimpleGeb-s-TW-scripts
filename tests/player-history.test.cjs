@@ -1,0 +1,116 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {JSDOM}=require('jsdom');
+const development=require('../scripts/combined-records.js');
+const library=require('../scripts/library/combined-records.js');
+const hour=3600000,day=24*hour,full=Date.UTC(2026,11,15,12),quick=full+6*hour;
+const row={id:'1',name:'Player',rank:4,points:100,oda:20,odd:0,ods:null,odTotal:35,
+    total:1000,loot:900,scavenge:100,villages:30};
+const sample=(at,values={})=>({...row,loadedAt:at,fullLoadedAt:at,full:true,valid:true,comparableStats:true,...values});
+const score=(at,values)=>sample(at,{full:false,fullLoadedAt:full-2*day,...values});
+function setup(t,source,samples,meta={},current=row){
+    const {window:w}=new JSDOM('<div id="sg-combined-records"><div data-role="player-history-body"></div></div>');
+    t.after(()=>w.close());
+    w.fetch=()=>assert.fail('history controls must stay local');
+    const body=w.document.querySelector('[data-role=player-history-body]');
+    const model={loadedAt:full,statsLoadedAt:quick,saved:true,includeVillages:true,fullRows:[row],...meta};
+    source.renderPlayerHistory(w,body,{row:current,model,samples});
+    const find=selector=>body.querySelector(selector);
+    const role=name=>find('[data-role="'+name+'"]');
+    const value=(metric,days)=>find('tr[data-metric="'+metric+'"] td[data-days="'+days+'"]')?.textContent.trim();
+    const choose=(key,value)=>{
+        const input=find('select[data-field="history-'+key+'"]');
+        input.value=value;
+        input.dispatchEvent(new w.Event('change'));
+    };
+    return {w,body,find,role,value,choose};
+}
+
+for(const [name,source] of [['development',development],['Library',library]]){
+    test(name+' uses independent dates, roster-wide baselines, signed changes and world rank',t=>{
+        const prior=full-day-2*hour,stats=quick-day;
+        const samples=[
+            sample(full-31*day,{total:800}),
+            sample(full-8*day-1,{total:90}),
+            sample(prior,{rank:7,total:950,villages:18,oda:7}),
+            sample(full-day,{valid:false,total:0}),
+            score(stats-hour,{points:50,oda:3}),
+            score(stats,{points:120,oda:null,odd:8,odTotal:0}),
+            score(stats+1,{points:10}),
+            sample(full,{points:75}),
+            score(quick,{points:100,fullLoadedAt:full})
+        ].map(Object.freeze);
+        const {value,find,role}=setup(t,source,Object.freeze(samples));
+        assert.equal(value('points',1),'-20');
+        assert.equal(value('odd',1),'-8');
+        assert.equal(value('oda',1),'—','do not borrow a missing field from a different baseline');
+        assert.equal(value('ods',1),'—');
+        assert.equal(value('odTotal',1),'+35');
+        assert.equal(value('total',1),'+50');
+        assert.equal(value('villages',1),'+12');
+        assert.equal(value('rank',1),'↑3');
+        assert.equal(value('total',7),'—','1 ms too old');
+        assert.equal(value('total',30),'+200','inclusive day of tolerance');
+        const dates=role('history-baseline');
+        find('thead [data-days="1"] button').click();
+        assert.ok(dates.textContent.includes(new Date(prior).toLocaleString()));
+        assert.ok(dates.textContent.includes(new Date(stats).toLocaleString()));
+        find('thead [data-days="7"] button').focus();
+        assert.doesNotMatch(dates.textContent,/\d{4}/);
+    });
+}
+
+test('invalid and non-comparable statistics cannot displace readable earlier scores',t=>{
+    const {value,find}=setup(t,development,[
+        sample(quick-day-2*hour,{points:100}),
+        score(quick-day-hour,{comparableStats:false,points:10}),
+        score(quick-day,{valid:false,points:0})
+    ],{includeVillages:false});
+    assert.equal(value('points',1),'0');
+    assert.equal(find('tr[data-metric=villages]'),null);
+    assert.equal(find('option[value=villages]'),null);
+});
+
+test('the chart uses real timestamps, keeps gaps, and supports pointer, keyboard and metric changes',t=>{
+    const samples=[
+        sample(quick-2*day,{points:5}),sample(quick-day,{points:0,rank:9}),
+        score(quick-22*hour,{points:20}),score(quick-20*hour,{points:null}),
+        sample(full,{points:90}),score(quick,{points:100,fullLoadedAt:full})
+    ];
+    const {w,find,role,choose}=setup(t,development,samples);
+    assert.equal(find('select[data-field=history-metric]').value,'points');
+    choose('range','1');
+    const svg=role('history-chart');
+    const dots=[...svg.querySelectorAll('circle[data-at]')];
+    assert.equal(dots.length,4,'current Quick is not duplicated and the older reading is out of range');
+    const [left,second,,right]=dots.map(dot=>Number(dot.getAttribute('cx')));
+    assert.ok(Math.abs((second-left)/(right-left)-2/24)<0.001);
+    assert.equal((svg.querySelector('path').getAttribute('d').match(/M/g)||[]).length,2);
+    const reading=role('history-reading');
+    assert.ok(reading.textContent.includes(new Date(quick).toLocaleString()));
+    svg.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Home'}));
+    assert.ok(reading.textContent.includes(new Date(quick-day).toLocaleString()));
+    assert.match(svg.getAttribute('aria-valuetext'),/\b0\b/);
+    svg.dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowRight'}));
+    assert.ok(reading.textContent.includes(new Date(quick-22*hour).toLocaleString()));
+    dots[2].dispatchEvent(new w.MouseEvent('click',{bubbles:true}));
+    assert.ok(reading.textContent.includes(new Date(full).toLocaleString()));
+    choose('metric','rank');
+    const ranks=[...role('history-chart').querySelectorAll('circle[data-at]')];
+    assert.equal(ranks.length,2,'Quick updates must not create ranking observations');
+    assert.ok(Number(ranks[1].getAttribute('cy'))<Number(ranks[0].getAttribute('cy')));
+    choose('range','7');
+    assert.equal(role('history-chart').querySelectorAll('circle[data-at]').length,3);
+});
+
+test('no prior samples, absent values and unsaved readings do not fabricate history',t=>{
+    const {body,role,choose,value}=setup(t,development,[],{saved:false,statsLoadedAt:full});
+    assert.match(role('history-reading').textContent,/not saved|unsaved/i);
+    assert.equal(role('history-chart').querySelectorAll('circle[data-at]').length,1);
+    assert.match(body.textContent,/one reading/i);
+    assert.equal(value('points',1),'—');
+    choose('metric','ods');
+    assert.match(body.textContent,/no .*readings/i);
+    assert.doesNotMatch(body.textContent,/NaN|undefined|invalid date/i);
+});

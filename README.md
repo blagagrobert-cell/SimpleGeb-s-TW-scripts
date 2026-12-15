@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.10.25 submission packet](docs/submissions/combined-daily-records-v0.10.25/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
+The [v0.11.0 submission packet](docs/submissions/combined-daily-records-v0.11.0/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
 
 ## Combined daily records
 
@@ -46,7 +46,7 @@ javascript:(async function(){if(document.getElementById('sg-combined-records')){
 
 Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
 
-This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.10.25, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.11.0, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
 
 ### Quickbar installation and use
 
@@ -70,7 +70,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel header shows **Made by Simple Geb** beside the running version, for example **Combined daily records v0.10.25**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
+The panel header shows **Made by Simple Geb** beside the running version, for example **Combined daily records v0.11.0**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
 
 Use **Update** beside the version to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -191,7 +191,23 @@ Each today value shows its percentage of **your own best-ever record** from the 
 
 The three personal reads overlap while their starts remain at least the selected interval apart, with at most three active response bodies. A failed read shows a reason beside the saved row or **Unavailable**. Historical ranking rows cannot supply today’s score.
 
-The row stays tied to the current player even in Tribes or with filters applied. The personal cache uses `localStorage` and keeps only the latest successful complete reading for each eligible player on that world. A partial or failed read cannot replace it. The personal entry excludes names, URLs, credentials and sitter details. The script keeps these scores out of public rankings, historical comparisons and cross-tab messages. If local storage is unavailable or cleared, use **Refresh today** to collect the row again.
+The row stays tied to the current player even in Tribes or with filters applied. The personal cache uses `localStorage` and keeps only the latest successful complete reading for each eligible player on that world. A partial or failed read cannot replace it. The personal entry excludes names, URLs, credentials and sitter details. The script keeps these scores out of public rankings, public history and cross-tab messages. If local storage is unavailable or cleared, use **Refresh today** to collect the row again.
+
+### Midnight estimate and daily history
+
+**Est. by midnight** appears under your resources when both amounts have a usable reading from 01:00 server time onward. The panel divides each resource by the fraction of the server day elapsed at its reading, rounds it and adds both estimates. At 12:00, for example, 150,000 plundered and 50,000 scavenged project to 400,000 total. Breaks and batch arrivals can change the pace considerably. Reopening cached values keeps their original times.
+
+Open **Daily history** to compare a complete reading with yesterday and the prior seven server days. Each day supplies its latest saved reading at or up to 60 minutes before today's reading time. The average shows the number of matching days. The percentage compares today with that average. A missing reading or zero average leaves the percentage blank as a dash. **To beat record** shows what remains to exceed each available personal record. There is no single combined record date.
+
+Expand **Last reading per day** for observed totals and the best observed totals over the previous 7 and 30 days. A day's final saved reading can be hours before midnight. The log grows from successful complete reads in this version. Cached restores and individual page updates add nothing. Use **Refresh today** at a similar time each day for comparable data.
+
+A separate IndexedDB database keeps the latest complete reading per server hour for today and the preceding 30 calendar days, up to 744 readings per player and world in this browser. Retention is applied on access. Both editions share the same history and skip it during account sitting or without a player ID. **Clear personal history** asks for confirmation and removes just this log. Your latest Today row, public rankings and hourly allowance stay intact.
+
+### Individual player history
+
+In a complete **Players** ranking, click the graph beside a name. The expanded row shows current values and changes over 24 hours, 7 days and 30 days. Hover over a value or select a period heading to see the actual comparison times. Rank always means the world ranking by combined records, including when you sort by distance. Villages means the **villages plundered** record.
+
+Choose a metric and time range above the graph. Hover, tap or use the arrow keys to inspect readings. Full snapshots supply the records and rank. Quick Refresh can add points and OD readings. The graph uses timestamps from saved snapshots for this world and village-count setting, plus the displayed value. Missing observations can leave gaps. An empty comparison needs more history. Opening either history panel makes no game requests.
 
 ### Player and tribe views
 

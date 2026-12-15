@@ -416,3 +416,11 @@ Both standalone builds passed the freshness and syntax checks. All 77 focused te
 Offline Chromium tested both editions with a simulated HTTP 503 on the village export. With the panel still open, the simulated clock advanced past the shared hourly wait. The retry made one village request and cleared the old warning. The player count, original elapsed time and +120 resource change stayed visible. The new map added the player one field away. Reopening restored the updated distances without more requests.
 
 All game responses and players were synthetic. The review packet records separate validation of the pinned Library file.
+
+## v0.11.0 personal performance and player history
+
+Both standalone builds passed the freshness and syntax checks. All 143 focused tests passed across the new history stores and panels, Today cache and clock, comparison windows, sorting, distance, layout and build contracts. The new panel tests reproduced the missing estimate and graph buttons on v0.10.25.
+
+Offline Chrome used 3,996 synthetic players at viewport widths of 945 and 395 pixels. Both editions displayed a cached estimate and expanded player history without horizontal overflow. The first player by distance had world rank 420. Switching metrics and ranges kept that rank, and Escape closed the expansion. Development also displayed a comparison with one matching day after two simulated server dates. These interactions made no external requests.
+
+The review packet records separate offline checks of the pinned Library script. These checks used synthetic data and do not establish live game behavior.

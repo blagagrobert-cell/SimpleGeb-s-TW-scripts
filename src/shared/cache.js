@@ -294,7 +294,13 @@
             choices.sort((a,b)=>b.loadedAt-a.loadedAt);
             return {choices,legacy};
         }
-        function selectPeriod({key,get},{choices,legacy},days,fullLoadedAt,statsLoadedAt,matches,receive){
+        function readObservation({key,get},legacy,item,receive){
+            const {loadedAt}=item,old=legacy.get(loadedAt);
+            const consume=blob=>receive(unpack(blob,key,item));
+            if(old)consume({schema,key,loadedAt,fullLoadedAt:loadedAt,data:old.data});
+            else get([key,loadedAt],consume);
+        }
+        function selectPeriod(context,{choices,legacy},days,fullLoadedAt,statsLoadedAt,matches,receive){
             const result={records:null,stats:null};
             // Read just the nearest applicable blobs. A damaged sample is never treated as zero.
             let cursor=0;
@@ -304,15 +310,11 @@
                     const records=!result.records && isFull(item) && eligible(loadedAt,fullLoadedAt,days);
                     const stats=!result.stats && item.stats && eligible(loadedAt,statsLoadedAt,days);
                     if(!records && !stats)continue;
-                    const consume=blob=>{
-                        const decoded=unpack(blob,key,item);
+                    readObservation(context,legacy,item,decoded=>{
                         if(decoded && records)result.records={rows:decoded.records,loadedAt};
                         if(decoded && stats && (!matches||matches(decoded.stats)))result.stats={rows:decoded.stats,loadedAt};
                         advance();
-                    };
-                    const old=legacy.get(loadedAt);
-                    if(old)consume({schema,key,loadedAt,fullLoadedAt:loadedAt,data:old.data});
-                    else get([key,loadedAt],consume);
+                    });
                     return;
                 }
                 receive(result);
@@ -459,6 +461,40 @@
                     const previous=embeddedPrevious(context,includeVillages);
                     saveObservation(context,next,[current,previous],previous?.loadedAt,startedAt);
                 });
+            },
+            async readPlayerHistory(base,{id,includeVillages=true,fullLoadedAt,statsLoadedAt=fullLoadedAt,currentRows,signal}={}) {
+                aborted(signal);
+                if(!validId(id)||!validTime(fullLoadedAt)||statsLoadedAt!==null&&(!validTime(statsLoadedAt)||statsLoadedAt<fullLoadedAt)){
+                    throw new Error('Invalid player history selection.');
+                }
+                const matches=currentRows&&statsLoadedAt?scoreMatcher(currentRows):null;
+                return access(base,includeVillages,'readonly',signal,context=>{
+                    const {choices,legacy}=timeline(context,includeVillages);
+                    const samples=[];
+                    // A newer refresh in another tab must not extend the displayed
+                    // timeline. Read one blob at a time and retain just this player.
+                    let cursor=choices.length;
+                    function advance(){
+                        if(!cursor)return context.done(samples);
+                        const item=choices[--cursor];
+                        if(item.fullLoadedAt>fullLoadedAt||item.loadedAt>(statsLoadedAt??fullLoadedAt))return context.done(samples);
+                        readObservation(context,legacy,item,decoded=>{
+                            const record=decoded?.records.find(row=>row.id===id);
+                            const scores=decoded?.stats.find(row=>row.id===id);
+                            // Match the table's roster-wide baseline even if this
+                            // player's own value is missing on that date.
+                            const comparableStats=Boolean(decoded&&statsLoadedAt&&item.stats&&(!matches||matches(decoded.stats)));
+                            samples.push({
+                                loadedAt:item.loadedAt,fullLoadedAt:item.fullLoadedAt,full:isFull(item),
+                                valid:Boolean(decoded),comparableStats,...playerScores(scores||{}),
+                                total:record?.total??null,loot:record?.loot??null,scavenge:record?.scavenge??null,
+                                villages:includeVillages?record?.villages??null:null,rank:record?.rank??null
+                            });
+                            advance();
+                        });
+                    }
+                    advance();
+                },true);
             },
             async readHistory(base,{includeVillages=true,days,fullLoadedAt,statsLoadedAt=fullLoadedAt,currentRows}={}) {
                 if(![1,7,30].includes(days) || !validTime(fullLoadedAt) || (statsLoadedAt!==null && !validTime(statsLoadedAt)))throw new Error('Invalid history comparison period.');

@@ -42,6 +42,10 @@ module.exports={
     "src/shared/diagnostics.js",
     "src/shared/refresh-report.js",
     "src/shared/updates.js",
+    "src/shared/personal-history.js",
+    "src/shared/daily-performance.js",
+    "src/shared/player-history.js",
+    "src/shared/player-details.js",
     "src/shared/panel.js",
     "src/shared/exports.js",
     "src/entries/development.js"

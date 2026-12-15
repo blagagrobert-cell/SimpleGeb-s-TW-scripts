@@ -48,6 +48,33 @@
 #sg-combined-records [data-role="personal-today"] :is(td,th):first-child { text-align:left; padding-left:8px; width:17%; }
 #sg-combined-records [data-role="personal-today"] td { font-weight:bold; }
 #sg-combined-records [data-role="personal-today"] td span { font-weight:normal; color:#664521; white-space:nowrap; }
+#sg-combined-records [data-role="daily-performance"] { margin:-5px 0 5px; font-variant-numeric:tabular-nums; container:sg-daily / inline-size; }
+#sg-combined-records :is([data-role="daily-strip"],[data-role="daily-privacy"],[data-role="player-history-heading"]) { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; justify-content:space-between; }
+#sg-combined-records [data-role="daily-strip"] { background:#e9ca8a50; color:#634925; padding:3px 8px; border-bottom:var(--sg-rule); }
+#sg-combined-records [data-role="today-projection"] { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 12px; min-width:0; flex:1 1 16em; }
+#sg-combined-records [data-role="today-projection"] strong { color:#354e22; }
+#sg-combined-records button:is([data-action="daily-history"],[data-action="player-history"]) { font:inherit; font-weight:bold; background:none; box-shadow:none; border:0; padding:1px; color:#673d15; cursor:pointer; }
+#sg-combined-records button[data-action="daily-history"]::before { content:"▸ "; }
+#sg-combined-records button[data-action="daily-history"][aria-expanded="true"]::before { content:"▾ "; }
+#sg-combined-records button[data-action="daily-history"]:hover { text-decoration:underline; }
+#sg-combined-records #sg-daily-history { padding:5px 0; color:#60411f; border-bottom:var(--sg-rule); }
+#sg-combined-records #sg-daily-history table { margin:2px 0; width:100%; table-layout:fixed; border-spacing:1px; }
+#sg-combined-records #sg-daily-history :is(th,td) { text-align:right; padding:3px 6px; overflow-wrap:anywhere; }
+#sg-combined-records #sg-daily-history th:first-child { text-align:left; }
+#sg-combined-records #sg-daily-history tbody th { background:#f0d8a7; }
+#sg-combined-records #sg-daily-history [data-sign="gain"] { color:#236124; }
+#sg-combined-records #sg-daily-history [data-sign="loss"] { color:#982d21; }
+#sg-combined-records #sg-daily-history details { margin:4px 0; }
+#sg-combined-records [data-role="daily-privacy"] span { flex:1 1 22em; font-size:93%; }
+#sg-combined-records .sg-player > :first-child { display:inline-block; max-width:calc(100% - 20px); vertical-align:middle; }
+#sg-combined-records button[data-action="player-history"] { vertical-align:middle; width:18px; height:18px; margin:0 0 0 2px; border-radius:2px; }
+#sg-combined-records button[data-action="player-history"] svg { width:100%; height:100%; display:block; }
+#sg-combined-records button[data-action="player-history"]:is(:hover,:focus-visible,[aria-expanded="true"]) { color:#fff9de; background:#664019; }
+#sg-combined-records [data-role="player-history"] > td:first-child { background:#f8eaca; padding:6px 9px; text-align:left; border-block:1px solid #ba914d; }
+#sg-combined-records [data-role="player-history-heading"] { margin-bottom:5px; overflow-wrap:anywhere; }
+#sg-combined-records table[data-fit="stack"] > tbody > tr[data-role="player-history"] { display:block; }
+#sg-combined-records table[data-fit="stack"] > tbody > tr[data-role="player-history"] > td { display:block; }
+#sg-combined-records table[data-fit="stack"] > tbody > tr[data-role="player-history"] > td::before { display:none; }
 #sg-combined-records [data-role="actions"] { min-width:0; }
 #sg-combined-records [data-role="filters"] { container:sg-filters / inline-size; min-width:0; }
 #sg-combined-records [data-role="filter-row"] { padding:5px 0; grid-template-columns:minmax(116px,.74fr) minmax(195px,1.3fr) minmax(166px,1fr) minmax(286px,1.42fr); }
@@ -162,6 +189,13 @@
     #sg-combined-records [data-action="previous"]::before { content:"‹"; font-size:15px; }
     #sg-combined-records [data-action="next"]::before { content:"›"; font-size:15px; }
 }
+@container sg-daily (max-width: 630px) {
+    #sg-combined-records #sg-daily-history table { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:1px; }
+    #sg-combined-records #sg-daily-history :is(thead,tbody,tr) { display:contents; }
+    #sg-combined-records #sg-daily-history :is(th,td) { text-align:center; padding:3px 1px; }
+    #sg-combined-records #sg-daily-history thead th:first-child { display:none; }
+    #sg-combined-records #sg-daily-history tbody th:first-child { grid-column:1/-1; padding-left:6px; }
+}
 @container sg-today (max-width: 575px) {
     #sg-combined-records [data-role="today-heading"] { justify-content:space-between; }
     #sg-combined-records [data-role="personal-today"] table { display:grid; grid-template-columns:45% 55%; grid-auto-flow:column; grid-template-rows:repeat(5,auto); }
@@ -180,6 +214,7 @@
         let current,width,labels,toggle,expanded=false;
         function labelRows(){
             for(const row of current.tBodies[0].rows){
+                if(row.dataset.role==='player-history')continue;
                 for(let i=0;i<row.cells.length;i++)row.cells[i].dataset.caption=labels[i][1];
             }
         }

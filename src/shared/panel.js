@@ -226,6 +226,7 @@
         add('summary','Comparison info',comparisonInfo).style.cursor='pointer';const comparisonText=add('p',undefined,comparisonInfo);comparisonText.style.margin='4px 0';
         todayHeading.append(todayRefresh);
         const todayCache=createTodayCache(window,settingsWorld);
+        const daily=createDailyPerformance(window,add,todaySection,settingsWorld,todayCache);
         const pendingPageScores=new Map();
         let priorToday=null,savedAtStart=null,todayContextExpired=false;
         let todayReadAt=null,todayEnabled=nativeTodayContext,todayData=null,todayPhase='idle',todayReason='',todayCells=null;
@@ -257,6 +258,7 @@
             }
             comparisonInfo.hidden=todayPhase!=='ready';comparisonInfo.style.display=comparisonInfo.hidden?'none':'';
             comparisonText.textContent=todayPhase==='ready'?`% of your own best records${model?.complete?' (snapshot '+model.loadedTimeText+')':''}. Total = best scavenged + best plundered; percentages may exceed 100%. ${[...new Set(comparisons)].join(' ')}`:'';
+            daily.update(todayPhase==='ready'?todayData:null,ownRecord,todayContextExpired);
             const origin=todayData?.pageOnly?'On page':todayData?.cached?'Cached':'Server';
             todayStatus.textContent=todayPhase==='ready'?
                 origin+(todayData.mixed?' + page':'')+' '+todayData.date+' '+todayData.time+(todayReason?' · '+todayReason:''):
@@ -328,6 +330,7 @@
                 phase='unavailable';data=null;reason='Server day changed. Use Refresh today.';
             }else if(phase==='ready'&&!data.cached&&!data.pageOnly){
                 const result=todayCache.save(data,now,savedAtStart);
+                if(result==='saved')daily.save(data);
                 if(result==='superseded'){
                     phase='unavailable';data=null;reason='A newer reading is already saved.';
                 }else if(result!=='saved')reason='not saved';
@@ -486,12 +489,10 @@
             }
             if(!checkTodayContext())return;
             if(todayReadAt)updateAge(todayAge,'',todayReadAt,now);
-            if(todayPhase==='ready'){
-                const day=serverDay(document);
-                if(day&&day>todayData.date){
-                    setToday('unavailable',null,'New server day. Use Refresh today.');
-                }
-            }
+            const day=serverDay(document);
+            if(todayPhase==='ready'&&day&&day>todayData.date){
+                setToday('unavailable',null,'New server day. Use Refresh today.');
+            }else if(daily.dayChanged(day))updateToday();
         }
         const updateActions=()=>{
             const busy=isBusy(),blocked=worldBlocked();
@@ -634,6 +635,7 @@
             if(radiusTimer!==null)window.clearTimeout(radiusTimer);
             radiusTimer=null;
         };
+        const playerDetails=createPlayerDetails(window,add,cache,currentURL,()=>model);
         const render=()=>{
             if(!todayContextExpired&&!checkTodayContext())return;
             syncTribe();syncProfiles();
@@ -642,7 +644,7 @@
             const previousSearch=search;
             const restoreSearchFocus=previousSearch===document.activeElement;
             const caret=restoreSearchFocus?[previousSearch.selectionStart,previousSearch.selectionEnd]:null;
-            columns.close();dates.hide();output.replaceChildren();comparison.textContent='';updateTribeFilter();updateContinents();
+            playerDetails.close();columns.close();dates.hide();output.replaceChildren();comparison.textContent='';updateTribeFilter();updateContinents();
             searchRow.hidden=!model;searchRow.style.display=model?'flex':'none';
             tribeStats.hidden=!model||viewName!=='tribes';
             tribeNote.hidden=tribeStats.hidden;
@@ -766,6 +768,7 @@
                 rowCache={model,view:viewName,byDistance,changes:model.changes,scores:model.scoreChanges,stopped:model.stopped,rows:new Map()};
             }
             function drawRows(){
+                playerDetails.close();
                 selfRow=null;
                 const body=document.createElement('tbody');
                 const retained=rowCache.rows;
@@ -783,7 +786,9 @@
                     else if(!isTribe&&viewer?.ally&&String(viewer.ally)!=='0'&&row.tribe?.id===String(viewer.ally)){tr.className='lit2';tr.setAttribute('aria-label','Your tribe');}
                     const rankCell=add('td',preview?'—':String(row.rank),tr);if(!byDistance)change(rankCell,row,'rank');
                     if(!isTribe)scoreCell(row,'points',tr);
-                    link(add('td',undefined,tr),row,isTribe?'info_ally':'info_player');
+                    const nameCell=add('td',undefined,tr);
+                    link(nameCell,row,isTribe?'info_ally':'info_player');
+                    if(!isTribe&&!preview)playerDetails.attach(nameCell,row);
                     if(byDistance){
                         const distance=add('td',row.distance.toFixed(2),tr);
                         distance.dataset.role='distance';distance.style.textAlign='right';
@@ -1425,7 +1430,7 @@
         const dispose=()=>{
             if(disposed)return;
             disposed=true;epoch++;todayEpoch++;
-            columns.close();dates.hide();stop();
+            playerDetails.close();daily.dispose();columns.close();dates.hide();stop();
             if(worldTimer!==null)window.clearTimeout(worldTimer);
             worldTimer=null;cancelRadius();tabs.close();serverPause.close();refreshReport.close();tableFit.close();stopToday?.();
             window.removeEventListener('focus',onFocus);

@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.10.25
+/* Simple Geb — Combined daily records v0.11.0
  * UNAPPROVED Script Library acceptance candidate.
  * Configurable review profile: default 50 ms/32 requests; minimum 25 ms/maximum 64; not approved limits.
  * Same-origin ranking reads only. Today reads require an explicit button press.
@@ -6,7 +6,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.10.25';
+    const VERSION='0.11.0';
     const EDITION=Object.freeze({"maximumConcurrency":64,"minimumDelay":25,"defaultDelay":50,"defaultConcurrency":32,"delayOptions":[300,100,50,25],"concurrencyOptions":[64,32,18,6,3],"settingsNamespace":"sg-combined-records:library-settings:v1","worldRefreshInterval":3600000});
     // Source: src/library/panel-controls.js
     function prepareExistingPanel(window,existing){existing.scrollIntoView?.();return false;}
@@ -933,7 +933,13 @@
             choices.sort((a,b)=>b.loadedAt-a.loadedAt);
             return {choices,legacy};
         }
-        function selectPeriod({key,get},{choices,legacy},days,fullLoadedAt,statsLoadedAt,matches,receive){
+        function readObservation({key,get},legacy,item,receive){
+            const {loadedAt}=item,old=legacy.get(loadedAt);
+            const consume=blob=>receive(unpack(blob,key,item));
+            if(old)consume({schema,key,loadedAt,fullLoadedAt:loadedAt,data:old.data});
+            else get([key,loadedAt],consume);
+        }
+        function selectPeriod(context,{choices,legacy},days,fullLoadedAt,statsLoadedAt,matches,receive){
             const result={records:null,stats:null};
             // Read just the nearest applicable blobs. A damaged sample is never treated as zero.
             let cursor=0;
@@ -943,15 +949,11 @@
                     const records=!result.records && isFull(item) && eligible(loadedAt,fullLoadedAt,days);
                     const stats=!result.stats && item.stats && eligible(loadedAt,statsLoadedAt,days);
                     if(!records && !stats)continue;
-                    const consume=blob=>{
-                        const decoded=unpack(blob,key,item);
+                    readObservation(context,legacy,item,decoded=>{
                         if(decoded && records)result.records={rows:decoded.records,loadedAt};
                         if(decoded && stats && (!matches||matches(decoded.stats)))result.stats={rows:decoded.stats,loadedAt};
                         advance();
-                    };
-                    const old=legacy.get(loadedAt);
-                    if(old)consume({schema,key,loadedAt,fullLoadedAt:loadedAt,data:old.data});
-                    else get([key,loadedAt],consume);
+                    });
                     return;
                 }
                 receive(result);
@@ -1099,6 +1101,40 @@
                     saveObservation(context,next,[current,previous],previous?.loadedAt,startedAt);
                 });
             },
+            async readPlayerHistory(base,{id,includeVillages=true,fullLoadedAt,statsLoadedAt=fullLoadedAt,currentRows,signal}={}) {
+                aborted(signal);
+                if(!validId(id)||!validTime(fullLoadedAt)||statsLoadedAt!==null&&(!validTime(statsLoadedAt)||statsLoadedAt<fullLoadedAt)){
+                    throw new Error('Invalid player history selection.');
+                }
+                const matches=currentRows&&statsLoadedAt?scoreMatcher(currentRows):null;
+                return access(base,includeVillages,'readonly',signal,context=>{
+                    const {choices,legacy}=timeline(context,includeVillages);
+                    const samples=[];
+                    // A newer refresh in another tab must not extend the displayed
+                    // timeline. Read one blob at a time and retain just this player.
+                    let cursor=choices.length;
+                    function advance(){
+                        if(!cursor)return context.done(samples);
+                        const item=choices[--cursor];
+                        if(item.fullLoadedAt>fullLoadedAt||item.loadedAt>(statsLoadedAt??fullLoadedAt))return context.done(samples);
+                        readObservation(context,legacy,item,decoded=>{
+                            const record=decoded?.records.find(row=>row.id===id);
+                            const scores=decoded?.stats.find(row=>row.id===id);
+                            // Match the table's roster-wide baseline even if this
+                            // player's own value is missing on that date.
+                            const comparableStats=Boolean(decoded&&statsLoadedAt&&item.stats&&(!matches||matches(decoded.stats)));
+                            samples.push({
+                                loadedAt:item.loadedAt,fullLoadedAt:item.fullLoadedAt,full:isFull(item),
+                                valid:Boolean(decoded),comparableStats,...playerScores(scores||{}),
+                                total:record?.total??null,loot:record?.loot??null,scavenge:record?.scavenge??null,
+                                villages:includeVillages?record?.villages??null:null,rank:record?.rank??null
+                            });
+                            advance();
+                        });
+                    }
+                    advance();
+                },true);
+            },
             async readHistory(base,{includeVillages=true,days,fullLoadedAt,statsLoadedAt=fullLoadedAt,currentRows}={}) {
                 if(![1,7,30].includes(days) || !validTime(fullLoadedAt) || (statsLoadedAt!==null && !validTime(statsLoadedAt)))throw new Error('Invalid history comparison period.');
                 const matches=currentRows&&statsLoadedAt?scoreMatcher(currentRows):null;
@@ -1213,7 +1249,7 @@
                 return 'saved';
             }catch{return 'unavailable';}
         }
-        return {read,save,sameContext};
+        return {read,save,sameContext,eligible};
     }
     // Historical notices can use the same label and bold-number layout.
     // Exclude known notices without restricting current scores to English.
@@ -1856,6 +1892,33 @@
 #sg-combined-records [data-role="personal-today"] :is(td,th):first-child { text-align:left; padding-left:8px; width:17%; }
 #sg-combined-records [data-role="personal-today"] td { font-weight:bold; }
 #sg-combined-records [data-role="personal-today"] td span { font-weight:normal; color:#664521; white-space:nowrap; }
+#sg-combined-records [data-role="daily-performance"] { margin:-5px 0 5px; font-variant-numeric:tabular-nums; container:sg-daily / inline-size; }
+#sg-combined-records :is([data-role="daily-strip"],[data-role="daily-privacy"],[data-role="player-history-heading"]) { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; justify-content:space-between; }
+#sg-combined-records [data-role="daily-strip"] { background:#e9ca8a50; color:#634925; padding:3px 8px; border-bottom:var(--sg-rule); }
+#sg-combined-records [data-role="today-projection"] { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 12px; min-width:0; flex:1 1 16em; }
+#sg-combined-records [data-role="today-projection"] strong { color:#354e22; }
+#sg-combined-records button:is([data-action="daily-history"],[data-action="player-history"]) { font:inherit; font-weight:bold; background:none; box-shadow:none; border:0; padding:1px; color:#673d15; cursor:pointer; }
+#sg-combined-records button[data-action="daily-history"]::before { content:"▸ "; }
+#sg-combined-records button[data-action="daily-history"][aria-expanded="true"]::before { content:"▾ "; }
+#sg-combined-records button[data-action="daily-history"]:hover { text-decoration:underline; }
+#sg-combined-records #sg-daily-history { padding:5px 0; color:#60411f; border-bottom:var(--sg-rule); }
+#sg-combined-records #sg-daily-history table { margin:2px 0; width:100%; table-layout:fixed; border-spacing:1px; }
+#sg-combined-records #sg-daily-history :is(th,td) { text-align:right; padding:3px 6px; overflow-wrap:anywhere; }
+#sg-combined-records #sg-daily-history th:first-child { text-align:left; }
+#sg-combined-records #sg-daily-history tbody th { background:#f0d8a7; }
+#sg-combined-records #sg-daily-history [data-sign="gain"] { color:#236124; }
+#sg-combined-records #sg-daily-history [data-sign="loss"] { color:#982d21; }
+#sg-combined-records #sg-daily-history details { margin:4px 0; }
+#sg-combined-records [data-role="daily-privacy"] span { flex:1 1 22em; font-size:93%; }
+#sg-combined-records .sg-player > :first-child { display:inline-block; max-width:calc(100% - 20px); vertical-align:middle; }
+#sg-combined-records button[data-action="player-history"] { vertical-align:middle; width:18px; height:18px; margin:0 0 0 2px; border-radius:2px; }
+#sg-combined-records button[data-action="player-history"] svg { width:100%; height:100%; display:block; }
+#sg-combined-records button[data-action="player-history"]:is(:hover,:focus-visible,[aria-expanded="true"]) { color:#fff9de; background:#664019; }
+#sg-combined-records [data-role="player-history"] > td:first-child { background:#f8eaca; padding:6px 9px; text-align:left; border-block:1px solid #ba914d; }
+#sg-combined-records [data-role="player-history-heading"] { margin-bottom:5px; overflow-wrap:anywhere; }
+#sg-combined-records table[data-fit="stack"] > tbody > tr[data-role="player-history"] { display:block; }
+#sg-combined-records table[data-fit="stack"] > tbody > tr[data-role="player-history"] > td { display:block; }
+#sg-combined-records table[data-fit="stack"] > tbody > tr[data-role="player-history"] > td::before { display:none; }
 #sg-combined-records [data-role="actions"] { min-width:0; }
 #sg-combined-records [data-role="filters"] { container:sg-filters / inline-size; min-width:0; }
 #sg-combined-records [data-role="filter-row"] { padding:5px 0; grid-template-columns:minmax(116px,.74fr) minmax(195px,1.3fr) minmax(166px,1fr) minmax(286px,1.42fr); }
@@ -1970,6 +2033,13 @@
     #sg-combined-records [data-action="previous"]::before { content:"‹"; font-size:15px; }
     #sg-combined-records [data-action="next"]::before { content:"›"; font-size:15px; }
 }
+@container sg-daily (max-width: 630px) {
+    #sg-combined-records #sg-daily-history table { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:1px; }
+    #sg-combined-records #sg-daily-history :is(thead,tbody,tr) { display:contents; }
+    #sg-combined-records #sg-daily-history :is(th,td) { text-align:center; padding:3px 1px; }
+    #sg-combined-records #sg-daily-history thead th:first-child { display:none; }
+    #sg-combined-records #sg-daily-history tbody th:first-child { grid-column:1/-1; padding-left:6px; }
+}
 @container sg-today (max-width: 575px) {
     #sg-combined-records [data-role="today-heading"] { justify-content:space-between; }
     #sg-combined-records [data-role="personal-today"] table { display:grid; grid-template-columns:45% 55%; grid-auto-flow:column; grid-template-rows:repeat(5,auto); }
@@ -1988,6 +2058,7 @@
         let current,width,labels,toggle,expanded=false;
         function labelRows(){
             for(const row of current.tBodies[0].rows){
+                if(row.dataset.role==='player-history')continue;
                 for(let i=0;i<row.cells.length;i++)row.cells[i].dataset.caption=labels[i][1];
             }
         }
@@ -2643,6 +2714,609 @@
         }
         return {rows:result,unavailable};
     }
+    // Source: src/shared/personal-history.js
+    // A private, origin-scoped database shared by both editions. Each player
+    // has one bounded array per world, separate from Today and public records.
+    function createPersonalHistory(window,world) {
+        const id=String(window.game_data?.player?.id??'');
+        const key=[world,id],storeName='observations',limit=31*24;
+        const initialWorld=window.game_data?.world;
+        function context(){
+            try{
+                const url=new URL(window.location.href);
+                const expected=/^[a-z0-9_-]{1,40}$/i.test(initialWorld||'')?initialWorld:url.hostname;
+                if(!/^https?:$/.test(url.protocol)||url.searchParams.has('t')||world!==expected||
+                    !/^[1-9]\d{0,29}$/.test(id)||String(window.game_data?.player?.id)!==id||
+                    window.game_data?.world!==initialWorld)return null;
+                return url.origin;
+            }catch{return null;}
+        }
+        const origin=context();
+        function normalize(value){
+            if(!value||value.cached||value.pageOnly||value.mixed||value.liveCategories)return null;
+            const {date,time,loot,scavenge,villages,total}=value;
+            if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date))return null;
+            const stamp=Date.parse(date+'T00:00:00Z');
+            if(!Number.isFinite(stamp)||stamp<0||new Date(stamp).toISOString().slice(0,10)!==date)return null;
+            if(![loot,scavenge,villages,total].every(validSnapshotScore)||loot+scavenge!==total)return null;
+            // The standalone reader makes serverTimes non-enumerable. Copy only
+            // validated score fields, never names, navigation or session data.
+            const serverTimes=Object.fromEntries(personalFields.map(field=>[field,value.serverTimes?.[field]]));
+            if(!Object.values(serverTimes).every(validPersonalTime)||time!==personalTimeRange(serverTimes))return null;
+            return {date,time,loot,scavenge,villages,total,serverTimes};
+        }
+        function retain(raw,day,incoming){
+            const first=new Date(Date.parse(day+'T00:00:00Z')-30*86400000).toISOString().slice(0,10);
+            const hours=new Map();
+            let newerDay=false;
+            function include(row){
+                if(!row||row.date<first)return;
+                if(row.date>day){newerDay=true;return;}
+                // A reading spanning two hours belongs to the hour it completed.
+                const slot=row.date+'T'+row.time.slice(-8,-6);
+                const previous=hours.get(slot);
+                if(previous&&personalFields.some(field=>previous.serverTimes[field]>row.serverTimes[field]))return;
+                hours.set(slot,row);
+            }
+            if(Array.isArray(raw))for(const item of raw.slice(-limit))include(normalize(item));
+            // An old tab must not discard tomorrow's samples during compaction.
+            if(incoming&&!newerDay)include(incoming);
+            const rows=[...hours.values()].sort((a,b)=>a.date.localeCompare(b.date)||a.time.slice(-8).localeCompare(b.time.slice(-8)));
+            const write=!newerDay&&(incoming||Array.isArray(raw)&&raw.length!==rows.length);
+            return {rows,write};
+        }
+        async function transact(action,data){
+            const clearing=action==='clear',empty=clearing?false:[];
+            if(!origin||context()!==origin)return empty;
+            const day=clearing?null:serverDay(window.document);
+            if(!clearing&&!day)return empty;
+            const incoming=action==='save'&&data?.date===day?normalize(data):null;
+            const current=()=>context()===origin&&(clearing||serverDay(window.document)===day);
+            return new Promise((resolve,reject)=>{
+                let settled=false,db,tx,result=empty;
+                function finish(error){
+                    if(settled)return;
+                    settled=true;clearTimeout(timer);db?.close();
+                    if(error)reject(error);
+                    else resolve(current()?result:empty);
+                }
+                function stop(error){
+                    if(settled)return;
+                    try{tx?.abort();}catch{/* The transaction may have already finished. */}
+                    result=empty;finish(error);
+                }
+                function active(){
+                    if(settled)return false;
+                    if(current())return true;
+                    stop();return false;
+                }
+                const timer=setTimeout(()=>stop(new Error('Personal history storage timed out.')),3000);
+                const failed=()=>finish(new Error('Personal history storage is unavailable.'));
+                let request;
+                try{request=window.indexedDB.open('sg-combined-records:personal-history:v1',1);}
+                catch{failed();return;}
+                request.onblocked=()=>finish(new Error('Personal history storage is blocked.'));
+                request.onerror=failed;
+                request.onupgradeneeded=()=>{
+                    if(!active()){request.transaction.abort();return;}
+                    request.result.createObjectStore(storeName);
+                };
+                request.onsuccess=()=>{
+                    db=request.result;
+                    if(!active()){db.close();return;}
+                    try{
+                        // Read, prune and replace within a single transaction so
+                        // concurrent tabs cannot lose another hour's observation.
+                        tx=db.transaction(storeName,'readwrite');
+                        tx.oncomplete=()=>finish();
+                        tx.onerror=tx.onabort=failed;
+                        const store=tx.objectStore(storeName);
+                        if(clearing){
+                            store.delete(key).onsuccess=()=>{if(active())result=true;};
+                            return;
+                        }
+                        const read=store.get(key);
+                        read.onsuccess=()=>{
+                            if(!active())return;
+                            const {rows,write}=retain(read.result,day,incoming);
+                            result=rows;
+                            if(write)store.put(rows,key).onsuccess=active;
+                        };
+                    }catch(error){stop(error);}
+                };
+            });
+        }
+        return {read:()=>transact('read'),save:data=>transact('save',data),clear:()=>transact('clear')};
+    }
+    // Source: src/shared/daily-performance.js
+    function personalSeconds(time){
+        if(!validPersonalTime(time))return NaN;
+        const [h,m,s]=time.split(':').map(Number);
+        return h*3600+m*60+s;
+    }
+
+    // Use the server clock attached to each amount. Reopening cached values
+    // hours later must not lower the estimate or turn a page fragment into a day.
+    function projectResources(data){
+        if(!data||data.pageOnly||![data.total,data.loot,data.scavenge].every(validSnapshotScore)||
+            data.total!==data.loot+data.scavenge)return null;
+        const estimate={};
+        for(const key of ['loot','scavenge']){
+            const seconds=personalSeconds(data.serverTimes?.[key]??data.time);
+            if(!(seconds>=3600))return null;
+            estimate[key]=Math.round(data[key]*(86400/seconds));
+        }
+        estimate.total=estimate.loot+estimate.scavenge;
+        return validSnapshotScore(estimate.total)?estimate:null;
+    }
+
+    function comparePersonalDays(rows,date,current){
+        const today=Date.parse(date+'T00:00:00Z');
+        const cutoff=current?personalSeconds(current.time.slice(-8)):NaN;
+        const matches=new Map(),latest=new Map();
+        // Rows are chronological. Take at most one reading per calendar day,
+        // never a later time just because it falls closer to the cutoff.
+        for(const row of rows){
+            const days=(today-Date.parse(row.date+'T00:00:00Z'))/86400000;
+            if(days<0||days>30)continue;
+            latest.set(days,row);
+            const age=cutoff-personalSeconds(row.time.slice(-8));
+            if(days>=1&&days<=7&&age>=0&&age<=3600)matches.set(days,row);
+        }
+        const average=key=>matches.size?[...matches.values()].reduce((sum,item)=>sum+item[key],0)/matches.size:null;
+        return {latest,yesterday:matches.get(1),count:matches.size,average};
+    }
+
+    function createDailyPerformance(window,add,section,world,todayCache){
+        const store=createPersonalHistory(window,world);
+        const block=add('div');block.dataset.role='daily-performance';section.after(block);
+        const strip=add('div',undefined,block);strip.dataset.role='daily-strip';
+        const projection=add('span',undefined,strip);projection.dataset.role='today-projection';
+        const toggle=add('button','Daily history',strip);
+        toggle.type='button';toggle.className='';toggle.dataset.action='daily-history';
+        toggle.setAttribute('aria-expanded','false');
+        const body=add('div',undefined,block);body.hidden=true;body.id='sg-daily-history';
+        toggle.setAttribute('aria-controls',body.id);
+        const labels={total:'Total',loot:'Plundered',scavenge:'Scavenged',villages:'Villages plundered'};
+        const number=value=>value==null?'—':Math.round(value).toLocaleString();
+        let data,record,day,rows=null,error='',pending=false,generation=0,disposed=false;
+        function makeTable(role,titles,parent=body){
+            const table=add('table',undefined,parent);
+            table.className='vis';table.dataset.role=role;
+            const head=add('tr',undefined,add('thead',undefined,table));
+            for(const title of titles)add('th',title,head).scope='col';
+            return add('tbody',undefined,table);
+        }
+        function draw(){
+            if(body.hidden||disposed)return;
+            body.replaceChildren();
+            if(error)add('div',error,body).setAttribute('role','status');
+            if(!rows){
+                if(!error)add('div','Reading local history…',body);
+                return;
+            }
+            const current=data&&!data.pageOnly&&!data.mixed?data:null;
+            const {latest,yesterday,count,average}=comparePersonalDays(rows,day,current);
+            if(current){
+                const summary=makeTable('daily-comparison',['Metric','Today','Yesterday'+(yesterday?' · '+yesterday.time.slice(-8):''),
+                    '7-day avg ('+count+'/7)','vs avg','To beat record']);
+                for(const [key,label] of Object.entries(labels)){
+                    const tr=add('tr',undefined,summary);tr.dataset.metric=key;
+                    add('th',label,tr).scope='row';
+                    const avg=average(key);
+                    for(const value of [current[key],yesterday?.[key],avg])add('td',number(value),tr);
+                    const change=avg>0?Math.round((current[key]/avg-1)*1000)/10:null;
+                    const delta=add('td',change==null?'—':(change>0?'+':'')+change.toLocaleString()+'%',tr);
+                    if(change)delta.dataset.sign=change>0?'gain':'loss';
+                    // The resource records can come from different days.
+                    const best=key==='total'?null:record?.[key];
+                    add('td',best>0?(current[key]>best?'Beaten':number(best-current[key]+1)):'—',tr);
+                }
+                add('div','Compared at '+current.time.slice(-8)+' server time. Each day contributes its latest saved reading at or up to one hour before that time. Missing days are skipped. The total combines separate records.',body);
+            }else add('div','Use Refresh today for a complete reading to compare with past days.',body);
+            if(latest.size){
+                const log=add('details',undefined,body);
+                add('summary','Last reading per day · '+latest.size+(latest.size===1?' day':' days'),log);
+                const best=[];
+                for(const days of [7,30]){
+                    let highest;
+                    for(const [age,row] of latest)if(age>=1&&age<=days&&(!highest||row.total>highest.total))highest=row;
+                    if(highest)best.push(days+' days · '+number(highest.total)+' on '+highest.date+' at '+highest.time.slice(-8));
+                }
+                if(best.length)add('div','Best observed totals over the previous '+best.join('  /  '),log);
+                const list=makeTable('daily-log',['Server date','Last read',...Object.values(labels)],log);
+                for(const row of [...latest.values()].reverse()){
+                    const tr=add('tr',undefined,list);
+                    add('th',row.date,tr).scope='row';
+                    add('td',row.time.slice(-8),tr);
+                    for(const key of Object.keys(labels))add('td',number(row[key]),tr);
+                }
+            }else add('div','No daily readings saved yet.',body);
+            const footer=add('div',undefined,body);footer.dataset.role='daily-privacy';
+            add('span','This browser saves the last complete reading per server hour for today and the previous 30 days. Readings may be partial days.',footer);
+            const clear=add('button','Clear personal history',footer);
+            clear.type='button';clear.dataset.action='clear-personal-history';clear.disabled=!rows.length||Boolean(pending);
+            clear.onclick=()=>{
+                if(!todayCache.eligible()||!window.confirm('Clear saved personal history for this player and world? Today and the rankings will stay.'))return;
+                clear.disabled=true;run('clear');
+            };
+        }
+        async function run(action,value){
+            const ticket=++generation;
+            pending=true;
+            try{
+                const result=await store[action](value);
+                if(disposed||ticket!==generation||!todayCache.eligible())return;
+                if(action==='clear'&&!result)throw Error();
+                rows=action==='clear'?[]:result;error='';
+            }catch{
+                if(disposed||ticket!==generation)return;
+                error=action==='clear'?'Could not clear personal history.':'Personal history unavailable. Reopen to retry.';
+                if(action!=='clear')rows=null;
+            }finally{
+                if(!disposed&&ticket===generation){
+                    pending=false;
+                    if(todayCache.eligible()&&day===serverDay(window.document))draw();
+                }
+            }
+        }
+        function collapse(){
+            body.hidden=true;body.replaceChildren();toggle.setAttribute('aria-expanded','false');
+        }
+        toggle.onclick=()=>{
+            if(!body.hidden){collapse();return;}
+            if(!todayCache.eligible()||day!==serverDay(window.document))return;
+            body.hidden=false;toggle.setAttribute('aria-expanded','true');
+            rows=null;error='';
+            if(!pending)run('read');
+            draw();
+        };
+        function update(value,ownRecord,expired){
+            const next=serverDay(window.document);
+            if(expired||day!==next){
+                collapse();rows=null;error='';
+                generation++;pending=false;
+            }
+            day=next;data=!expired&&day&&value?.date===day?value:null;record=ownRecord;
+            const estimate=projectResources(data);
+            toggle.hidden=expired||!day||!todayCache.eligible();
+            block.hidden=!estimate&&toggle.hidden;
+            projection.replaceChildren();
+            projection.removeAttribute('title');
+            if(estimate){
+                projection.title='Estimated at server midnight if each resource keeps its average pace since midnight at the time it was read.';
+                add('span','Est. by midnight',projection);
+                add('strong','≈ '+number(estimate.total)+' total',projection);
+                add('span',number(estimate.loot)+' plundered',projection);
+                add('span',number(estimate.scavenge)+' scavenged',projection);
+            }else if(!toggle.hidden){
+                const early=data&&!data.pageOnly&&['loot','scavenge'].some(key=>personalSeconds(data.serverTimes?.[key]??data.time)<3600);
+                projection.textContent=early?'Midnight estimate available with readings from 01:00 server time.':'Refresh today for a midnight estimate.';
+            }
+            draw();
+        }
+        return {update,dayChanged:next=>day!==next,save:value=>run('save',value),dispose(){disposed=true;collapse();}};
+    }
+    // Source: src/shared/player-history.js
+    // The expansion lives inside the responsive ranking table. Give its nested
+    // summary independent table semantics even when the parent stacks its rows.
+    function renderPlayerHistory(window,container,{row,model,samples}) {
+        const document=window.document,day=86400000;
+        const add=(parent,tag,text,role)=>{
+            const element=document.createElement(tag);
+            if(text!==undefined)element.textContent=text;
+            if(role)element.dataset.role=role;
+            parent.append(element);
+            return element;
+        };
+        const scope='#sg-combined-records div[data-role="player-history-body"]';
+        add(container,'style',`
+${scope} { container:player-details / inline-size; min-width:0; color:#37230f; font:normal 12px/1.35 Verdana,Arial,sans-serif; text-align:left; font-variant-numeric:tabular-nums; }
+${scope} .sg-history-grid { display:grid; grid-template-columns:minmax(0,1.12fr) minmax(0,1fr); gap:12px; }
+${scope} .sg-history-grid > div { min-width:0; }
+${scope} .sg-history-scroll { overflow-x:auto; }
+${scope} table { width:100%; table-layout:auto; border-collapse:collapse; border-spacing:0; margin:0; font:inherit; color:inherit; background:#fff6e2; }
+${scope} table thead { display:table-header-group; }
+${scope} table tbody { display:table-row-group; }
+${scope} table tr { display:table-row; border-bottom:1px solid #bb945d70; background:none; }
+${scope} table :is(td,th):nth-child(n) { display:table-cell; padding:3px 5px; background:none; text-align:right; position:static; height:auto; line-height:1.32; white-space:nowrap !important; color:inherit; }
+${scope} table :is(td,th):first-child { text-align:left; }
+${scope} table td::before { display:none; }
+${scope} table thead tr { background:#eac887; color:#573412; }
+${scope} table th button { background:none; border:0; font:inherit; font-weight:bold; padding:0; color:inherit; text-decoration:underline dotted; text-underline-offset:2px; cursor:pointer; }
+${scope} table th button[aria-pressed=true] { text-decoration:underline solid 2px; }
+${scope} table tbody th:first-child { font-weight:normal; white-space:normal !important; min-width:5.7em; }
+${scope} table tbody tr:nth-child(even) { background:#f7e9c9; }
+${scope} table tr[data-selected] { background:#e5e9c9; box-shadow:inset 3px 0 #4e7141; }
+${scope} table td[data-days="0"] { font-weight:bold; }
+${scope} table td[data-sign="gain"] { color:#236124; }
+${scope} table td[data-sign="loss"] { color:#982d21; }
+${scope} table tbody td { cursor:help; }
+${scope} [data-role=history-baseline] { display:grid; grid-template-columns:max-content 1fr; gap:0 10px; align-items:center; margin-top:5px; font-size:94%; color:#704824; }
+${scope} [data-role=history-baseline] strong { grid-row:span 2; }
+${scope} .sg-history-plot { display:flex; flex-direction:column; gap:6px; background:#fff8e9; border:1px solid #bb945d99; padding:8px; }
+${scope} .sg-history-controls { display:flex; gap:5px; }
+${scope} select[data-field=history-metric] { flex:1; min-width:0; font-weight:bold; }
+${scope} .sg-history-graphic { display:grid; place-items:center; flex:1; color:#704824; min-height:10em; }
+${scope} svg[data-role=history-chart] { display:block; width:100%; max-width:475px; height:auto; cursor:crosshair; touch-action:pan-y; }
+${scope} [data-role=history-reading] { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; justify-content:space-between; border-top:1px solid #bb945d88; padding-top:5px; }
+${scope} [data-role=history-reading] strong { color:#325b35; font-size:1.15em; }
+${scope} .sg-history-hint { color:#704824; font-size:92%; }
+@container player-details (max-width:725px) {
+    ${scope} .sg-history-grid { grid-template-columns:minmax(0,1fr); gap:8px; }
+    ${scope} table :is(td,th):nth-child(n) { padding:3px; font-size:11px; }
+}
+`);
+        const metrics=[
+            ['points','Points'],['oda','ODA'],['odd','ODD'],['ods','ODS'],['odTotal','OD total'],
+            ['total','Combined total'],['loot','Plundered'],['scavenge','Scavenged'],
+            ...(model.includeVillages?[['villages','Villages plundered']]:[]),['rank','World rank']
+        ];
+        const periods=[[1,'24h'],[7,'7d'],[30,'30d']];
+        const date=at=>new Date(at).toLocaleString();
+        const statistic=key=>PLAYER_SNAPSHOT_SCORES.includes(key);
+        const sourceTime=key=>statistic(key)?model.statsLoadedAt:model.loadedAt;
+        const field=(record,key)=>validSnapshotScore(record?.[key])&&(key!=='rank'||record[key]>0)?record[key]:null;
+        const grid=add(container,'div');grid.className='sg-history-grid';
+        const summary=add(grid,'div'),scroll=add(summary,'div');scroll.className='sg-history-scroll';
+        const table=add(scroll,'table',undefined,'player-history-overview');
+        table.setAttribute('aria-label','Current values and changes from earlier readings');
+        const head=add(add(table,'thead'),'tr'),body=add(table,'tbody');
+        add(head,'th','Metric').scope='col';
+        const evidence=add(summary,'div',undefined,'history-baseline');
+        // Select a single date per source and period, as in cache.readHistory.
+        // Never silently move a missing player or category to an older date.
+        function baseline(time,days,stats){
+            if(!time)return null;
+            const target=time-days*day;
+            return samples.findLast(sample=>sample.valid!==false&&sample.loadedAt<=target&&sample.loadedAt>=target-day&&
+                (stats?sample.comparableStats:sample.full));
+        }
+        const when=source=>source?date(source.loadedAt):'No matching reading';
+        const columns=[[0,'Current'],...periods].map(([days,label])=>{
+            const header=add(head,'th');header.scope='col';header.dataset.days=String(days);
+            const button=add(header,'button',label);button.type='button';
+            const records=days?baseline(model.loadedAt,days,false):model.loadedAt&&{loadedAt:model.loadedAt};
+            const stats=days?baseline(model.statsLoadedAt,days,true):model.statsLoadedAt&&{loadedAt:model.statsLoadedAt};
+            button.setAttribute('aria-label',label+' · Statistics '+when(stats)+' · Records '+when(records));
+            return {button,label,days,records,stats};
+        });
+        let shown;
+        function showDates(column){
+            if(column===shown)return;
+            shown=column;
+            for(const item of columns)item.button.setAttribute('aria-pressed',String(item===column));
+            evidence.replaceChildren();
+            add(evidence,'strong',column.label);
+            add(evidence,'span','Statistics · '+when(column.stats));
+            add(evidence,'span','Records · '+when(column.records));
+        }
+        const rows=new Map();
+        for(const [key,label] of metrics){
+            const tr=add(body,'tr');tr.dataset.metric=key;rows.set(key,tr);
+            add(tr,'th',label).scope='row';
+            const current=field(row,key);
+            for(const {days,records,stats} of columns){
+                const prior=field(statistic(key)?stats:records,key);
+                let text=current===null?'—':current.toLocaleString(),delta;
+                if(days){
+                    text='—';
+                    if(current!==null&&prior!==null){
+                        delta=key==='rank'?prior-current:current-prior;
+                        text=key==='rank'?(delta===0?'=':(delta>0?'↑':'↓')+Math.abs(delta).toLocaleString()):
+                            (delta>0?'+':'')+delta.toLocaleString();
+                    }
+                }
+                const cell=add(tr,'td',text);cell.dataset.days=String(days);
+                if(delta)cell.dataset.sign=delta>0?'gain':'loss';
+            }
+        }
+        function inspectDates(event){
+            const cell=event.target.closest('td[data-days], th[data-days]');
+            if(cell)showDates(columns[cell.cellIndex-1]);
+        }
+        for(const type of ['pointerover','focusin','click'])table.addEventListener(type,inspectDates);
+        showDates(columns[1]);
+
+        const plot=add(grid,'div');plot.className='sg-history-plot';
+        const controls=add(plot,'div');controls.className='sg-history-controls';
+        function select(name,label,options,initial){
+            const input=add(controls,'select');input.dataset.field=name;input.setAttribute('aria-label',label);
+            for(const [key,title] of options)add(input,'option',title).value=String(key);
+            input.value=initial;
+            input.addEventListener('change',draw);
+            return input;
+        }
+        const metric=select('history-metric','Chart metric',metrics,'points');
+        const range=select('history-range','Chart range',[[1,'24 hours'],[7,'7 days'],[30,'30 days']],'30');
+        const graphic=add(plot,'div');graphic.className='sg-history-graphic';
+        const reading=add(plot,'div',undefined,'history-reading');
+        const hint=add(plot,'div');hint.className='sg-history-hint';
+        function svgElement(parent,tag,attributes,text){
+            const element=document.createElementNS('http://www.w3.org/2000/svg',tag);
+            for(const [key,value] of Object.entries(attributes))element.setAttribute(key,String(value));
+            if(text!==undefined)element.textContent=text;
+            parent.append(element);
+            return element;
+        }
+        function draw(){
+            const key=metric.value,label=metric.selectedOptions[0].textContent;
+            for(const [name,tr] of rows)tr.toggleAttribute('data-selected',name===key);
+            graphic.replaceChildren();reading.replaceChildren();hint.textContent='';
+            const at=sourceTime(key),end=at||model.loadedAt,start=end-Number(range.value)*day;
+            const points=[];
+            let gap=true;
+            const observe=(time,value,full,saved)=>{
+                if(value===null){gap=true;return;}
+                points.push({time,value,full,saved,gap});gap=false;
+            };
+            for(const sample of samples){
+                if(sample.loadedAt<start||sample.loadedAt>=end||(!statistic(key)&&!sample.full))continue;
+                observe(sample.loadedAt,sample.valid===false?null:field(sample,key),sample.full,true);
+            }
+            // The displayed value is authoritative at its own timestamp, including
+            // an unsaved full ranking. Quick reads never create new record points.
+            if(at)observe(at,field(row,key),at===model.loadedAt,model.saved);
+            reading.hidden=!points.length;
+            if(!points.length){
+                add(graphic,'span','No '+label+' readings in this period.');
+                hint.textContent='Try a different metric or time range.';
+                return;
+            }
+            const values=points.map(point=>point.value),min=Math.min(...values),max=Math.max(...values);
+            const high=key==='rank'?min:max,low=key==='rank'?max:min;
+            const width=360,left=10+Math.max(3,high.toLocaleString().length,low.toLocaleString().length)*7,right=350;
+            const top=12,bottom=141;
+            const svg=svgElement(graphic,'svg',{viewBox:'0 0 '+width+' 169','data-role':'history-chart',
+                role:points.length>1?'slider':'img',tabindex:0,'aria-label':label+' history'});
+            const line=(x1,y1,x2,y2,stroke)=>svgElement(svg,'line',{x1,y1,x2,y2,stroke});
+            const text=(x,y,anchor,label)=>svgElement(svg,'text',{x,y,fill:'#704824','text-anchor':anchor,'font-size':11},label);
+            const height=value=>max===min?(top+bottom)/2:top+(high-value)/(high-low)*(bottom-top);
+            const ticks=[high,low];
+            if(max-min>=2)ticks.push(min+Math.floor((max-min)/2));
+            for(const value of new Set(ticks)){
+                const y=height(value);
+                line(left,y,right,y,'#d7bd89');
+                text(left-6,y+4,'end',value.toLocaleString());
+            }
+            const stamp=time=>new Date(time).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+            text(left,162,'start',stamp(start));text(right,162,'end',stamp(end));
+            const path=points.map(point=>{
+                point.x=left+(point.time-start)/(end-start)*(right-left);
+                point.y=height(point.value);
+                return (point.gap?'M':'L')+point.x.toFixed(2)+' '+point.y.toFixed(2);
+            }).join(' ');
+            svgElement(svg,'path',{d:path,stroke:'#487341','stroke-width':2,'stroke-linejoin':'round',fill:'none'});
+            const guide=line(left,top,left,bottom,'#a1783c');guide.setAttribute('stroke-dasharray','3 3');
+            points.forEach((point,index)=>svgElement(svg,'circle',{cx:point.x,cy:point.y,r:points.length>60?1.8:3,
+                fill:'#487341','data-at':point.time,'data-index':index}));
+            const marker=svgElement(svg,'circle',{r:4.5,stroke:'#345928','stroke-width':2,fill:'#fff8e9','pointer-events':'none'});
+            const value=add(reading,'strong'),details=add(reading,'span');
+            let selected;
+            function inspect(index){
+                if(index===selected)return;
+                selected=index;
+                const point=points[index];
+                guide.setAttribute('x1',point.x);guide.setAttribute('x2',point.x);
+                marker.setAttribute('cx',point.x);marker.setAttribute('cy',point.y);
+                value.textContent=point.value.toLocaleString();
+                details.textContent=date(point.time)+' · '+(!point.saved?'Unsaved':point.full?'Full':'Quick');
+                const description=label+' '+value.textContent+' · '+details.textContent;
+                if(points.length===1)svg.setAttribute('aria-label',description);
+                else{
+                    svg.setAttribute('aria-valuenow',index+1);
+                    svg.setAttribute('aria-valuetext',description);
+                }
+            }
+            hint.textContent='One reading in this period.';
+            if(points.length>1){
+                hint.textContent=points.length+' readings · Hover, tap or use ← and →.';
+                svg.setAttribute('aria-valuemin',1);svg.setAttribute('aria-valuemax',points.length);
+                svg.addEventListener('keydown',event=>{
+                    const next={ArrowLeft:selected-1,ArrowDown:selected-1,ArrowRight:selected+1,ArrowUp:selected+1,
+                        Home:0,End:points.length-1};
+                    if(!Object.hasOwn(next,event.key))return;
+                    event.preventDefault();
+                    inspect(Math.max(0,Math.min(points.length-1,next[event.key])));
+                });
+                function pointAt(event){
+                    if(event.target.dataset.index!==undefined)return inspect(Number(event.target.dataset.index));
+                    const box=svg.getBoundingClientRect();
+                    if(!box.width)return;
+                    const x=(event.clientX-box.left)*width/box.width;
+                    let nearest=0;
+                    for(let i=1;i<points.length;i++){
+                        if(Math.abs(x-points[i].x)<Math.abs(x-points[nearest].x))nearest=i;
+                    }
+                    inspect(nearest);
+                }
+                svg.addEventListener('pointermove',pointAt);
+                svg.addEventListener('click',pointAt);
+            }
+            inspect(points.length-1);
+        }
+        draw();
+    }
+    // Source: src/shared/player-details.js
+    // Row elements are reused across pages. Keep the expansion separate so
+    // neither the chart nor an in-flight lookup can follow a detached row.
+    function createPlayerDetails(window,add,cache,base,getModel){
+        const document=window.document;
+        let active;
+        function close(focus=false){
+            if(!active)return;
+            const {controller,button,tr}=active;
+            active=null;
+            controller.abort();
+            button.setAttribute('aria-expanded','false');
+            button.removeAttribute('aria-controls');
+            tr.remove();
+            if(focus)button.focus({preventScroll:true});
+        }
+        function escape(event){
+            if(event.key==='Escape'&&active){
+                event.stopPropagation();
+                close(true);
+            }
+        }
+        async function toggle(button,id){
+            const same=active?.button===button;
+            close();
+            const model=getModel();
+            if(same||!model?.complete||!button.isConnected)return;
+            // Distance sorting replaces rank with a position in the filtered list.
+            const row=model.rows.find(player=>player.id===id);
+            if(!row)return;
+            const parent=button.closest('tr'),tr=document.createElement('tr');
+            tr.dataset.role='player-history';
+            tr.id='sg-player-history';
+            const cell=add('td',undefined,tr);
+            cell.colSpan=parent.cells.length;
+            const heading=add('div',undefined,cell);
+            heading.dataset.role='player-history-heading';
+            add('strong','Player history · '+row.name,heading);
+            const dismiss=add('button','Close history',heading);
+            dismiss.type='button';dismiss.dataset.action='close-player-history';
+            dismiss.onclick=()=>close(true);
+            tr.onkeydown=escape;
+            const body=add('div','Reading local history…',cell);
+            body.dataset.role='player-history-body';
+            parent.after(tr);
+            button.setAttribute('aria-controls',tr.id);
+            button.setAttribute('aria-expanded','true');
+            const controller=new window.AbortController();
+            active={controller,button,tr};
+            let samples;
+            try{
+                samples=await cache.readPlayerHistory(base,{id,includeVillages:model.includeVillages,
+                    fullLoadedAt:model.loadedAt,statsLoadedAt:model.statsLoadedAt,currentRows:model.rows,signal:controller.signal});
+            }catch{
+                if(!controller.signal.aborted)body.textContent='Could not read local history. Close and reopen this row to retry.';
+                return;
+            }
+            if(controller.signal.aborted||!tr.isConnected||model!==getModel())return;
+            body.replaceChildren();
+            renderPlayerHistory(window,body,{row,model,samples});
+        }
+        function attach(cell,row){
+            cell.classList.add('sg-player');
+            const button=add('button',undefined,cell);
+            button.className='';button.type='button';button.dataset.action='player-history';
+            button.title='Player history for '+row.name;
+            button.setAttribute('aria-label',button.title);
+            button.setAttribute('aria-expanded','false');
+            const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
+            svg.setAttribute('viewBox','0 0 16 16');
+            svg.setAttribute('aria-hidden','true');
+            path.setAttribute('d','M1.5 2v12H15 M4 10l3-4 3 2 4-5');
+            path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');
+            path.setAttribute('stroke-width','1.65');path.setAttribute('stroke-linejoin','round');
+            svg.append(path);button.append(svg);
+            button.onclick=()=>toggle(button,row.id);
+            button.onkeydown=escape;
+        }
+        return {attach,close};
+    }
     // Source: src/shared/panel.js
     function mount(window, cache, loader = loadRankings, todayLoader = loadPersonalToday, launchContext=null, continentServices={}) {
         const launchURL=new URL(window.location.href);
@@ -2872,6 +3546,7 @@
         add('summary','Comparison info',comparisonInfo).style.cursor='pointer';const comparisonText=add('p',undefined,comparisonInfo);comparisonText.style.margin='4px 0';
         todayHeading.append(todayRefresh);
         const todayCache=createTodayCache(window,settingsWorld);
+        const daily=createDailyPerformance(window,add,todaySection,settingsWorld,todayCache);
         const pendingPageScores=new Map();
         let priorToday=null,savedAtStart=null,todayContextExpired=false;
         let todayReadAt=null,todayEnabled=nativeTodayContext,todayData=null,todayPhase='idle',todayReason='',todayCells=null;
@@ -2903,6 +3578,7 @@
             }
             comparisonInfo.hidden=todayPhase!=='ready';comparisonInfo.style.display=comparisonInfo.hidden?'none':'';
             comparisonText.textContent=todayPhase==='ready'?`% of your own best records${model?.complete?' (snapshot '+model.loadedTimeText+')':''}. Total = best scavenged + best plundered; percentages may exceed 100%. ${[...new Set(comparisons)].join(' ')}`:'';
+            daily.update(todayPhase==='ready'?todayData:null,ownRecord,todayContextExpired);
             const origin=todayData?.pageOnly?'On page':todayData?.cached?'Cached':'Server';
             todayStatus.textContent=todayPhase==='ready'?
                 origin+(todayData.mixed?' + page':'')+' '+todayData.date+' '+todayData.time+(todayReason?' · '+todayReason:''):
@@ -2974,6 +3650,7 @@
                 phase='unavailable';data=null;reason='Server day changed. Use Refresh today.';
             }else if(phase==='ready'&&!data.cached&&!data.pageOnly){
                 const result=todayCache.save(data,now,savedAtStart);
+                if(result==='saved')daily.save(data);
                 if(result==='superseded'){
                     phase='unavailable';data=null;reason='A newer reading is already saved.';
                 }else if(result!=='saved')reason='not saved';
@@ -3132,12 +3809,10 @@
             }
             if(!checkTodayContext())return;
             if(todayReadAt)updateAge(todayAge,'',todayReadAt,now);
-            if(todayPhase==='ready'){
-                const day=serverDay(document);
-                if(day&&day>todayData.date){
-                    setToday('unavailable',null,'New server day. Use Refresh today.');
-                }
-            }
+            const day=serverDay(document);
+            if(todayPhase==='ready'&&day&&day>todayData.date){
+                setToday('unavailable',null,'New server day. Use Refresh today.');
+            }else if(daily.dayChanged(day))updateToday();
         }
         const updateActions=()=>{
             const busy=isBusy(),blocked=worldBlocked();
@@ -3280,6 +3955,7 @@
             if(radiusTimer!==null)window.clearTimeout(radiusTimer);
             radiusTimer=null;
         };
+        const playerDetails=createPlayerDetails(window,add,cache,currentURL,()=>model);
         const render=()=>{
             if(!todayContextExpired&&!checkTodayContext())return;
             syncTribe();syncProfiles();
@@ -3288,7 +3964,7 @@
             const previousSearch=search;
             const restoreSearchFocus=previousSearch===document.activeElement;
             const caret=restoreSearchFocus?[previousSearch.selectionStart,previousSearch.selectionEnd]:null;
-            columns.close();dates.hide();output.replaceChildren();comparison.textContent='';updateTribeFilter();updateContinents();
+            playerDetails.close();columns.close();dates.hide();output.replaceChildren();comparison.textContent='';updateTribeFilter();updateContinents();
             searchRow.hidden=!model;searchRow.style.display=model?'flex':'none';
             tribeStats.hidden=!model||viewName!=='tribes';
             tribeNote.hidden=tribeStats.hidden;
@@ -3412,6 +4088,7 @@
                 rowCache={model,view:viewName,byDistance,changes:model.changes,scores:model.scoreChanges,stopped:model.stopped,rows:new Map()};
             }
             function drawRows(){
+                playerDetails.close();
                 selfRow=null;
                 const body=document.createElement('tbody');
                 const retained=rowCache.rows;
@@ -3429,7 +4106,9 @@
                     else if(!isTribe&&viewer?.ally&&String(viewer.ally)!=='0'&&row.tribe?.id===String(viewer.ally)){tr.className='lit2';tr.setAttribute('aria-label','Your tribe');}
                     const rankCell=add('td',preview?'—':String(row.rank),tr);if(!byDistance)change(rankCell,row,'rank');
                     if(!isTribe)scoreCell(row,'points',tr);
-                    link(add('td',undefined,tr),row,isTribe?'info_ally':'info_player');
+                    const nameCell=add('td',undefined,tr);
+                    link(nameCell,row,isTribe?'info_ally':'info_player');
+                    if(!isTribe&&!preview)playerDetails.attach(nameCell,row);
                     if(byDistance){
                         const distance=add('td',row.distance.toFixed(2),tr);
                         distance.dataset.role='distance';distance.style.textAlign='right';
@@ -4071,7 +4750,7 @@
         const dispose=()=>{
             if(disposed)return;
             disposed=true;epoch++;todayEpoch++;
-            columns.close();dates.hide();stop();
+            playerDetails.close();daily.dispose();columns.close();dates.hide();stop();
             if(worldTimer!==null)window.clearTimeout(worldTimer);
             worldTimer=null;cancelRadius();tabs.close();serverPause.close();refreshReport.close();tableFit.close();stopToday?.();
             window.removeEventListener('focus',onFocus);
@@ -4091,7 +4770,7 @@
         editionControls.mounted();
     }
     // Source: src/shared/exports.js
-    if (typeof module !== 'undefined' && module.exports) module.exports = {observePageToday, sortRankingRows, defaultSortDirection, parseScore, gameURL, parsePage, combine, aggregateTribes, compareSnapshots, loadRankings, createRankingCache, parsePersonalToday, loadPersonalToday, parsePlayerPoints, loadPlayerPoints, DEFEATED_PATHS, parseDefeated, loadDefeated, nearestVillageDistances, parseContinentVillages, loadContinents, createContinentCache, createWorldRefreshGate, mount};
+    if (typeof module !== 'undefined' && module.exports) module.exports = {renderPlayerHistory, projectResources, comparePersonalDays, observePageToday, sortRankingRows, defaultSortDirection, parseScore, gameURL, parsePage, combine, aggregateTribes, compareSnapshots, loadRankings, createRankingCache, parsePersonalToday, loadPersonalToday, parsePlayerPoints, loadPlayerPoints, DEFEATED_PATHS, parseDefeated, loadDefeated, nearestVillageDistances, parseContinentVillages, loadContinents, createContinentCache, createWorldRefreshGate, mount};
     // Source: src/entries/library.js
     else mount(window);
 }());

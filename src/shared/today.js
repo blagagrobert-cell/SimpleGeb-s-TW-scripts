@@ -102,7 +102,7 @@
                 return 'saved';
             }catch{return 'unavailable';}
         }
-        return {read,save,sameContext};
+        return {read,save,sameContext,eligible};
     }
     // Historical notices can use the same label and bold-number layout.
     // Exclude known notices without restricting current scores to English.

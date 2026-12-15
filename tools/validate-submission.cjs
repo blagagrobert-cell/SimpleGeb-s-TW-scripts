@@ -143,6 +143,15 @@ async function checkPlayerScores(source,worldExports){
    assert.deepEqual(order('points','ascending'),rankOrder);
    assert.deepEqual(order('rank','ascending'),rankOrder);
    assert.equal(requests.length,types.length+worldExports.length,'column sorting must stay local');
+   panel.querySelector('[data-action=player-history]').click();
+   await until(()=>panel.querySelector('[data-role=history-chart]'));
+   const details=panel.querySelector('[data-role=player-history]');
+   assert.equal(details.querySelector('[data-metric=points] [data-days="0"]').textContent,'0');
+   assert.equal(details.querySelectorAll('circle[data-index]').length,2);
+   change(dom,details.querySelector('[data-field=history-metric]'),'odTotal');
+   assert.equal(details.querySelector('[data-role=history-reading] strong').textContent,'211');
+   details.querySelector('[data-action=close-player-history]').click();
+   assert.equal(requests.length,types.length+worldExports.length,'player history must stay local');
    const area=panel.querySelector('[data-field="continent"]');
    const toggle=panel.querySelector('[data-field="distance-enabled"]');
    const radius=panel.querySelector('[data-field="distance"]');
@@ -242,7 +251,7 @@ async function checkPlayerScores(source,worldExports){
  return {rankingPages:3,worldExports,requestsOnRestore:0,scoresByPlayerId:scoreKeys,changesComparedWithPriorSnapshot:true,
   quickRefreshExports:quickPaths.length,quickPreservesFullSnapshot:true,quickBlocksAllWorldActions:true,localHistoryPeriods:['24h','7d','30d','full'],
   declinedRefreshUsesNoAdmission:true,coverageAndHistorySummary:true,cleanupPreservesQuickFullAndCooldown:true,
-  pointsSortBothDirections:true,missingPointsLast:true,rankOrderRestored:true,sortRequests:0,
+  playerHistoryChart:true,historyRequests:0,pointsSortBothDirections:true,missingPointsLast:true,rankOrderRestored:true,sortRequests:0,
   independentODTotal:true,zeroDistinctFromMissing:true,olderSnapshotWithoutOD:true,recordDatesPreserved:true,recordDatesOnFocus:3,
   completionWaitsForMap:true,headerSignatureVerified:true,cachedDistanceFilterVerified:true,independentDistanceCheckbox:true,matchingSearchAndColumnRanks:true,resourceTotalsUnchanged:true,hourlyGuardActive:true};
 }
@@ -401,6 +410,36 @@ async function main(){
   const last=progress.at(-1);assert.equal(last.overallPages,402);assert.equal(last.overallTotalPages,402);for(const category of last.categoryProgress){assert.equal(category.pages,134);assert.equal(category.total,134);assert.equal(category.done,true);}assert.equal(firstPages,3);
   return {syntheticWorld:'synthetic-world.invalid',htmlParser:'one jsdom DOMParser for all responses',players:rows.length,recordPages:402,pagesPerCategory:134,rowsPerPage:25,actualRequestAttempts:starts.length,distinctRequestedOffsets:requested.size,beyondEndProbeRequests:[...requested].filter(([key])=>Number(key.split(':')[1])>=players).reduce((sum,[,count])=>sum+count,0),minStartSpacingMs:Math.min(...starts.slice(1).map((time,i)=>time-starts[i])),peakBodyInclusiveRequests:peak,virtualElapsedMs:sim.clock(),bodyLatencyMs:1200,requestedDelayMs:25,requestedConcurrency:64,sourceCounts:last.categoryProgress};
  });
+ await check('Today midnight estimate, private daily comparisons and independent cleanup',async()=>{
+  const dom=new JSDOM('<div id="content_value">'+ownHTML('scavenge','16:00:00')+'</div>',{url:base});
+  const w=dom.window;
+  w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={world:'synthetic',player:{id:42}};
+  const find=selector=>w.document.querySelector(selector);
+  let requests=0;
+  try{
+   w.fetch=async url=>{
+    requests++;
+    const type=new URL(url).searchParams.get('type');
+    return {ok:true,status:200,url,text:async()=>ownHTML(type,'16:00:00',find('#serverDate').textContent)};
+   };
+   source.mount(w);
+   const refresh=find('[data-action=refresh-today]'),history=find('[data-action=daily-history]');
+   await refresh.onclick();history.click();
+   await until(()=>find('[data-role=daily-log]'));
+   history.click();find('#serverDate').textContent='04/12/2026';
+   await refresh.onclick();history.click();
+   await until(()=>find('[data-role=daily-log] tbody')?.rows.length===2);
+   const total=find('[data-role=daily-comparison] [data-metric=total]');
+   assert.deepEqual([...total.cells].slice(1,5).map(cell=>cell.textContent),['579','579','579','0%']);
+   assert.match(find('[data-role=today-projection] strong').textContent,/869/);
+   find('[data-action=clear-personal-history]').click();
+   await until(()=>!find('[data-role=daily-log]'));
+   assert.match(find('[data-role=today-projection] strong').textContent,/869/);
+   assert.equal(await source.createRankingCache(w).read(base),null);
+   assert.equal(requests,6);
+   return {completeDays:2,manualReads:2,additionalRequests:0,clearPreservedToday:true};
+  }finally{w.close();}
+ });
  await check('actual Library Today own values and H:mm:ss normalization',async()=>{
   let now=0;const starts=[];const result=await source.loadPersonalToday({url:base,delay:25,clock:()=>now,wait:async ms=>{now+=ms;},parseHTML,fetch:async(url,options)=>{assert.equal(new URL(url).origin,new URL(base).origin);assert.equal(options.credentials,'same-origin');starts.push(now);return {ok:true,url,text:async()=>ownHTML(new URL(url).searchParams.get('type'))};}});
   assert.equal(result.time,'00:08:43');assert.equal(result.date,'2026-12-03');assert.equal(result.scavenge,123);assert.equal(result.loot,456);assert.equal(result.villages,7);assert.equal(result.total,579);assert.deepEqual(starts,[0,25,50]);
@@ -422,7 +461,9 @@ async function main(){
    const first=open();
    assert.equal(personalRequests,0);
    await first.querySelector('[data-action="refresh-today"]').onclick();
-   assert.equal(personalRequests,3);close(first);
+   assert.equal(personalRequests,3);
+   assert.equal(first.querySelector('[data-role=today-projection] strong'),null,'no early projection');
+   close(first);
    const restored=open();await tick();
    assert.deepEqual(row(restored),['579','456','7','123']);
    assert.match(restored.querySelector('[data-role="today-status"]').textContent,/Cached.*00:08:43/);
