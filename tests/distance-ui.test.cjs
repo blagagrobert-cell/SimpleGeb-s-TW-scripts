@@ -46,7 +46,8 @@ test('distance ranks use the nearest village, preserve resource comparisons and 
     assert.deepEqual([...select.options].map(option=>option.value),['','44','45','55']);
     assert.equal(select.value,'');
     assert.equal(toggle.type,'checkbox');
-    assert.match(toggle.labels[0].textContent,/Within distance/i);
+    assert.equal(toggle.labels[0].textContent,'Within');
+    assert.equal(toggle.getAttribute('aria-label'),'Within distance');
     assert.equal(toggle.checked,false);
     assert.equal(toggle.disabled,false);
     assert.deepEqual([input.type,input.min,input.max,input.value],['number','0','1413','10']);

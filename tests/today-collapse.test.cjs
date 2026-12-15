@@ -26,11 +26,39 @@ function fixture(t){
     return {w,calls,mount,find,action,role};
 }
 for(const [name,edition] of [['development',development],['Library',library]]){
+    test(name+' keeps saved ages compact and server times in Details',async t=>{
+        let now=Date.now();t.mock.method(Date,'now',()=>now);
+        const {mount,action,role,find,calls}=fixture(t);mount(edition);
+        const status=()=>role('today-status').textContent;
+        const details=()=>role('today-comparison-info');
+        assert.equal(status(),'On page 12:00:00');
+        assert.equal(details().querySelector('summary').textContent,'Details');
+        await action('refresh-today').onclick();
+        assert.equal(status(),'Saved just now');
+        assert.match(details().textContent,/Server.*2026-12-15 12:00:00/);
+        assert.match(role('today-projection').textContent,/Est. by midnight.*total.*plundered.*scavenged/);
+        now+=6*60000;
+        action('toggle-today').click();
+        assert.equal(status(),'Saved 6m ago');
+        action('close').click();mount(edition);
+        assert.equal(status(),'Cached 6m ago');
+        action('toggle-today').click();
+        const estimate=role('today-projection');
+        assert.equal(estimate.closest('[hidden]'),null);
+        assert.match(estimate.textContent,/Est. by midnight.*total.*plundered.*scavenged/);
+        find('#serverTime').textContent='12:06:01';find('#content_value > p b').textContent='12';await tick();
+        assert.equal(status(),'Cached 6m ago + page');
+        assert.match(details().textContent,/2026-12-15 12:00:00–12:06:01/);
+        assert.match(details().textContent,/page updates are not saved/i);
+        assert.deepEqual(calls,['today']);
+    });
     test(name+' collapses Today without interrupting refresh or hiding status and age',async t=>{
         const {mount,action,role,find,calls}=fixture(t);mount(edition);
         const toggle=action('toggle-today'),body=role('today-body'),header=role('today-heading');
         assert.ok(toggle&&body);
-        assert.equal(toggle.textContent,'Your resources today');
+        assert.equal(toggle.textContent,'Today’s resources');
+        assert.equal(toggle.firstChild.textContent,'Today');
+        assert.equal(toggle.getAttribute('aria-label'),'Today’s resources');
         assert.equal(toggle.type,'button');
         assert.equal(toggle.getAttribute('aria-controls'),body.id);
         assert.equal(toggle.getAttribute('aria-expanded'),'true');

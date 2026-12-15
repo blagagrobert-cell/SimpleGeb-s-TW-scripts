@@ -11,7 +11,7 @@ No script currently has approval evidence, so `live` starts without scripts. Its
 
 ## Prepare a candidate
 
-The [v0.14.3 review packet](submissions/tribal-chronicle-v0.14.3/README.md) pins a commit on the task branch. Building the ZIP leaves both `acceptance` and `live` unchanged. When the owner decides to advance the candidate, verify that the acceptance copy matches the reviewed SHA-256.
+The [v0.14.4 review packet](submissions/tribal-chronicle-v0.14.4/README.md) pins a commit on the task branch. Building the ZIP leaves both `acceptance` and `live` unchanged. When the owner decides to advance the candidate, verify that the acceptance copy matches the reviewed SHA-256.
 
 1. Make and narrowly validate changes on the task branch. Generate both readable standalone outputs from `src/` with `npm run build`; the Library artifact is `scripts/library/combined-records.js`.
 2. Verify the standalone artifact offline. Check same-origin reads, local-only opening, panel controls, isolated preferences, request bounds, complete traversal, cancellation and cache integrity. Confirm that **Made by Simple Geb** appears beside the version in the panel header.
@@ -40,7 +40,7 @@ The [v0.14.3 review packet](submissions/tribal-chronicle-v0.14.3/README.md) pins
 
    Check long names in Players, Favorites and Tribes. Try a centered game column in a wide window and a narrower window with a sidebar. Verify the panel stays readable when zooming, switching pages and opening a player chart. The surrounding game layout should keep its original width.
 
-   Collapse **Your resources today** and reopen the panel. Verify the total and **Refresh today** remain available. Change columns on Players, Favorites and both tribe tables. Check paging, sorting, filters, Biggest gains, an expanded player chart and an expanded tribe. Verify **Show all** affects only the current table. Repeat at a narrow width and verify no layout action makes a game request.
+   Collapse **Today’s resources** and reopen the panel. Verify the total and **Refresh today** remain available. Change columns on Players, Favorites and both tribe tables. Check paging, sorting, filters, Biggest gains, an expanded player chart and an expanded tribe. Verify **Show all** affects only the current table. Repeat at a narrow width and verify no layout action makes a game request.
 
    With distance enabled, switch active villages on the same page. Confirm that the displayed origin and distances change without a request. Remove the selected continent from the test map. Verify that the filter resets and the map save still reports its actual result. Sorting, paging, filtering and changing comparison periods must stay local. Try clicking a header directly after editing the radius and paging back from a stacked layout. With distance disabled, change villages and verify the current page and next click. Fail a map refresh while switching villages and verify the cached rows reorder correctly. Check that profile links follow the active village across an unrelated URL change and a relaunch. Check the URL fallback when the village ID is missing. Change tribes as the same player, then leave the tribe. Check the highlight and tribe jump.
 

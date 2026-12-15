@@ -90,7 +90,7 @@ async function checkPlayerScores(source,worldExports){
    if(!restoring)await cache.write(base,previous,Date.now()-3600000,{complete:true,includeVillages:true});
    source.mount(win);
    const panel=win.document.getElementById('sg-combined-records');
-   await until(()=>panel.textContent.includes('Cached'));
+   await until(()=>panel.querySelector('[data-role=ranking-table] tbody tr'));
    if(!restoring){
     const refresh=panel.querySelector('[data-action="refresh"]');
     await until(()=>!refresh.disabled);
@@ -111,7 +111,7 @@ async function checkPlayerScores(source,worldExports){
    assert.equal(panel.querySelector('[data-role="page-points"]'),null);
    const table=panel.querySelector('[data-role="ranking-table"]');
    const headers=[...table.tHead.rows[0].cells].map(cell=>cell.querySelector('button[data-sort]').textContent.trim());
-   assert.deepEqual(headers,['Rank','Points','Player','Tribe','Combined total','Plundered record','Villages plundered','Scavenged record','ODA','ODD','ODS','OD total']);
+   assert.deepEqual(headers,['Rank','Points','Player','Tribe','Combined','Plundered','Villages plundered','Scavenged','ODA','ODD','ODS','OD total']);
    const cached=await cache.read(base);
    assert.deepEqual(cached.rows.map(row=>[row.id,row.rank,row.total]),[['1',1,198],['2',2,196],['3',3,194]]);
    assert.deepEqual(cached.rows.map(row=>scoreKeys.map(key=>row[key]??null)),expected);
@@ -126,6 +126,9 @@ async function checkPlayerScores(source,worldExports){
      assert.equal(cell.querySelector(`[data-role="${key}-change"]`)?.textContent.trim()??null,changes[i][j],key+' change');
     });
    });
+   assert.equal(rendered[0].querySelector('[data-role=odd-change]').dataset.unchanged,'true');
+   assert.equal(rendered[0].querySelector('[data-role=oda-change]').dataset.unchanged,undefined);
+   assert.match(rendered[0].cells[4].textContent,/198 \(100%\)/);
    const first=cached.rows[0];
    assert.deepEqual([first.lootDate,first.villagesDate,first.scavengeDate],[recordDates.loot_res,recordDates.loot_vil,recordDates.scavenge]);
    for(const [column,date] of [[5,first.lootDate],[6,first.villagesDate],[7,first.scavengeDate]]){
@@ -134,6 +137,10 @@ async function checkPlayerScores(source,worldExports){
     button.focus();
     const tooltip=panel.querySelector('[data-role="record-date"][role="tooltip"]');
     assert.ok(!tooltip.hidden&&tooltip.textContent.includes(date),headers[column]+' reveals its own date');
+    if(column!==6){
+     assert.doesNotMatch(button.textContent,/%/);
+     assert.match(tooltip.textContent,/100% of player leader/);
+    }
     button.blur();
    }
    const order=(key,direction)=>sortRanking(panel,key,direction).map(row=>[row.cells[0].firstChild.textContent,row.cells[2].textContent]);
@@ -351,6 +358,7 @@ async function checkPlayerScores(source,worldExports){
   declinedRefreshUsesNoAdmission:true,coverageAndHistorySummary:true,cleanupPreservesQuickFullAndCooldown:true,
   panelTitleVerified:true,columnVisibility:true,collapsibleToday:true,tribePerformance:true,tribeRosterMoves:true,tribeSameMembers:true,tribeVillageOwnership:true,
   starsInRankCell:true,historyPointChange:true,comparisonPointChange:true,
+  combinedPercentageVisible:true,resourcePercentagesOnFocus:true,unchangedDeltasMarked:true,
   openChartsStayInSync:true,chartChoicesRetainedWhenAddingPlayer:true,
   favorites:true,biggestGains:true,playerComparison:true,playerHistoryChart:true,chartChoicesRetainedBetweenPlayers:true,historyRequests:0,pointsSortBothDirections:true,missingPointsLast:true,rankOrderRestored:true,sortRequests:0,
   independentODTotal:true,zeroDistinctFromMissing:true,olderSnapshotWithoutOD:true,recordDatesPreserved:true,recordDatesOnFocus:3,
@@ -573,11 +581,14 @@ async function main(){
    const cells=find('[data-role=personal-today] tbody tr').cells;
    assert.equal(cells[4].firstChild.textContent,'168');
    assert.equal(cells[1].firstChild.textContent,'624');
-   assert.match(find('[data-role=today-projection] strong').textContent,/936/);
+   const projection=find('[data-role=today-projection]');
+   assert.equal(projection.closest('[hidden]'),null);
+   assert.match(projection.textContent,/Est. by midnight.*total.*plundered.*scavenged/);
+   assert.match(projection.querySelector('strong').textContent,/936/);
    assert.equal(find('[data-role=history-chart]'),graph);
    assert.equal(w.localStorage.getItem('sg-combined-records:today:v1:synthetic:42'),saved);
    assert.equal(requests,3);
-   return {total:624,projectedTotal:936,defaultRangeHours:24,singleStartingPoint:true,chartPreserved:true,completeCacheUnchanged:true,additionalRequests:0};
+   return {total:624,projectedTotal:936,fullProjectionVisible:true,defaultRangeHours:24,singleStartingPoint:true,chartPreserved:true,completeCacheUnchanged:true,additionalRequests:0};
   }finally{w.close();}
  });
  await check('A failed Today refresh preserves a newer standalone score when another tab saved a complete reading',async()=>{
@@ -602,7 +613,10 @@ async function main(){
    assert.match(find('[data-role=today-status]').textContent,/Cached.*page.*400/);
    assert.equal(cells[4].firstChild.textContent,'168');
    assert.equal(cells[1].firstChild.textContent,'624');
-   assert.match(find('[data-role=today-projection] strong').textContent,/936/);
+   const projection=find('[data-role=today-projection]');
+   assert.equal(projection.closest('[hidden]'),null);
+   assert.match(projection.textContent,/Est. by midnight.*total.*plundered.*scavenged/);
+   assert.match(projection.querySelector('strong').textContent,/936/);
    assert.equal(store.getItem(key),saved);
    return {updatedTotal:624,projectedTotal:936,completeCacheUnchanged:true};
   }finally{first.close();second.close();}
@@ -633,7 +647,8 @@ async function main(){
    close(first);
    const restored=open();await tick();
    assert.deepEqual(row(restored),['579','456','7','123']);
-   assert.match(restored.querySelector('[data-role="today-status"]').textContent,/Cached.*00:08:43/);
+   assert.match(restored.querySelector('[data-role="today-status"]').textContent,/Cached/);
+   assert.match(restored.querySelector('[data-role="today-comparison-info"]').textContent,/00:08:43/);
    assert.equal(await source.createRankingCache(w).read(base),null);
    const key='sg-combined-records:today:v1:synthetic:42';
    const saved=w.localStorage.getItem(key);
@@ -669,7 +684,7 @@ async function main(){
    let rankCalls=0,todayCalls=0,mapCalls=0,writes=0,cancelledRankingRequests=0,cancelledBodies=0;const cancelledSim=scheduler();const backing={read:(...args)=>cache.read(...args),write:(...args)=>{writes++;return cache.write(...args);}};
    const index={continents:['00','54','99'],players:{'1':['00','54'],'2':['54'],'3':['00']}};
    source.mount(dom.window,backing,options=>{rankCalls++;return source.loadRankings({...options,url:base,parseHTML,clock:cancelledSim.clock,wait:cancelledSim.wait,fetch:async(url,request)=>{cancelledRankingRequests++;return {ok:true,url,text:async()=>{try{await cancelledSim.wait(1200,request.signal);return rankingHTML(new URL(url).searchParams.get('type'),Number(new URL(url).searchParams.get('offset')));}catch(error){cancelledBodies++;throw error;}}};}});},()=>{todayCalls++;throw Error('Unexpected Today read');},null,{cache:{read:async()=>({schema:1,world:new URL(base).origin,loadedAt:stamp,...index}),write:async()=>{}},loader:async()=>{mapCalls++;return index;}});
-   const panel=dom.window.document.getElementById('sg-combined-records');await until(()=>panel.querySelector('tbody tr'));await tick();assert.equal(rankCalls,0);assert.equal(todayCalls,0);assert.equal(mapCalls,0);assert.equal(blockedNetwork,0);assert.equal(panel.querySelector('[data-action="update"]'),null);assert.match(panel.textContent,/Cached/);
+   const panel=dom.window.document.getElementById('sg-combined-records');await until(()=>panel.querySelector('tbody tr'));await tick();assert.equal(rankCalls,0);assert.equal(todayCalls,0);assert.equal(mapCalls,0);assert.equal(blockedNetwork,0);assert.equal(panel.querySelector('[data-action="update"]'),null);assert.match(panel.querySelector('[data-role=record-info]').textContent,/Saved in this browser/);
    const interval=panel.querySelector('[data-field="request-interval"]'),maximum=panel.querySelector('[data-field="maximum-requests"]');assert.equal(interval.value,'50');assert.equal(maximum.value,'32');assert.deepEqual([...interval.options].map(option=>Number(option.value)),[300,100,50,25]);assert.deepEqual([...maximum.options].map(option=>Number(option.value)),[64,32,18,6,3]);
    assert.equal(panel.querySelector('tbody tr').getAttribute('aria-label'),'Your player');const continent=panel.querySelector('[data-field="continent"]');assert.equal(continent.querySelector('option[value="54"]').textContent,'K54 (you)');assert.equal(continent.querySelector('option[value="54"]').style.fontWeight,'bold');
    // The final player starts well beyond the first visible page in this 3,350-player fixture.

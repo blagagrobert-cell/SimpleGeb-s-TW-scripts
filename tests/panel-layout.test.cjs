@@ -5,15 +5,52 @@ const {mount}=require('./fixtures/isolated-panel.cjs');
 const base='https://en999.tribalwars.net/game.php?screen=ranking&mode=in_a_day';
 const rows=Array.from({length:26},(_,i)=>({id:String(i+1),name:'Player '+(i+1),href:base,classes:[],tribe:null,scavenge:100-i,loot:10,total:110-i,villages:1,scavengeDate:'yesterday',lootDate:'yesterday',villagesDate:'yesterday',rank:i+1}));
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
-async function setup({index=null,load=async()=>{throw Error('Export unavailable');},write=async()=>{}}={}){
+async function setup({index=null,snapshot={rows,loadedAt:1700000000000},load=async()=>{throw Error('Export unavailable');},write=async()=>{}}={}){
  const dom=new JSDOM('<div id="content_value"></div>',{url:base});dom.window.game_data={player:{id:1,name:'Viewer'}};dom.window.fetch=()=>{throw Error('Unexpected network');};
- mount(dom.window,{read:async()=>({rows,loadedAt:1700000000000}),write:async()=>{}},async()=>rows,async()=>({date:'2026-12-03',time:'12:00:00',total:3,loot:1,scavenge:2,villages:1}),null,{cache:{read:async()=>index,write},loader:load});await tick();
+ mount(dom.window,{read:async()=>snapshot,write:async()=>{}},async()=>rows,async()=>({date:'2026-12-03',time:'12:00:00',total:3,loot:1,scavenge:2,villages:1}),null,{cache:{read:async()=>index,write},loader:load});await tick();
  return {dom,panel:dom.window.document.querySelector('section')};
 }
 const role=(panel,name)=>panel.querySelector('[data-role="'+name+'"]');
 const field=(panel,name)=>panel.querySelector('[data-field="'+name+'"]');
 const action=(panel,name)=>panel.querySelector('[data-action="'+name+'"]');
 const before=(a,b)=>Boolean(a.compareDocumentPosition(b)&4);
+test('matching Full and map ages share a badge while missing or different readings stay distinct',async t=>{
+ const loadedAt=Date.UTC(2026,11,15,12),minute=60000,now=loadedAt+20*minute;
+ t.mock.method(Date,'now',()=>now);
+ const scored={...rows[0],points:0};
+ for(const [mapAt,quickAt,expected] of [
+  [loadedAt,null,['Updated 20m ago']],
+  [loadedAt+3000,null,['Updated 20m ago']],
+  [null,null,['Records 20m','Statistics 20m','Map —']],
+  [loadedAt-minute,null,['Records 20m','Statistics 20m','Map 21m']],
+  [now,null,['Records 20m','Statistics 20m','Map just now']],
+  [now,now,['Records 20m','Statistics just now','Map just now']]
+ ]){
+  const index=mapAt?{continents:['54'],players:{1:['54']},loadedAt:mapAt}:null;
+  const quick=quickAt?{rows:[{id:'1',points:10}],loadedAt:quickAt}:null;
+  const {dom,panel}=await setup({index,snapshot:{rows:[scored],loadedAt,quick}});
+  try{
+   assert.equal(panel.querySelector('[role=status]').textContent,'1 player');
+   assert.deepEqual([...role(panel,'freshness').children].filter(el=>!el.hidden).map(el=>el.textContent),expected);
+   const info=role(panel,'record-info');
+   assert.equal(info.querySelector('summary').textContent,'Details');
+   for(const time of [loadedAt,mapAt,quickAt].filter(Boolean))assert.ok(info.textContent.includes(new Date(time).toLocaleString()));
+  }finally{dom.window.close();}
+ }
+});
+test('short controls keep explicit names in both ranking views',async()=>{
+ const {dom,panel}=await setup();try{
+  assert.equal(action(panel,'search').textContent,'Search');
+  assert.equal(field(panel,'comparison').options[0].textContent,'Last full snapshot');
+  assert.equal(action(panel,'previous').getAttribute('aria-label'),'Previous page');
+  assert.equal(action(panel,'next').getAttribute('aria-label'),'Next page');
+  assert.equal(field(panel,'search').getAttribute('aria-label'),'Search by player or tribe');
+  assert.equal(action(panel,'self').textContent,'Find me');
+  const view=field(panel,'view');view.value='tribes';view.dispatchEvent(new dom.window.Event('change'));
+  assert.equal(field(panel,'search').getAttribute('aria-label'),'Search by tribe tag');
+  assert.equal(action(panel,'self').textContent,'Find my tribe');
+ }finally{dom.window.close();}
+});
 test('header, collapsed settings, Today and filter rows precede pagination and isolated table scrolling',async()=>{
  const {dom,panel}=await setup();try{
  const header=role(panel,'header'),settings=role(panel,'settings'),filters=role(panel,'filters');
@@ -35,7 +72,7 @@ test('filter controls, draft focus, Today and open disclosures survive ranking r
 });
 test('Map data keeps refresh and timestamp inside closed details and failure or unsaved notices outside',async()=>{
  for(const unsaved of [false,true]){const {dom,panel}=await setup({index:{continents:['54'],players:{'1':['54']},loadedAt:1700000000000},load:async()=>{if(!unsaved)throw Error('Export unavailable');return {continents:['54'],players:{'1':['54']}};},write:async()=>{throw Error('Storage full');}});try{
- const details=role(panel,'continent-info'),status=role(panel,'continent-status');assert.equal(details.open,false);assert.equal(details.querySelector('summary').textContent,'Map data');assert.ok(details.contains(action(panel,'refresh-continents')));assert.ok(details.contains(role(panel,'continent-timestamp')));assert.equal(details.contains(status),false);
+ const details=role(panel,'continent-info'),status=role(panel,'continent-status');assert.equal(details.open,false);assert.equal(details.querySelector('summary').textContent,'Map');assert.ok(details.contains(action(panel,'refresh-continents')));assert.ok(details.contains(role(panel,'continent-timestamp')));assert.equal(details.contains(status),false);
  action(panel,'refresh-continents').click();assert.equal(action(panel,'cancel').hidden,false);assert.notEqual(action(panel,'cancel').style.display,'none');await tick();assert.match(status.textContent,unsaved?/Not saved.*Storage full/:/Stale.*Export unavailable/);assert.equal(status.hidden,false);assert.equal(details.open,false);assert.equal(action(panel,'cancel').hidden,true);
  }finally{dom.window.close();}}
 });
@@ -80,7 +117,7 @@ test('compact toolbar keeps the same actions, one editable page number and a ful
   assert.ok(tools.contains(field(panel,'search'))&&tools.contains(jump));
   assert.ok(jump.contains(field(panel,'page-number')));
   assert.equal(panel.querySelectorAll('[data-field="page-number"]').length,1);
-  assert.match(jump.textContent,/of 2/);
+  assert.equal(jump.querySelector('span').textContent,'/ 2');
   await action(panel,'refresh-today').onclick();
   const today=role(panel,'personal-today');
   assert.equal(today.querySelector('table').style.width,'100%');

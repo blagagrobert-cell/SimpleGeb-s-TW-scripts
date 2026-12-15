@@ -94,7 +94,7 @@ test('points are joined once by ID, saved with their ranking and excluded from r
   assert.deepEqual((await cache.read(base)).rows.map(r=>[r.points,r.total]),[[0,100],[null,99],[45678,98]]);
   const view=panel.querySelector('[data-field="view"]');
   view.value='tribes';view.dispatchEvent(new w.Event('change'));
-  assert.deepEqual(headers().slice(0,3),['Rank','Tribe','Combined total']);
+  assert.deepEqual(headers().slice(0,3),['Rank','Tribe','Combined']);
   assert.deepEqual(urls,scoreURLs);
  }finally{w.close();}
 });

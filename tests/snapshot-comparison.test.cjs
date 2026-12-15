@@ -41,7 +41,9 @@ test('component figures render beneath player and tribe resource records with gl
  try{
   await until(()=>changes(x.panel).length===3);
   const first=x.panel.querySelector('[data-role="ranking-table"] tbody tr');assert.equal(first.cells.length,12);
-  assert.equal(first.cells[5].firstChild.textContent,'70 (100%)');assert.equal(first.querySelector('[data-role="loot-change"]').textContent.trim(),'+50');assert.equal(first.querySelector('[data-role="scavenge-change"]').textContent.trim(),'-50');
+  assert.equal(first.cells[5].firstChild.textContent,'70');
+  assert.match(first.cells[5].firstChild.dataset.recordDate,/100% of player leader/);
+  assert.equal(first.querySelector('[data-role="loot-change"]').textContent.trim(),'+50');assert.equal(first.querySelector('[data-role="scavenge-change"]').textContent.trim(),'-50');
   assert.equal(first.querySelector('[data-role="loot-change"]').style.color,'');assert.match(first.querySelector('[data-role="loot-change"]').getAttribute('aria-label'),/Plundered resources changed by \+50/);
   const second=first.nextElementSibling;assert.equal(second.querySelector('[data-role="loot-change"]').textContent.trim(),'0');assert.equal(second.nextElementSibling.querySelector('[data-role="scavenge-change"]').textContent.trim(),'New');
   const search=x.panel.querySelector('[data-field="search"]');search.value='P1';search.dispatchEvent(new x.dom.window.Event('input'));x.panel.querySelector('[data-role="search-form"]').dispatchEvent(new x.dom.window.Event('submit',{cancelable:true}));assert.equal(x.panel.querySelector('[data-role="loot-change"]').textContent.trim(),'+50');
@@ -60,7 +62,8 @@ test('restored comparisons retain global deltas through filtering and tribe view
  const x=setup({read:async()=>({rows:fresh(),loadedAt:stamp+10000,includeVillages:true,previous:{rows:old(),loadedAt:stamp,includeVillages:true}}),write:async()=>{}});
  try{await until(()=>changes(x.panel).length===3);assert.deepEqual(changes(x.panel)[0],{name:'P1',rank:'↑2',total:'+150'});assert.equal(changes(x.panel)[2].rank,'New');
  const movements=[...x.panel.querySelectorAll('[data-role="rank-change"]')];assert.equal(movements[0].style.color,'rgb(0, 100, 0)');assert.equal(movements[1].style.color,'rgb(176, 0, 32)');assert.equal(movements[2].style.color,'');assert.equal(movements[0].parentElement.style.color,'');assert.equal(x.panel.querySelector('[data-role="total-change"]').style.color,'');
- assert.match(x.panel.querySelector('[data-role="snapshot-comparison"]').textContent,new RegExp(new Date(stamp).toLocaleString().replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
+ const comparison=x.panel.querySelector('[data-role="snapshot-comparison"]').textContent;
+ assert.match(comparison,/^Records: .+ · Stats: no history$/);
  const search=x.panel.querySelector('[data-field="search"]');search.value='P2';search.dispatchEvent(new x.dom.window.Event('input'));x.panel.querySelector('[data-role="search-form"]').dispatchEvent(new x.dom.window.Event('submit',{cancelable:true}));
  assert.deepEqual(changes(x.panel),[{name:'P2',rank:'↓1',total:'0'}]);
  const view=x.panel.querySelector('[data-field="view"]');view.value='tribes';view.dispatchEvent(new x.dom.window.Event('change'));assert.equal(changes(x.panel)[1].total,'-150');assert.match(x.panel.querySelector('[data-role="tribe-note"]').textContent,/membership/);assert.ok([...x.panel.querySelectorAll('[data-role="rank-change"]')].every(element=>element.style.color===''));

@@ -66,7 +66,7 @@ test('preview updates preserve applied filters and unapplied search drafts witho
   resolve(rows(8));await loading;assert.match(panel.querySelector('[role="status"]').textContent,/Complete:/);assert.equal(panel.querySelector('[data-field="search"]').value,'unapplied');assert.equal(panel.querySelector('tbody tr').cells[2].textContent,'ALpha Scout');assert.equal(writes,1);
  } finally {dom.window.close();}
 });
-test('Go to yourself uses the filtered list position rather than the world rank',async()=>{
+test('Find me uses the filtered list position rather than the world rank',async()=>{
  const {dom,panel,requests,writes}=await loaded(rows(),{id:60,ally:5},true);
  try {
   check(dom,panel,true);panel.querySelector('[data-action="self"]').click();

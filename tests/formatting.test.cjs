@@ -31,8 +31,8 @@ test('percentage rounding, grouping and snapshot tooltip text survive local rere
    for(let i=0;i<rows.length;i++){
     const row=rows[i],percent=row.total===1000000?'100%':Math.min(99.99,row.total/1000000*100).toLocaleString(undefined,{maximumFractionDigits:2})+'%';
     assert.equal(displayed[i].cells[4].textContent,row.total.toLocaleString()+' ('+percent+')');
-    assert.equal(displayed[i].cells[5].textContent,'0 (—)');
-    assert.ok(panel.querySelector('[data-role="snapshot"]').textContent.includes(new Date(loadedAt).toLocaleString()));assert.match(panel.querySelector('[data-role="record-info"]').textContent,/Relative dates/);assert.equal(displayed[i].cells[5].querySelector('[data-record-date]'),null);
+    assert.equal(displayed[i].cells[5].textContent,'0');
+    assert.ok(panel.querySelector('[data-role="snapshot"]').textContent.includes(new Date(loadedAt).toLocaleString()));assert.match(panel.querySelector('[data-role="record-info"]').textContent,/Relative dates/);assert.match(displayed[i].cells[5].querySelector('[data-record-date]').dataset.recordDate,/Date unavailable.*Leader percentage unavailable/);
     assert.match(displayed[i].cells[7].querySelector('[data-record-date]').getAttribute('aria-label'),/yesterday/);
    }
   };

@@ -57,13 +57,13 @@ test('tribe view has global tribe percentages, listed player count and no aggreg
   assert.equal(panel.querySelectorAll('[data-action="daily-history"]').length,1);
   view(dom,panel,'tribes');
   assert.equal(graphs().length,0,'only individual players have graphs');
-  assert.deepEqual([...panel.querySelectorAll('thead th')].map(e=>e.textContent),['Rank','Tribe','Combined total','Plundered record','Villages plundered','Scavenged record','Players listed']);
+  assert.deepEqual([...panel.querySelectorAll('thead th')].map(e=>e.textContent),['Rank','Tribe','Combined','Plundered','Villages plundered','Scavenged','Players listed']);
   const rows=panel.querySelectorAll('tbody tr');assert.equal(rows.length,2);
   assert.equal(rows[0].cells[1].textContent,'Tribe 1');assert.equal(rows[0].cells[6].textContent,'2');
   assert.match(rows[0].cells[2].textContent,/300 \(100%\)/);
   assert.match(rows[1].cells[2].textContent,/100 \(33\.33%\)/);
-  assert.equal(rows[1].cells[3].textContent,'50 (50%)');assert.equal(rows[1].cells[4].textContent,'7');
-  assert.match(rows[1].cells[5].textContent,/50 \(25%\)/);
+  assert.equal(rows[1].cells[3].textContent,'50');assert.match(rows[1].cells[3].querySelector('button').dataset.recordDate,/50% of tribe leader/);assert.equal(rows[1].cells[4].textContent,'7');
+  assert.equal(rows[1].cells[5].textContent,'50');assert.match(rows[1].cells[5].querySelector('button').dataset.recordDate,/25% of tribe leader/);
   assert.doesNotMatch(panel.querySelector('table').textContent,/01\.12\.2026/);
   assert.match(rows[0].cells[4].getAttribute('aria-label'),/members/i);assert.match(panel.textContent,/dates may differ/i);
   assert.match(panel.textContent,/1 unaffiliated player excluded/i);
@@ -81,10 +81,10 @@ test('view switching preserves size, resets page and jumps to actual tribe index
   panel.querySelector('[data-action="next"]').click();assert.equal(panel.querySelector('[data-field="page-number"]').value,'2');
   view(dom,panel,'tribes');assert.equal(panel.querySelector('[data-field="page-number"]').value,'1');
   assert.equal(panel.querySelector('[data-field="page-size"]').value,'50');assert.equal(panel.querySelector('[data-field="page-size"]').getAttribute('aria-label'),'Tribes per page');
-  const button=panel.querySelector('[data-action="self"]');assert.equal(button.textContent,'Go to your tribe');assert.equal(button.disabled,false);
+  const button=panel.querySelector('[data-action="self"]');assert.equal(button.textContent,'Find my tribe');assert.equal(button.disabled,false);
   button.click();assert.equal(panel.querySelector('[data-field="page-number"]').value,'2');
   const current=panel.querySelector('tbody tr.lit2');assert.equal(current.cells[1].textContent,'Tribe 51');assert.equal(current.cells[0].textContent,'1');assert.equal(dom.window.document.activeElement,current);
-  view(dom,panel,'players');assert.equal(panel.querySelector('[data-field="page-number"]').value,'1');assert.equal(panel.querySelector('[data-action="self"]').textContent,'Go to yourself');
+  view(dom,panel,'players');assert.equal(panel.querySelector('[data-field="page-number"]').value,'1');assert.equal(panel.querySelector('[data-action="self"]').textContent,'Find me');
   assert.equal(requests(),9,'local navigation makes no further requests');
  } finally {dom.window.close();}
 });

@@ -133,7 +133,7 @@ test('25 players default, page jumps and size changes navigate locally with inpu
  try {
   const tableRows=()=>panel.querySelectorAll('tbody tr');
   assert.equal(tableRows().length,25);
-  assert.deepEqual([...panel.querySelectorAll('thead th')].map(th=>th.textContent),['Rank','Points','Player','Tribe','Combined total','Plundered record','Villages plundered','Scavenged record','ODA','ODD','ODS','OD total']);
+  assert.deepEqual([...panel.querySelectorAll('thead th')].map(th=>th.textContent),['Rank','Points','Player','Tribe','Combined','Plundered','Villages plundered','Scavenged','ODA','ODD','ODS','OD total']);
   assert.ok(panel.querySelector('[data-action="previous"]').disabled);
   assert.equal(panel.querySelector('[data-field="page-size"]').value,'25');
   let jump=panel.querySelector('[data-field="page-number"]');
@@ -158,20 +158,21 @@ test('25 players default, page jumps and size changes navigate locally with inpu
   assert.equal(requests(),9,'pagination makes no requests after the rankings and six public exports');
  } finally {dom.window.close();}
 });
+const recordDetail=cell=>cell.querySelector('[data-record-date]').dataset.recordDate;
 test('scavenged and total percentages use global column leaders across output pages',async()=>{
  const input=Array.from({length:30},(_,i)=>[String(i+1),String(100-i)]);
  const loot=input.map(([id])=>[id,id==='30'?'10000':'0']);
  const {dom,panel}=await loadedUI(input,{lootRows:loot});
  try {
   let first=panel.querySelector('tbody tr');
-  assert.match(first.cells[7].textContent,/\(71%\)/);
+  assert.match(recordDetail(first.cells[7]),/71% of player leader/);
   assert.match(first.cells[4].textContent,/\(100%\)/);
   const playerOne=[...panel.querySelectorAll('tbody tr')].find(row=>row.cells[2].textContent==='Player 1');
-  assert.match(playerOne.cells[7].textContent,/\(100%\)/);
+  assert.match(recordDetail(playerOne.cells[7]),/100% of player leader/);
   assert.match(playerOne.cells[4].textContent,/\(0\.99%\)/);
   panel.querySelector('[data-action="next"]').click();
   first=panel.querySelector('tbody tr');
-  assert.match(first.cells[7].textContent,/\(76%\)/);
+  assert.match(recordDetail(first.cells[7]),/76% of player leader/);
   assert.equal(panel.querySelector('[data-field="page-number"]').value,'2');
  } finally {dom.window.close();}
 });
@@ -179,7 +180,7 @@ test('leader ties show 100 percent and zero column has an undefined percentage',
  const {dom,panel}=await loadedUI([['1','0'],['2','0']],{lootRows:[['1','10'],['2','10']]});
  try {
   for(const row of panel.querySelectorAll('tbody tr')) {
-   assert.match(row.cells[7].textContent,/\(—\)/);
+   assert.match(recordDetail(row.cells[7]),/Leader percentage unavailable/);
    assert.match(row.cells[4].textContent,/\(100%\)/);
   }
  } finally {dom.window.close();}
@@ -191,15 +192,15 @@ test('plundered percentages use their global leader and retain ties and zero han
  const {dom,panel}=await loadedUI(input,{lootRows:loot});
  try {
   const playerOne=[...panel.querySelectorAll('tbody tr')].find(row=>row.cells[2].textContent==='Player 1');
-  assert.match(playerOne.cells[5].textContent,/50 \(50%\)/);
+  assert.equal(playerOne.cells[5].textContent,'50');assert.match(recordDetail(playerOne.cells[5]),/50% of player leader/);
   panel.querySelector('[data-action="next"]').click();
   for(const name of ['Player 29','Player 30']) {
    const row=[...panel.querySelectorAll('tbody tr')].find(row=>row.cells[2].textContent===name);
-   assert.match(row.cells[5].textContent,/100 \(100%\)/);
+   assert.equal(row.cells[5].textContent,'100');assert.match(recordDetail(row.cells[5]),/100% of player leader/);
   }
  } finally {dom.window.close();}
  const zero=await loadedUI([['1','10']],{lootRows:[['1','0']]});
- try {assert.match(zero.panel.querySelector('tbody tr').cells[5].textContent,/0 \(—\)/);}
+ try {assert.equal(zero.panel.querySelector('tbody tr').cells[5].textContent,'0');assert.match(recordDetail(zero.panel.querySelector('tbody tr').cells[5]),/Leader percentage unavailable/);}
  finally {zero.dom.window.close();}
 });
 
@@ -258,7 +259,7 @@ test('plunder details show independent village record and date accessibly',async
  const {dom,panel}=await loadedUI([['1','100']],{lootRows:[['1','50']],villageRows:[['1','2204']],transformHTML:html=>html.includes('value="loot_vil" selected')?html.replace('yesterday','01.12.2026'):html});
  try {
   const row=panel.querySelector('tbody tr'),cell=row.cells[6];
-  assert.equal(row.cells[5].textContent,'50 (100%)');assert.equal(cell.textContent,'2,204');
+  assert.equal(row.cells[5].textContent,'50');assert.match(recordDetail(row.cells[5]),/100% of player leader/);assert.equal(cell.textContent,'2,204');
   for(const index of [5,7])assert.match(row.cells[index].querySelector('[data-record-date]').dataset.recordDate,/yesterday/);
   assert.equal(cell.hasAttribute('title'),false);assert.match(cell.getAttribute('aria-label'),/01.12.2026/);
   assert.match(cell.getAttribute('aria-label'),/01.12.2026/);
@@ -396,14 +397,14 @@ test('localized ordinal evidence yields exact multi-page totals above one thousa
  assert.equal(first.totalPages,42);assert.equal(progress.at(-1).overallTotalPages,44);assert.equal(result.length,1050);
 });
 
-test('Go to yourself uses the sorted player index across ties and page sizes without refetching',async()=>{
+test('Find me uses the sorted player index across ties and page sizes without refetching',async()=>{
  const input=Array.from({length:61},(_,i)=>[String(i+1),'100']);
  const {dom,panel,requests}=await loadedUI(input,{player:{id:51,ally:5}});
  try {
   const scrolled=[];
   dom.window.HTMLElement.prototype.scrollIntoView=function(){scrolled.push(this);};
   const go=()=>panel.querySelector('[data-action="self"]');
-  assert.ok(go(),'self navigation button is rendered');assert.equal(go().textContent,'Go to yourself');assert.equal(go().disabled,false);
+  assert.ok(go(),'self navigation button is rendered');assert.equal(go().textContent,'Find me');assert.equal(go().disabled,false);
   go().click();
   assert.equal(panel.querySelector('[data-field="page-number"]').value,'3');
   let self=panel.querySelector('tbody tr.lit');assert.equal(self.cells[2].textContent,'Player 51');
@@ -421,7 +422,7 @@ test('Go to yourself uses the sorted player index across ties and page sizes wit
   assert.equal(requests(),9,'self navigation makes no requests after the rankings and six public exports');
  } finally {dom.window.close();}
 });
-test('Go to yourself is disabled with an explanation when identity or record is unavailable',async()=>{
+test('Find me is disabled with an explanation when identity or record is unavailable',async()=>{
  for(const player of [undefined,{id:99,ally:5}]) {
   const {dom,panel}=await loadedUI([['1','100']],{player});
   try {

@@ -62,12 +62,14 @@
             window.addEventListener('scroll',hide,true);
             window.addEventListener('resize',hide);
         }
-        function attach(cell,label,date){
-            if(!date||date==='—')return;
+        function attach(cell,label,date,comparison){
+            const known=date&&date!=='—';
+            if(!known&&!comparison)return;
+            const detail=(known?date:'Date unavailable')+(comparison?' · '+comparison:'');
             const button=document.createElement('button');
-            button.type='button';button.dataset.recordDate=label+' · '+date;
+            button.type='button';button.dataset.recordDate=label+' · '+detail;
             button.textContent=cell.textContent;
-            button.setAttribute('aria-label',label+' '+cell.textContent+' · '+date);
+            button.setAttribute('aria-label',label+' '+cell.textContent+' · '+detail);
             button.style.cssText='background:none;border:0;padding:0;margin:0;color:inherit;font:inherit;text-decoration:underline dotted;text-underline-offset:3px;cursor:help;';
             button.onmouseenter=button.onfocus=button.onclick=()=>show(button);
             button.onmouseleave=button.onblur=()=>{if(target===button)hide();};

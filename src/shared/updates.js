@@ -39,14 +39,23 @@
         return result;
     }
 
+    // The full timestamps remain available in the comparison details.
+    function compactComparisonDate(time) {
+        const date=new Date(time);
+        return date.toLocaleString(undefined,{
+            day:'numeric',month:'short',year:date.getFullYear()===new Date(Date.now()).getFullYear()?undefined:'numeric',
+            hour:'2-digit',minute:'2-digit'
+        });
+    }
+
     function compareRankingSources(model,records,stats) {
         model.changes=records?compareSnapshots(model.rows,records.rows):null;
         model.scoreChanges=stats===records?model.changes?.players:scoreChanges(model.rows,stats);
-        const description=baseline=>baseline?new Date(baseline.loadedAt).toLocaleString()+
-            (baseline.saved===false?' (previous snapshot not saved in this browser)':''):'no history';
+        const description=baseline=>baseline?compactComparisonDate(baseline.loadedAt)+
+            (baseline.saved===false?' (not saved)':''):'no history';
         model.comparisonText=records===stats||records&&stats&&records.loadedAt===stats.loadedAt
-            ?records?'Changes since '+description(records)+'.':'Changes: — · No matching previous snapshot'
-            :'Records: '+description(records)+' · Statistics: '+description(stats);
+            ?records?'Since '+description(records):'Changes: — · No matching previous snapshot'
+            :'Records: '+description(records)+' · Stats: '+description(stats);
         const odKeys=Object.keys(DEFEATED_PATHS);
         const hasOD=list=>list.some(row=>odKeys.some(key=>validSnapshotScore(row[key])));
         model.odHint=!hasOD(model.rows)?'No opponents defeated scores in this snapshot. Use the main Refresh controls to collect available scores. Changes need two recorded values.':
@@ -58,14 +67,15 @@
         return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
     }
 
-    function updateAge(element,label,stamp,now) {
+    function updateAge(element,label,stamp,now,relative=false) {
         const minutes=Math.floor((now-stamp)/60000);
         const valid=Number.isSafeInteger(stamp)&&stamp>0&&minutes>=0;
         const age=!valid?'—':minutes<1?'just now':minutes<60?minutes+'m':minutes<1440?Math.floor(minutes/60)+'h':Math.floor(minutes/1440)+'d';
-        const value=(label?label+' ':'')+age;
+        const value=label+' '+age+(relative&&valid&&minutes>=1?' ago':'');
         if(element.textContent!==value)element.textContent=value;
         element.dataset.age=!valid?'unknown':minutes<60?'recent':minutes<1440?'older':'stale';
-        element.setAttribute('aria-label',(label||'Today')+(valid?' collected '+new Date(stamp).toLocaleString():' unavailable'));
+        if(relative)element.setAttribute('aria-label',value);
+        else element.setAttribute('aria-label',label+(valid?' collected '+new Date(stamp).toLocaleString():' unavailable'));
     }
 
     // Treat notifications as hints only. Read authoritative time and records back

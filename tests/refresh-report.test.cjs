@@ -397,10 +397,10 @@ test('period dates and deltas use a shared player and score, including zero and 
         const summary=()=>role(p,'snapshot-comparison').textContent;
         await until(()=>!summary().includes('Reading'));
         if(period==='7'){
-            assert.ok(summary().includes(earlier));
+            assert.ok(summary().includes(new Date(stamp-(7*24+2)*hour).toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})));
             assert.equal(role(p,'oda-change').textContent.trim(),'+42');
         }else{
-            assert.match(summary(),/Statistics: no history/i);
+            assert.match(summary(),/Stats: no history/i);
             assert.equal(role(p,'oda-change'),null);
         }
         assert.ok(role(p,'total-change'));

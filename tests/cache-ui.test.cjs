@@ -12,7 +12,7 @@ function setup(cache,loader){const dom=new JSDOM('<div id="content_value"></div>
 function change(dom,field,value){field.value=value;field.dispatchEvent(new dom.window.Event('change'));}
 test('cached world snapshot restores without requests and identifies snapshot-relative dates',async()=>{
  let calls=0;const {dom,panel}=setup({read:async()=>({rows:[record(1)],loadedAt:stamp}),write:async()=>{}},async()=>{calls++;return [];});
- try {await until(()=>panel.querySelectorAll('tbody tr').length===1);assert.equal(calls,0);assert.match(panel.textContent,/Cached ·/i);assert.match(panel.textContent,/Loaded /i);assert.match(panel.querySelector('[data-role="record-info"]').textContent,/Relative dates.*snapshot/);assert.equal(panel.querySelector('[role="status"]').parentElement,panel.querySelector('[data-role="snapshot"]').parentElement);assert.equal(panel.querySelector('[data-action="refresh"]').hidden,false);assert.equal(panel.querySelector('[data-action="load"]').hidden,true);assert.doesNotMatch(panel.querySelector('[data-role="ranking-table"] thead').textContent,/date/i);}
+ try {await until(()=>panel.querySelectorAll('tbody tr').length===1);assert.equal(calls,0);assert.equal(panel.querySelector('[role=status]').textContent,'1 player');assert.match(panel.querySelector('[data-role=record-info]').textContent,/Saved in this browser/);assert.match(panel.textContent,/Loaded /i);assert.match(panel.querySelector('[data-role="record-info"]').textContent,/Relative dates.*snapshot/);assert.equal(panel.querySelector('[role="status"]').parentElement,panel.querySelector('[data-role="snapshot"]').parentElement);assert.equal(panel.querySelector('[data-action="refresh"]').hidden,false);assert.equal(panel.querySelector('[data-action="load"]').hidden,true);assert.doesNotMatch(panel.querySelector('[data-role="ranking-table"] thead').textContent,/date/i);}
  finally{dom.window.close();}
 });
 test('refresh keeps complete cached rows visible and preserves selected view and page size until replacement',async()=>{
@@ -53,7 +53,7 @@ test('real IndexedDB UI round trip restores a complete snapshot without invoking
   panel.querySelector('[data-action="close"]').click();
   second=new JSDOM('<div id="content_value"></div>',{url:base.replace('village=88','village=77')});second.window.indexedDB=factory;let calls=0;
   source.mount(second.window,undefined,async()=>{calls++;throw new Error('unexpected loading');});const restored=second.window.document.getElementById('sg-combined-records');
-  await until(()=>restored.querySelector('tbody tr'));assert.equal(calls,0);assert.match(restored.textContent,/Cached ·/);assert.equal(new URL(restored.querySelector('tbody tr').cells[2].querySelector('a').href).searchParams.get('village'),'77');
+  await until(()=>restored.querySelector('tbody tr'));assert.equal(calls,0);assert.equal(restored.querySelector('[role=status]').textContent,'1 player');assert.match(restored.querySelector('[data-role=record-info]').textContent,/Saved in this browser/);assert.equal(new URL(restored.querySelector('tbody tr').cells[2].querySelector('a').href).searchParams.get('village'),'77');
  } finally {first.window.close();second?.window.close();}
 });
 test('a late cached read cannot repopulate a closed panel',async()=>{

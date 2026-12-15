@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.14.3 submission packet](docs/submissions/tribal-chronicle-v0.14.3/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
+The [v0.14.4 submission packet](docs/submissions/tribal-chronicle-v0.14.4/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
 
 ## Tribal Chronicle
 
@@ -48,7 +48,7 @@ javascript:(async function(){if(document.getElementById('sg-combined-records')){
 
 Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
 
-This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.14.3, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.14.4, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
 
 ### Quickbar installation and use
 
@@ -64,7 +64,7 @@ javascript:(function(){var s=document.createElement('script');s.src='https://cdn
 
 4. Close any existing script panel, then click **Tribal Chronicle** on the world you want to inspect. If you are elsewhere, it redirects to **Rankings → In a day**, preserving your village and sitter context. After that full page reload, click **Tribal Chronicle** again to open the panel. If already on In a day, the panel opens immediately without changing the category or page.
 5. Select **Load rankings** to collect the first full ranking. On later visits the saved table appears automatically. Choose **Quick Refresh** for player statistics, tribe performance and the map, or **Full Refresh** to rebuild the underlying resource rankings too. Check the scope in the confirmation before starting.
-6. For a full load, keep the panel open while it says **Updating the map…**. You can already browse the ranking. Wait for **Complete** and check for a map warning before closing. The table shows players in descending combined-total order, with each record's original date. Use **Previous** and **Next** to browse the results, or enter a page number and click **Go**. The **Per page** selector offers 25 (default), 50, 100, or 250; changing it returns to page 1.
+6. For a full load, keep the panel open while it says **Updating the map…**. You can already browse the ranking. Wait for **Complete** and check for a map warning before closing. The table shows players in descending combined-total order, with each record's original date. Use **Prev** and **Next** to browse the results, or enter a page number and click **Go**. The **Per page** selector offers 25 (default), 50, 100, or 250; changing it returns to page 1.
 
 **Cancel** stops loading; **Close** removes the panel. Reloading the game also removes it, while the quickbar entry remains available for another run. Loading must finish for all selected source rankings before a complete ranking is saved. A first-load preview is explicitly incomplete.
 
@@ -72,7 +72,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel header shows **Made by Simple Geb** beside the running version, for example **Tribal Chronicle v0.14.3**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
+The panel header shows **Made by Simple Geb** beside the running version, for example **Tribal Chronicle v0.14.4**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
 
 Use **Update** in the header to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -116,7 +116,7 @@ Choose the refresh that answers your question. A full collection is needed befor
 | --- | --- | --- |
 | **Load rankings** or **Full Refresh** | The complete scavenging and resource-plunder rankings, optionally villages plundered, and up to six public exports | Rebuilds the roster, records, resource ranks and tribe membership. Also collects player statistics and the village map. |
 | **Quick Refresh** | Six public exports only | Updates player scores, tribe performance and the map. The original resource ranking keeps its full-load date, membership and ranks. |
-| **Map data → Refresh continents** | The public village export only | Updates continent and distance filters. The saved records and player statistics keep their dates. |
+| **Map → Refresh continents** | The public village export only | Updates continent and distance filters. The saved records and player statistics keep their dates. |
 | **Refresh today** | Up to three personal category pages | Updates your personal Today row independently of world collection. |
 
 **One world collection per hour.** The panel asks you to confirm what it will read. Declining, cancelling before the browser records the start, or timing out before that point leaves the hour available. Once the browser records the start, the wait survives cancellation, failure and reload. Both editions, all tabs and both village-count settings share the same limit for this world.
@@ -145,11 +145,11 @@ The last complete ranking stays visible during a refresh. Ranking and Today read
 
 #### Compare saved observations
 
-**Since last full snapshot** is the default. A fresh full ranking compares with the most recent preceding complete ranking for that world and **Villages** setting. While the panel stays open, this can be a newer unsaved reading. The comparison identifies it as unsaved. On reopening, only saved history is available. After a Quick Refresh, updated statistics compare with the latest full snapshot. Quick Refresh leaves the record comparison in place.
+**Last full snapshot** is the default. A fresh full ranking compares with the most recent preceding complete ranking for that world and **Villages** setting. While the panel stays open, this can be a newer unsaved reading. The comparison identifies it as unsaved. On reopening, only saved history is available. After a Quick Refresh, updated statistics compare with the latest full snapshot. Quick Refresh leaves the record comparison in place.
 
 Choose **Last 24 hours**, **Last 7 days** or **Last 30 days** for a time-based comparison. The panel counts back from the latest record and statistics readings separately. It picks the closest eligible reading at or before each target, up to 24 hours earlier. A statistics comparison needs at least one player with the same score category available in both readings. Zero counts. For example, if the nearest reading only has points and the latest one only has ODA, the panel looks farther back within that window.
 
-Open **Record information** to see how many listed players have a value for **Points**, **ODA**, **ODD**, **ODS** and **OD total**. Zero counts as an observed score. The comparison table shows the dates actually used. For time-based comparisons, it skips missing or damaged readings and checks the next eligible one within the same window. A full snapshot can support a record comparison without providing comparable statistics. **Unavailable** means the browser has no suitable earlier reading. Opening the details and changing the period make no game requests.
+Open **Details** to see how many listed players have a value for **Points**, **ODA**, **ODD**, **ODS** and **OD total**. Zero counts as an observed score. The comparison table shows the dates actually used. For time-based comparisons, it skips missing or damaged readings and checks the next eligible one within the same window. A full snapshot can support a record comparison without providing comparable statistics. **Unavailable** means the browser has no suitable earlier reading. Opening the details and changing the period make no game requests.
 
 The browser normally keeps the two most recent full snapshots and up to 31 days of compact history. It tracks coverage of each public score separately. For example, a newer reading with only points no longer displaces a rare OD reading simply because both fall in the same time slot. Each world and **Villages** setting holds up to 256 readings.
 
@@ -171,7 +171,9 @@ With a saved snapshot, the panel keeps the complete ranking visible during a ful
 
 ### Your resources today
 
-**Your resources today** shows your personal daily total, plundered resources, villages plundered and scavenged resources. The total adds plundered and scavenged resources. Village counts stay separate.
+The Today header shows the source and age of a complete reading. Open its **Details** for server times. **+ page** means that a newer score on the game page changed the display. **Not saved** means this browser could not store the latest complete reading.
+
+**Today’s resources** shows your personal daily total, plundered resources, villages plundered and scavenged resources. The total adds plundered and scavenged resources. Village counts stay separate.
 
 When you reopen the panel, it can restore your latest complete Today row from this browser. Both editions use the same local entry for the same game origin, world and player. The game’s current server date must match the saved day. If that date is unavailable or has changed, the saved row is skipped. **While sitting another account, or if the current player ID is unavailable, the script neither saves nor restores personal readings.**
 
@@ -181,7 +183,7 @@ The score already on the game page leaves a restored row unchanged. A category s
 
 If another tab saves a complete reading while your panel shows only one category, the panel can use that saved row after a failed or cancelled refresh. It keeps any newer same-day score changes observed since you opened the panel. The updates affect the display and projection only. The saved row and personal history keep the complete reading.
 
-If a personal refresh fails or you cancel, the panel can bring back the last valid display for the same server day, even if the browser could not save it. The original observation time stays visible. If a score on the game page changed before or during the refresh, the panel keeps it on screen when it is newer than the saved value for that category. When the page and a complete reading disagree at the same server second, the complete reading takes precedence.
+If a personal refresh fails or you cancel, the panel can bring back the last valid display for the same server day, even if the browser could not save it. Open **Details** in Today for the original server time. If a score on the game page changed before or during the refresh, the panel keeps it on screen when it is newer than the saved value for that category. When the page and a complete reading disagree at the same server second, the complete reading takes precedence.
 
 Only complete personal reads enter storage. If another tab saves a conflicting value for the same server second during a refresh, the panel keeps that saved reading when it detects the change. Simultaneous browser writes can still race.
 
@@ -193,7 +195,7 @@ The script skips known personal-best notices in English, French, Dutch and Japan
 
 Use **Refresh today** for a fresh reading of all three categories without reloading the world rankings. A full ranking load reuses its first category pages when possible. With village counts disabled, one extra personal village page may be needed. Quick Refresh and map-only refreshes do not fetch Today values. Manual personal refreshes and world collection use the selected request interval and run as separate jobs. Cancel and Close stop pending work.
 
-Each today value shows its percentage of **your own best-ever record** from the displayed complete world snapshot, including the combined resource total and villages plundered. These are personal comparisons; the main ranking still compares world leaders. Percentages can exceed 100% when today beats a listed record. Missing or zero denominators show `(—)`; village comparisons also need historical village records loaded. Click **Comparison info** for the record values, snapshot time and explanations. This does not depend on hover help or fetch extra pages.
+Each today value shows its percentage of **your own best-ever record** from the displayed complete world snapshot, including the combined resource total and villages plundered. These are personal comparisons; the main ranking still compares world leaders. Percentages can exceed 100% when today beats a listed record. Missing or zero denominators show `(—)`; village comparisons also need historical village records loaded. Click **Details** in the Today header for the record values, snapshot time and explanations. This does not depend on hover help or fetch extra pages.
 
 The three personal reads overlap while their starts remain at least the selected interval apart, with at most three active response bodies. A failed read shows a reason beside the saved row or **Unavailable**. Historical ranking rows cannot supply today’s score.
 
@@ -201,7 +203,7 @@ The row stays tied to the current player even in Tribes or with filters applied.
 
 ### Midnight estimate and daily history
 
-**Est. by midnight** appears under your resources when both amounts have a usable reading from 01:00 server time onward. The panel divides each resource by the fraction of the server day elapsed at its reading, rounds it and adds both estimates. At 12:00, for example, 150,000 plundered and 50,000 scavenged project to 400,000 total. Breaks and batch arrivals can change the pace considerably. Reopening cached values keeps their original times.
+**Est. by midnight** shows the projected total, plundered amount and scavenged amount directly under your resources when both amounts have a usable reading from 01:00 server time onward. The panel divides each resource by the fraction of the server day elapsed at its reading, rounds it and adds both estimates. At 12:00, for example, 150,000 plundered and 50,000 scavenged project to 400,000 total. Breaks and batch arrivals can change the pace considerably. Reopening cached values keeps their original times.
 
 Open **Daily history** to compare a complete reading with yesterday and the prior seven server days. Each day supplies its latest saved reading at or up to 60 minutes before today's reading time. The average shows the number of matching days. The percentage compares today with that average. A missing reading or zero average leaves the percentage blank as a dash. **To beat record** shows what remains to exceed each available personal record. There is no single combined record date.
 
@@ -217,14 +219,14 @@ Both editions share the list on this browser for the same game origin, world and
 
 ### Biggest gains
 
-Choose a period with **Compare** at the top. In **Players** or **Favorites**, pick a **Biggest gains** metric. For example, choose **Last 24 hours**, enable **Within distance**, then choose **ODA** to see who gained the most ODA nearby. The highlighted change is the sort value. Positive changes come first, then zeroes and losses. New players and missing comparisons stay at the end. Rank keeps its original meaning. Sorting Tribes preserves your Biggest gains choice. In Players or Favorites, choose **Off** to return to the previous order or click a player heading to sort by current values.
+Set **Period** above the rankings. In **Players** or **Favorites**, pick a **Biggest gains** metric. For example, choose **Last 24 hours**, enable **Within**, then choose **ODA** to see who gained the most ODA nearby. The selected change determines the order. The panel highlights gains and losses and leaves unchanged rows blank underneath. Positive changes come first, then zeroes and losses. New players and missing comparisons stay at the end. Rank keeps its original meaning. Sorting Tribes preserves your Biggest gains choice. In Players or Favorites, choose **Off** to return to the previous order or click a player heading to sort by current values.
 
 Points and OD changes use statistics readings. Resource and villages plundered changes use complete rankings. A higher personal record shows an improvement to a best-ever score. It cannot tell you the resources collected during the period. If no comparable scores exist, select another period or wait for another snapshot.
 
 ### Compare players
 
 1. Choose **Compare players** and check two to five players in the **Rank** column. Use **Add me** to include your own listed player. Selections stay with you across searches, pages and Favorites.
-2. Select **Show graph**. Choose a metric and **24 hours**, **7 days** or **30 days**. When the individual and comparison graphs are both open, changing either graph updates both immediately. Adding or removing players keeps the displayed metric and range. Its range is independent of the ranking's **Compare** period.
+2. Select **Show graph**. Choose a metric and **24 hours**, **7 days** or **30 days**. When the individual and comparison graphs are both open, changing either graph updates both immediately. Adding or removing players keeps the displayed metric and range. The graph range is independent of the **Period** selector above the rankings.
 3. Hover, tap or use the arrow keys to inspect an observation. The small number under **Selected** shows the change since the preceding point. **To latest** shows how much changed from the selected point to the latest reading. Click a name in the legend to highlight its line. One timestamp shows individual markers. Missing values leave gaps.
 
 Use **Hide graph** to keep the selection, the **×** beside a name to remove one player, or **Exit comparison** to clear the selection. The chart and gains use local data. They make no extra requests and do not spend the hourly allowance.
@@ -243,21 +245,21 @@ Hover, tap or use the arrow keys to inspect readings. The number beside the sele
 
 **Points** comes from the public `/map/player.txt` export. The four final columns show **ODA** (opponents defeated attacking), **ODD** (defending), **ODS** (supporting) and **OD total**. Full and quick refreshes read `kill_att.txt`, `kill_def.txt`, `kill_sup.txt` and `kill_all.txt` once each and join by player ID. The total comes directly from the published total ranking because the files can update at different times.
 
-Each statistic shows a signed change when both observations contain a value for that player. A reported zero displays as **0**. A dash means unavailable. Missing entries and older snapshots without OD scores cannot establish a change. Use [the comparison period](#compare-saved-observations) to see which observations are being compared.
+When both readings contain the score, increases and decreases appear beneath it. Unchanged scores have no second line. Screen readers can still identify a zero change. A reported zero displays as **0**. A dash means unavailable. Missing entries and older snapshots without OD scores cannot establish a change. Use [the comparison period](#compare-saved-observations) to see which observations are being compared.
 
 Use **Players** for the existing personal-record leaderboard or **Tribes** to sum the loaded records of players listed under each tribe. Tribe totals combine members' personal daily records, which may come from different dates; they are not a tribe record achieved on one shared day. **Players listed** counts the players included in these sums, not the entire roster. Players without a tribe are excluded from the tribe view and their excluded count is shown.
 
 Percentages compare the leader in the selected view. Switching views keeps your selected page size and returns to page 1, without loading the game pages again. Individual record dates remain available in the player view; the tribe view has no misleading shared record date.
 
-Action buttons use the native game styling. Underlined record values reveal their dates inline.
+Underlined record values open details on hover, keyboard focus or tap.
 
-Use **Go to yourself** to jump to your highlighted player row, or **Go to your tribe** in the tribe view. The button respects your selected page size and is disabled with an explanation if your player or tribe is not listed. If you change tribes on the same page, the highlight and jump follow your membership. Leaving a tribe disables the tribe jump. The ranking itself still reflects its last full collection.
+Use **Find me** to jump to your highlighted player row, or **Find my tribe** in the tribe view. The button respects your selected page size and is disabled with an explanation if your player or tribe is not listed. If you change tribes on the same page, the highlight and jump follow your membership. Leaving a tribe disables the tribe jump. The ranking itself still reflects its last full collection.
 
 ### Tribe performance
 
 Choose **Tribes → Performance** to rank tribes by total points. **Records** keeps the original resource ranking. Performance includes all affiliated players found in the public player export, even those with no listed resource record. Tags and player names come from the saved rankings. Unknown names appear as linked IDs.
 
-Use **Compare** to select the previous full snapshot, 24 hours, 7 days or 30 days. The date shown is the actual baseline. A Quick Refresh compares with the most recent full snapshot by default. Opening either table reads local data only.
+Use **Period** to select the previous full snapshot, 24 hours, 7 days or 30 days. The date shown is the actual baseline. A Quick Refresh compares with the most recent full snapshot by default. Opening either table reads local data only.
 
 | Column | Meaning |
 | --- | --- |
@@ -274,11 +276,11 @@ Expand a row to compare each metric, including the contribution from continuing 
 
 ### Panel layout and columns
 
-Red bars mark the title, **Your resources today**, **Rankings** and the ranking table headers. The **Compare** row and score cells stay on light parchment. A gold arrow shows the sort direction. An active filter has a dark funnel on gold. Your row has a gold background and a red edge. Grey buttons are unavailable.
+Red bars mark the title, **Today’s resources**, **Rankings** and the ranking table headers. The **Period** row and score cells stay on light parchment. A gold arrow shows the sort direction. An active filter has a dark funnel on gold. Your row has a gold background and a red edge. Grey buttons are unavailable.
 
 Ranking names stay on one line. If a ranking needs more room, Tribal Chronicle uses the free space beside the game column. The panel keeps that width as you browse and adapts when you resize or zoom. On narrow screens the name gets extra space in the stacked layout. An exceptionally long name may end in an ellipsis. The player link and history button still identify the same player.
 
-Quick Refresh and Full Refresh share a countdown in the header. Check the age of records, statistics and map data below it. Open **Record information** for the exact times. Click **Your resources today** to collapse the breakdown, estimate and history. The total stays visible when available, and **Refresh today** still works.
+Quick Refresh and Full Refresh share a countdown in the header. One **Updated** time covers a full ranking, its statistics and its map when collected together. Separate ages appear when sources differ or a reading is missing. Open **Details** beside **Map** for the exact times. Click **Today’s resources** to collapse the breakdown, estimate and history. The total stays visible when available, and **Refresh today** still works.
 
 Use **Rankings** to choose a list and narrow it with filters. The next row groups the comparison period, player tools and **Columns**. Search and paging sit directly above the results.
 
@@ -296,27 +298,27 @@ Column filters combine with search, membership, continent and distance. Each vie
 
 ### Search and show your tribe
 
-Use **Search + Go** beside the self/tribe jump, or press Enter. In the individual view it matches player names or tribe tags; in Per tribe it matches tribe tags. Matching is case-insensitive. Each view retains its own search while the panel stays open.
+Use **Search** beside the self/tribe jump, or press Enter. In the individual view it matches player names or tribe tags; in Per tribe it matches tribe tags. Matching is case-insensitive. Each view retains its own search while the panel stays open.
 
 In Individual players, select a tribe from the dropdown beside **Members only**. Your own tribe is selected by default and appears first among the tribes. Other tribes follow their combined-total ranking, with labels such as **1. Tribe name** using the same global ranks as Per tribe view. Incomplete previews omit rank numbers until loading finishes. The checkbox starts off and turns the selected-tribe filter on or off. You can choose another listed tribe even if you have no tribe yourself. The filter combines with Search. These controls sit to the right of View and hide in Per tribe view, preserving their selection when you switch back. Tribe membership is taken from the last full ranking. Use Full Refresh to update it.
 
 ### Filter players by distance and continent
 
-In **Players**, check **Within distance** and enter a radius in fields. The checkbox starts off, and the radius defaults to 10. The active village coordinates appear beside the radius. The script measures straight-line distance to each listed player's nearest owned village, including your own at distance zero when listed. It includes the boundary and rounds only the displayed distance. Search, tribe and continent filters still apply. You can leave **All continents** selected or choose a continent independently. A player must match both filters when both are active. Their nearest village can be across the continent boundary.
+In **Players**, check **Within** and enter a radius in fields. The checkbox starts off, and the radius defaults to 10. The active village coordinates appear beside the radius. The script measures straight-line distance to each listed player's nearest owned village, including your own at distance zero when listed. It includes the boundary and rounds only the displayed distance. Search, tribe and continent filters still apply. You can leave **All continents** selected or choose a continent independently. A player must match both filters when both are active. Their nearest village can be across the continent boundary.
 
-The **Distance** column follows the player's name. The panel ranks the matching players nearest first. Search and column filters that find the same players give them the same distance ranks. The **Rank** filter then selects positions without renumbering them. Equal distances share a rank, so two players tied for first are followed by rank 3. Resource percentages and score changes still refer to the world snapshots. Rank changes are hidden in this mode. Uncheck **Within distance** to restore the global resource ranks and keep the selected continent. The panel retains the radius until you close it.
+The **Distance** column follows the player's name. The panel ranks the matching players nearest first. Search and column filters that find the same players give them the same distance ranks. The **Rank** filter then selects positions without renumbering them. Equal distances share a rank, so two players tied for first are followed by rank 3. Resource percentages and score changes still refer to the world snapshots. Rank changes are hidden in this mode. Uncheck **Within** to restore the global resource ranks and keep the selected continent. The panel retains the radius until you close it.
 
-While **Within distance** is active, the panel checks the current village locally. Switching villages on the same page recalculates distances from the new coordinates using the saved map, including when a map refresh fails during the switch. If the coordinates disappear, the filter turns off. A player without a known village location is omitted from distance results. With distance filtering off, changing villages keeps the current page and the next navigation click works immediately.
+While **Within** is active, the panel checks the current village locally. Switching villages on the same page recalculates distances from the new coordinates using the saved map, including when a map refresh fails during the switch. If the coordinates disappear, the filter turns off. A player without a known village location is omitted from distance results. With distance filtering off, changing villages keeps the current page and the next navigation click works immediately.
 
-The radius applies 175 ms after you stop typing, or immediately on Enter or leaving the field. You can click a heading or navigation control directly after editing. If an older map has no positions, use a full or quick refresh or **Map data → Refresh continents** when available.
+The radius applies 175 ms after you stop typing, or immediately on Enter or leaving the field. You can click a heading or navigation control directly after editing. If an older map has no positions, use a full or quick refresh or **Map → Refresh continents** when available.
 
-**Continent** starts at **All continents** each launch. The K00–K99 options cover populated continents including barbarian villages. A player matches if the world village export lists at least one village they own there. Full player records, percentages and score changes remain unchanged. Global ranks appear when **Within distance** is off. The control hides in Tribes and does not change tribe totals.
+**Continent** starts at **All continents** each launch. The K00–K99 options cover populated continents including barbarian villages. A player matches if the world village export lists at least one village they own there. Full player records, percentages and score changes remain unchanged. Global ranks appear when **Within** is off. The control hides in Tribes and does not change tribe totals.
 
 Continents where you own villages are labelled **K54 (you)** and receive bold styling. All your listed continents are marked, using the same cached village membership. [Native option styling varies by browser/operating system](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/option#legacy_option_styling), so the text label remains useful even where bold is not displayed. No additional requests are needed.
 
 Use **Load continents** to add the filter to an existing cached ranking. The action then becomes **Refresh continents**. Full and quick refreshes also collect the village map. During a full load, the main status line in Players and Tribes shows **Ranking saved. Updating the map…** while the script downloads and saves the map. Closing at this point cancels unfinished map work. The ranking stays saved, but distance filtering uses the previous map or stays unavailable until the next permitted refresh. The map is cached separately per world and its download time is shown. Opening the panel restores local data without fetching the village file. A failed map refresh keeps the ranking and any prior valid map available with a notice.
 
-Once membership is available, **Map data** holds its timestamp, refresh action and explanation. If your selected continent disappears from the new map, the filter returns to **All continents**. The panel reports the filter change separately from the map save result. Loading failures, cancellation and unsaved-data notices stay visible without opening that disclosure.
+Once membership is available, **Map** holds its timestamp, refresh action and explanation. If your selected continent disappears from the new map, the filter returns to **All continents**. The panel reports the filter change separately from the map save result. Loading failures, cancellation and unsaved-data notices stay visible without opening that disclosure.
 
 If a map update fails or you cancel it, you can retry with **Load continents** or **Refresh continents** once the hourly wait ends. A successful map save clears the old map warning in the open panel. The ranking details and any missing-statistics notices stay visible. A newer map saved in another tab also clears the warning when this panel loads it.
 
@@ -328,11 +330,13 @@ Tribe options are reused during local navigation and filtering. New preview, com
 
 ### Leader comparisons
 
-The plundered record, scavenged record and combined total each show a percentage in parentheses beside the value. Each percentage compares that value with the highest value in its own column across the entire loaded ranking, regardless of the displayed page. Tied leaders show **100%**. For example, `750,000 (75%)` means three quarters of that column's leading record. Percentages use up to two decimals; if every value in a column is zero, the percentage is shown as an em dash.
+**Combined** keeps its percentage beside the total. Hover over, focus or tap **Plundered** or **Scavenged** values to see their percentages and record dates. A tribe can have mixed record dates.
+
+Each percentage uses the highest value in its column across the full player or tribe ranking. Ties for first show **100%**. A value of 750,000 against a leader with 1,000,000 shows **75%**. An all-zero column has no leader percentage. A missing date leaves the percentage available.
 
 ### Plundered village records
 
-Plundered resources show **resources (percentage of resource leader)**, for example `153,751 (80.53%)`. The adjacent **Villages plundered** column shows the separate best-day count, with its change from the selected comparison underneath. Hover over, focus or tap the count to see its date. The two resource records each show their own date the same way. Counts do not contribute to resource totals or rank, and village-only players are excluded from the resource ranking. Shared snapshot/date caveats remain in Record information.
+**Villages plundered** shows the separate best-day count and any gain or loss since the selected comparison. Hover over, focus or tap the count for a player’s record date. Counts do not contribute to resource totals or rank. Players listed only for village counts are excluded from the resource ranking.
 
 ### Loading time and controls
 
@@ -393,9 +397,9 @@ Submit the readable script and describe its metric, same-origin ranking requests
 Submit the exact Library artifact from a frozen acceptance commit, with its SHA-256 and [candidate notes](docs/script-library-review.md). The public sources checked do not give an approved numerical request rate or concurrency limit. Ask reviewers to accept or revise the proposed profile and multi-page batching. The full Beta zz1 guidelines and authorized runtime checks remain required review gates; they have not been treated as complete merely because development tests pass.
 ## Loading controls
 
-The header groups the main actions on the right. **Record information**, **Settings** and **Map data** expand from the status line. Settings includes village-count loading, the request interval, the maximum simultaneous requests and controls for local comparison history. Cancel appears only during a job.
+The header groups the main actions on the right. **Details**, **Settings** and **Map** expand from the status line. Settings includes village-count loading, the request interval, the maximum simultaneous requests and controls for local comparison history. Cancel appears only during a job.
 
-The Players and Favorites views group the view, tribe, continent and distance controls above Biggest gains, Compare players, search and navigation. In **Tribes**, contributor counts occupy the same space. Open **Record information** for details of tribe totals and membership changes. Type a page number between **Previous** and **Next** and press **Go** or Enter. The table checks the available space again when you change pages or resize the window. It first wraps percentages and tightens column spacing. If the columns still cannot fit, each player or tribe gets a grid of labelled values. Open **Sort & filter** to reach the same headings and funnels in this layout.
+The Players and Favorites views group the view, tribe, continent and distance controls above Biggest gains, Compare players, search and navigation. In **Tribes**, contributor counts occupy the same space. Open **Details** for details of tribe totals and membership changes. Type a page number between **Prev** and **Next** and press **Go** or Enter. The table checks the available space again when you change pages or resize the window. It first wraps percentages and tightens column spacing. If the columns still cannot fit, each player or tribe gets a grid of labelled values. Open **Sort & filter** to reach the same headings and funnels in this layout.
 
 Both editions enforce the same hourly world collection limit described under [Saved world rankings and Refresh](#saved-world-rankings-and-refresh). This reflects the Script Library Rules observed on Beta zz1 on 3 December 2026. Passing offline checks does not grant game approval.
 

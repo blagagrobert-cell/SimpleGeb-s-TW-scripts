@@ -85,7 +85,7 @@ for(const [name,source] of [['development',development],['Library',library]]){
    choose(p,'comparison',period);
    await until(()=>read(p,'points-change')==='+'+(152-baseline));
    assert.equal(read(p,'total-change'),'+'+(100-baseline));
-   assert.ok(read(p,'snapshot-comparison').includes(new Date(stamp-Number(period)*day).toLocaleString()));
+   assert.ok(read(p,'snapshot-comparison').includes(new Date(stamp-Number(period)*day).toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})));
    choose(p,'view','tribes');assert.equal(read(p,'total-change'),'+'+(100-baseline));choose(p,'view','players');
   }
   choose(p,'comparison','1');choose(p,'comparison','full');
@@ -290,7 +290,7 @@ test('switching modes restores the fresher unsaved ranking even with two saved m
  assert.equal(read(p,'refresh-warning'),'','the saved mode must not inherit a failed-save banner');
  assert.match(read(p,'last-refresh'),/Ranking not saved/i,'Settings still shows the last attempt');
  toggle.click();
- await until(()=>read(p,'snapshot').includes('Villages on'));
+ await until(()=>p.querySelector('[data-role=player-points]')?.firstChild.textContent==='152');
  assert.match(read(p,'snapshot'),/Not saved/);
  assert.match(read(p,'refresh-warning'),/Ranking not saved/i);
  assert.match(read(p,'cache-notice'),/Storage quota reached/);
@@ -301,7 +301,7 @@ test('switching modes restores the fresher unsaved ranking even with two saved m
  now+=hour;
  await write(base,[row(230)],now,{complete:true});
  toggle.click();
- await until(()=>read(p,'snapshot').includes('Villages on'));
+ await until(()=>p.querySelector('[data-role=player-points]')?.firstChild.textContent==='230');
  assert.doesNotMatch(read(p,'snapshot'),/Not saved/);
  assert.equal(read(p,'cache-notice'),'');
  assert.equal(read(p,'refresh-warning'),'','the newer save supersedes the failed-save banner');
@@ -338,7 +338,7 @@ for(const prior of ['older','absent','newer'])test('a saved Full compares with t
   toggle.click();
   await until(()=>read(p,'player-points')==='55');
   toggle.click();
-  await until(()=>read(p,'snapshot').includes('Villages on'));
+  await until(()=>p.querySelector('[data-role=player-points]')?.firstChild.textContent===String(saved.rows[0].points));
   assert.equal(read(p,'total-change'),'+20');
   assert.match(read(p,'snapshot-comparison'),/not saved/);
   assert.equal(read(p,'cache-notice'),'');

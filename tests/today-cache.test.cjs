@@ -10,6 +10,7 @@ const scores={total:150,loot:110,scavenge:40,villages:0,date:'2026-12-15',time:'
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const act=(panel,name)=>panel.querySelector('[data-action="'+name+'"]');
 const status=p=>p.querySelector('[data-role=today-status]').textContent;
+const details=p=>p.querySelector('[data-role=today-comparison-info]').textContent;
 const values=p=>Array.from(p.querySelectorAll('[data-role=personal-today] tbody td')).slice(1).map(cell=>cell.firstChild.textContent);
 const native=(type='scavenge',value=5)=>'<select><option selected value="'+type+'"></option></select><p>My score today: <b>'+value+'</b></p>'+
  '<table id="in_a_day_ranking_table"><tr>'+'<th>x</th>'.repeat(5)+'</tr></table><span id="serverDate">15/12/2026</span><span id="serverTime">09:17:00</span>';
@@ -41,7 +42,8 @@ for(const [name,source] of [['development',development],['Library',library]]){
   await act(p,'refresh-today').onclick();
   const expected=['150','110','0','40'];
   assert.deepEqual(values(p),expected);
-  assert.match(status(p),/Server/);
+  assert.match(status(p),/Saved/);
+  assert.match(details(p),/Server.*09:05:00–09:05:04/);
   f.close();
   assert.equal(f.w.localStorage.length,1);
   const key=f.w.localStorage.key(0),saved=f.w.localStorage.getItem(key);
@@ -50,8 +52,9 @@ for(const [name,source] of [['development',development],['Library',library]]){
   f.w.history.replaceState({},'',base.replace('88','99'));
   p=f.mount();await tick();
   assert.deepEqual(values(p),expected,'the ticking clock does not freshen old page markup');
-  assert.match(status(p),/Cached.*09:05:00–09:05:04/);
-  assert.equal(p.querySelector('[data-role=personal-today] [data-age]').textContent,'12m');
+  assert.equal(status(p),'Cached 12m ago');
+  assert.match(details(p),/Cached.*09:05:00–09:05:04/);
+  assert.match(p.querySelector('[data-role=personal-today] [data-age]').textContent,/ 12m ago$/);
   assert.deepEqual(f.calls,['today']);
   assert.equal(p.querySelectorAll('[data-role=signature]').length,1);
   assert.equal(p.querySelector('[data-role=signature]').textContent,'Made by Simple Geb');
@@ -233,7 +236,8 @@ test('a late response does not replace a newer same-day or next-day reading save
   assert.equal(f.w.localStorage.getItem(key),other);
   if(date===scores.date){
    assert.deepEqual(values(p),['160','110','0','50']);
-   assert.match(status(p),/Cached.*09:10:00/);
+   assert.match(status(p),/Cached/);
+   assert.match(details(p),/Cached.*09:10:00/);
   }else assert.deepEqual(values(p),['—','—','—','—']);
  }
 });
@@ -268,7 +272,8 @@ test('same-day updates compare the relevant personal timestamp during collection
  time.textContent='09:17:04';score.textContent='48';await tick();
  resolve(reading);await loading;
  assert.deepEqual(values(p),['158','110','0','48']);
- assert.match(status(p),/Server.*page.*09:17:02–09:17:08/);
+ assert.match(status(p),/Saved.*page/);
+ assert.match(details(p),/Server.*page.*09:17:02–09:17:08/);
  const store=f.w.localStorage,key=store.key(0),saved=store.getItem(key);
  assert.equal(JSON.parse(saved).scavenge,40,'the overlay is display-only');
  f.close();p=f.mount(development);
@@ -305,7 +310,8 @@ test('a pending read retains the latest native change in each category for a com
    continue;
   }
   assert.deepEqual(values(p),['171','120','0','51'],'the later server village count takes precedence');
-  assert.match(status(p),/page.*09:17:05–09:17:08/);
+  assert.match(status(p),/page/);
+  assert.match(details(p),/page.*09:17:05–09:17:08/);
   if(outcome==='cancel')assert.match(status(p),/cancelled/i);
   const saved=JSON.parse(f.w.localStorage.getItem('sg-combined-records:today:v1:en1:42'));
   assert.deepEqual([saved.scavenge,saved.loot,saved.villages],[40,110,0]);
@@ -324,7 +330,8 @@ test('one delayed category cannot roll back a newer saved category in another ta
  finish(await timedReading(40,'09:17:01','09:17:06','09:17:08'));
  await loading;
  assert.deepEqual(values(p),['172','110','0','62']);
- assert.match(status(p),/Cached.*09:17:03–09:17:05/);
+ assert.match(status(p),/Cached/);
+ assert.match(details(p),/Cached.*09:17:03–09:17:05/);
  assert.equal(f.w.localStorage.getItem(key),saved);
 });
 
@@ -415,8 +422,9 @@ test('a failed personal reread preserves a newer native score over the same save
   options.fail=true;now+=12*60000;
   await act(p,'refresh-today').onclick();
   assert.deepEqual(values(p),expected);
-  assert.match(status(p),/page.*09:17:03–09:17:10.*Offline/);
-  assert.equal(p.querySelector('[data-role=personal-today] [data-age]').textContent,'12m');
+  assert.match(status(p),/page.*Offline/);
+  assert.match(details(p),/page.*09:17:03–09:17:10/);
+  assert.match(p.querySelector('[data-role=personal-today] [data-age]').textContent,/ 12m ago$/);
   assert.equal(store.getItem(key),saved,'native observations stay out of storage');
  }
 });
@@ -443,7 +451,8 @@ test('a failed personal reread compares earlier native changes with each newly s
  const saved=store.getItem(key);
  reject(Error('Offline'));await loading;
  assert.deepEqual(values(p),['172','120','0','52'],'the saved score wins a tie, the later native score stays');
- assert.match(status(p),/Cached.*page.*09:17:05–09:17:07.*Offline/);
+ assert.match(status(p),/Cached.*page.*Offline/);
+ assert.match(details(p),/Cached.*page.*09:17:05–09:17:07/);
  assert.equal(store.getItem(key),saved);
 });
 
@@ -467,7 +476,8 @@ for(const outcome of ['failure','cancel'])test('a standalone change survives '+o
  if(reject){act(p,'cancel').click();reject(Error('Cancelled'));}
  await loading;
  assert.deepEqual(values(p),['190','110','0','80']);
- assert.match(status(p),/Cached.*page.*09:15:01–09:17:00/);
+ assert.match(status(p),/Cached.*page/);
+ assert.match(details(p),/Cached.*page.*09:15:01–09:17:00/);
  assert.match(status(p),reject?/cancelled/i:/Offline/);
  assert.equal(store.getItem(key),saved);
  act(p,'daily-history').click();
@@ -506,8 +516,9 @@ test('a failed personal reread keeps an unsaved complete reading with its origin
  options.fail=true;now+=12*60000;
  await act(p,'refresh-today').onclick();
  assert.deepEqual(values(p),['150','110','0','40']);
- assert.match(status(p),/09:05:00–09:05:04.*Offline/);
- assert.equal(p.querySelector('[data-role=personal-today] [data-age]').textContent,'12m');
+ assert.match(status(p),/Server 12m ago.*Not saved.*Offline/);
+ assert.match(details(p),/09:05:00–09:05:04/);
+ assert.match(p.querySelector('[data-role=personal-today] [data-age]').textContent,/ 12m ago$/);
 });
 
 test('a cancelled read cannot bring back a native reading from another server day',async t=>{

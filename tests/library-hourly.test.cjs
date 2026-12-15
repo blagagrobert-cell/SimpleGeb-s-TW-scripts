@@ -212,7 +212,7 @@ test('storage denial preserves cached display and explicit personal Today withou
  let loads=0;const f=panelFixture(undefined,async()=>{loads++;},async()=>{},async()=>({rows:[],loadedAt:Date.now(),includeVillages:true}));
  try{
   await settle(()=>/storage is unavailable/.test(f.panel.querySelector('[data-role="world-refresh"]').textContent));
-  assert.equal(f.panel.querySelector('[data-action="refresh"]').disabled,true);assert.match(f.panel.querySelector('[data-role="status-line"]').textContent,/Cached/);
+  assert.equal(f.panel.querySelector('[data-action="refresh"]').disabled,true);assert.equal(f.panel.querySelector('[role=status]').textContent,'0 players');assert.match(f.panel.querySelector('[data-role=record-info]').textContent,/Saved in this browser/);
   await f.panel.querySelector('[data-action="refresh"]').onclick();assert.equal(loads,0);assert.equal(f.fetches,0);assert.ok(f.panel.querySelector('[data-role="ranking-table"]'));
   f.panel.querySelector('[data-action="refresh-today"]').click();await settle(()=>f.today===1);
  }finally{f.dom.window.close();}
