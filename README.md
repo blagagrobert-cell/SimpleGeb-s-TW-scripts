@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.10.23 submission packet](docs/submissions/combined-daily-records-v0.10.23/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
+The [v0.10.24 submission packet](docs/submissions/combined-daily-records-v0.10.24/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
 
 ## Combined daily records
 
@@ -46,7 +46,7 @@ javascript:(async function(){if(document.getElementById('sg-combined-records')){
 
 Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
 
-This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.10.23, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.10.24, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
 
 ### Quickbar installation and use
 
@@ -62,7 +62,7 @@ javascript:(function(){var s=document.createElement('script');s.src='https://cdn
 
 4. Close any existing script panel, then click **Combined records** on the world you want to inspect. If you are elsewhere, it redirects to **Rankings → In a day**, preserving your village and sitter context. After that full page reload, click **Combined records** again to open the panel. If already on In a day, the panel opens immediately without changing the category or page.
 5. Select **Load rankings** to collect the first full ranking. On later visits the saved table appears automatically. Choose **Quick Refresh** for player statistics and the map, or **Full Refresh** when you need updated records, standings or tribe membership. Check the scope in the confirmation before starting.
-6. Wait for **Complete**. The table shows players in descending combined-total order, with each record's original date. Use **Previous** and **Next** to browse the results, or enter a page number and click **Go**. The **Per page** selector offers 25 (default), 50, 100, or 250; changing it returns to page 1.
+6. For a full load, keep the panel open while it says **Updating the map…**. You can already browse the ranking. Wait for **Complete** and check for a map warning before closing. The table shows players in descending combined-total order, with each record's original date. Use **Previous** and **Next** to browse the results, or enter a page number and click **Go**. The **Per page** selector offers 25 (default), 50, 100, or 250; changing it returns to page 1.
 
 **Cancel** stops loading; **Close** removes the panel. Reloading the game also removes it, while the quickbar entry remains available for another run. Loading must finish for all selected source rankings before a complete ranking is saved. A first-load preview is explicitly incomplete.
 
@@ -70,7 +70,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel header shows **Made by Simple Geb** beside the running version, for example **Combined daily records v0.10.23**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
+The panel header shows **Made by Simple Geb** beside the running version, for example **Combined daily records v0.10.24**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
 
 Use **Update** beside the version to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -235,7 +235,7 @@ The radius applies 175 ms after you stop typing, or immediately on Enter or leav
 
 Continents where you own villages are labelled **K54 (you)** and receive bold styling. All your listed continents are marked, using the same cached village membership. [Native option styling varies by browser/operating system](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/option#legacy_option_styling), so the text label remains useful even where bold is not displayed. No additional requests are needed.
 
-Use **Load continents** to add the filter to an existing cached ranking. The action then becomes **Refresh continents**. Full and quick refreshes also collect the village map. The map is cached separately per world and its download time is shown. Opening the panel restores local data without fetching the village file. A failed map refresh keeps the ranking and any prior valid map available with a notice.
+Use **Load continents** to add the filter to an existing cached ranking. The action then becomes **Refresh continents**. Full and quick refreshes also collect the village map. During a full load, the main status line in Players and Tribes shows **Ranking saved. Updating the map…** while the script downloads and saves the map. Closing at this point cancels unfinished map work. The ranking stays saved, but distance filtering uses the previous map or stays unavailable until the next permitted refresh. The map is cached separately per world and its download time is shown. Opening the panel restores local data without fetching the village file. A failed map refresh keeps the ranking and any prior valid map available with a notice.
 
 Once membership is available, **Map data** holds its timestamp, refresh action and explanation. If your selected continent disappears from the new map, the filter returns to **All continents**. The panel reports the filter change separately from the map save result. Loading failures, cancellation and unsaved-data notices stay visible without opening that disclosure.
 

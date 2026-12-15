@@ -62,14 +62,52 @@ test('metadata job excludes ranking, Today and update jobs and cancellation abor
   for(const field of ['request-interval','maximum-requests'])assert.equal(panel.querySelector('[data-field="'+field+'"]').disabled,false,field+' unlocks after metadata');
  }finally{dom.window.close();}
 });
-test('complete ranking is installed before optional metadata refresh, and remains complete after its failure',async()=>{
- let panelAtMap,resolve,markStarted;const started=new Promise(done=>markStarted=done);const pending=new Promise(done=>resolve=done);
- const {dom,panel}=await setup({rankingLoader:async()=>[{...rows[0],name:'Fresh player'}],load:async()=>{panelAtMap=names(panel);markStarted();return pending;}});
- try{
-  const refreshing=panel.querySelector('[data-action="refresh"]').onclick();await started;assert.deepEqual(panelAtMap,['Fresh player']);assert.match(panel.querySelector('[role="status"]').textContent,/Complete:/);assert.equal(panel.querySelector('[data-action="refresh-today"]').disabled,true);
-  resolve(Promise.reject(Error('map failed')));await refreshing;assert.deepEqual(names(panel),['Fresh player']);assert.match(panel.querySelector('[role="status"]').textContent,/Complete:/);assert.match(panel.querySelector('[data-role="continent-status"]').textContent,/Stale.*map failed/);
- }finally{dom.window.close();}
+test('Full Refresh keeps the new ranking visible while the map downloads and reports a map failure',async t=>{
+ const started=Promise.withResolvers(),download=Promise.withResolvers();
+ const {dom,panel}=await setup({rankingLoader:async()=>[{...rows[0],name:'Fresh player'}],load:()=>{
+  started.resolve();return download.promise;
+ }});
+ t.after(()=>dom.window.close());
+ const status=()=>panel.querySelector('[data-role=status-copy] [role=status]').textContent;
+ const refreshing=panel.querySelector('[data-action=refresh]').onclick();
+ await started.promise;
+ assert.deepEqual(names(panel),['Fresh player']);
+ assert.match(status(),/Ranking saved.*Updating the map/i);
+ assert.doesNotMatch(status(),/Complete:/);
+ assert.equal(panel.querySelector('[data-action=refresh-today]').disabled,true);
+ download.reject(Error('map failed'));
+ await refreshing;
+ assert.deepEqual(names(panel),['Fresh player']);
+ assert.match(status(),/Map update failed/i);
+ assert.doesNotMatch(status(),/Updating the map/i);
+ assert.match(panel.querySelector('[data-role=continent-status]').textContent,/Stale.*map failed/);
 });
+
+for(const outcome of ['saved','unsaved','cancelled']){
+ test('Full Refresh waits for the map write in Tribes before reporting '+outcome,async t=>{
+  const started=Promise.withResolvers(),write=Promise.withResolvers();
+  const {dom,panel}=await setup({write:()=>{started.resolve();return write.promise;}});
+  t.after(()=>dom.window.close());
+  change(dom,panel.querySelector('[data-field=view]'),'tribes');
+  const status=()=>panel.querySelector('[data-role=status-copy] [role=status]').textContent;
+  const cancel=panel.querySelector('[data-action=cancel]');
+  const refreshing=panel.querySelector('[data-action=refresh]').onclick();
+  await started.promise;
+  assert.equal(panel.querySelector('[data-role=continent-filter]').hidden,true);
+  assert.match(status(),/Updating the map/i);
+  assert.doesNotMatch(status(),/Complete:/);
+  assert.equal(cancel.hidden,false);
+  if(outcome==='cancelled')cancel.click();
+  if(outcome==='saved')write.resolve();
+  else write.reject(Error(outcome));
+  await refreshing;
+  assert.equal(cancel.hidden,true);
+  assert.doesNotMatch(status(),/Updating the map/i);
+  if(outcome==='saved')assert.match(status(),/^Complete: 3 players.*Loaded in/);
+  if(outcome==='unsaved')assert.match(status(),/Map not saved/i);
+  if(outcome==='cancelled')assert.match(status(),/Ranking saved.*Map update cancelled/i);
+ });
+}
 test('late local restore cannot overwrite freshly downloaded metadata',async()=>{
  let resolve;const pending=new Promise(done=>resolve=done);const {dom,panel}=await setup({read:()=>pending,load:async()=>({continents:['12'],players:{'2':['12']}})});
  try{panel.querySelector('[data-action="refresh-continents"]').click();await tick();resolve(snapshot);await tick();assert.deepEqual([...panel.querySelector('[data-field="continent"]').options].map(option=>option.value),['','12']);panel.querySelector('[data-action="close"]').click();assert.equal(panel.isConnected,false);}finally{dom.window.close();}

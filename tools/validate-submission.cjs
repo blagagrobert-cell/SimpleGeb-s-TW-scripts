@@ -72,9 +72,16 @@ async function checkPlayerScores(source,worldExports){
   const win=dom.window;
   win.indexedDB=database;win.confirm=()=>true;
   win.game_data={player:{id:1,ally:0},village:{x:552,y:551},world:'synthetic'};
+  let mapProgress;
   win.fetch=async(url,options)=>{
    const u=new URL(url),type=u.searchParams.get('type');
    requests.push({url,credentials:options.credentials});
+   if(u.pathname==='/map/village.txt'){
+    mapProgress={
+     status:win.document.querySelector('[data-role="status-copy"] [role="status"]').textContent,
+     cancellable:!win.document.querySelector('[data-action="cancel"]').hidden
+    };
+   }
    const body=u.pathname==='/game.php'?smallRanking(type,0,3,null):exportsByPath[u.pathname];
    return {ok:true,status:200,url,text:async()=>body};
   };
@@ -93,7 +100,10 @@ async function checkPlayerScores(source,worldExports){
     const deadline=Date.now()+5000;
     while(!panel.querySelector('[data-action="cancel"]').hidden&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,10));
     assert.ok(panel.querySelector('[data-action="cancel"]').hidden,'map export work must have settled');
-    assert.match(panel.textContent,/Complete: 3 players/);
+    assert.equal(mapProgress?.cancellable,true);
+    assert.match(mapProgress.status,/Ranking saved.*Updating the map/i);
+    assert.doesNotMatch(mapProgress.status,/Complete:/);
+    assert.match(panel.querySelector('[data-role="status-copy"] [role="status"]').textContent,/^Complete: 3 players/);
     assert.equal(panel.querySelector('[data-action="refresh"]').disabled,true);
    }
    assert.equal(requests.length,types.length+worldExports.length,'one request per category and export, none on reopening');
@@ -234,7 +244,7 @@ async function checkPlayerScores(source,worldExports){
   declinedRefreshUsesNoAdmission:true,coverageAndHistorySummary:true,cleanupPreservesQuickFullAndCooldown:true,
   pointsSortBothDirections:true,missingPointsLast:true,rankOrderRestored:true,sortRequests:0,
   independentODTotal:true,zeroDistinctFromMissing:true,olderSnapshotWithoutOD:true,recordDatesPreserved:true,recordDatesOnFocus:3,
-  headerSignatureVerified:true,cachedDistanceFilterVerified:true,independentDistanceCheckbox:true,matchingSearchAndColumnRanks:true,resourceTotalsUnchanged:true,hourlyGuardActive:true};
+  completionWaitsForMap:true,headerSignatureVerified:true,cachedDistanceFilterVerified:true,independentDistanceCheckbox:true,matchingSearchAndColumnRanks:true,resourceTotalsUnchanged:true,hourlyGuardActive:true};
 }
 async function main(){
  const candidate=JSON.parse(fs.readFileSync(manifestPath,'utf8'));expected=candidate.artifact.sha256;assert.match(expected,/^[a-f0-9]{64}$/);assert.match(candidate.sourceCommit,/^[a-f0-9]{40}$/);report.version=candidate.version;report.sourceCommit=candidate.sourceCommit;

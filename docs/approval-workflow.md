@@ -11,7 +11,7 @@ No script currently has approval evidence, so `live` starts without scripts. Its
 
 ## Prepare a candidate
 
-The [v0.10.23 review packet](submissions/combined-daily-records-v0.10.23/README.md) pins a commit on the task branch. Building the ZIP leaves both `acceptance` and `live` unchanged. When the owner decides to advance the candidate, verify that the acceptance copy matches the reviewed SHA-256.
+The [v0.10.24 review packet](submissions/combined-daily-records-v0.10.24/README.md) pins a commit on the task branch. Building the ZIP leaves both `acceptance` and `live` unchanged. When the owner decides to advance the candidate, verify that the acceptance copy matches the reviewed SHA-256.
 
 1. Make and narrowly validate changes on the task branch. Generate both readable standalone outputs from `src/` with `npm run build`; the Library artifact is `scripts/library/combined-records.js`.
 2. Verify the standalone artifact offline. Check same-origin reads, local-only opening, panel controls, isolated preferences, request bounds, complete traversal, cancellation and cache integrity. Confirm that **Made by Simple Geb** appears beside the version in the panel header.
@@ -23,6 +23,8 @@ The [v0.10.23 review packet](submissions/combined-daily-records-v0.10.23/README.
    Delay the local ranking lookup and verify Full Refresh cannot spend the hour before it settles. Open with only the opposite **Villages** setting cached. Check both directions, the displayed mode, unchanged preference and Quick Refresh eligibility. Simulate a failed ranking lookup, including one after a Quick notification, and refocus the tab. Check that the retry uses only local data.
 
    Reopen after full, quick and map attempts. Check **Settings** and the notice beside a cached ranking after a failure or an attempt with no recorded result. Leave another tab working to verify that unfinished work is labelled accurately. Inspect the shared entry for safe reason codes and HTTP status. Exclude raw responses, player data, URLs and account details. Test with `localStorage` blocked and confirm reopening sends no game requests.
+
+   Pause the village download and the local map write separately during a full load. Check Players and Tribes. The new ranking should be usable while the main status shows **Updating the map…**. Verify that **Complete** waits until the map work ends. Test failure and cancellation as well as a successful save. Reopen to check the ranking, map and hourly wait.
 
    Finish an older collection after a newer full, Quick or map save. Verify that the newer saved result survives. Cancel at each write’s completion. Check that the panel, saved data and attempt summary agree and any remaining map work stops. Close and reopen the panel on the same page while a save is finishing. Verify that the final summary reaches the new panel.
 

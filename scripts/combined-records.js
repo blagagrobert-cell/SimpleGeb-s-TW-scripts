@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.10.23
+/* Simple Geb — Combined daily records v0.10.24
  * Script Library review candidate. Standalone ranking reads stay on the game origin.
  * The optional hosted entry resolves a public GitHub release and loads it through jsDelivr.
  * No automatic game actions.
@@ -7,7 +7,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.10.23';
+    const VERSION='0.10.24';
     const EDITION=Object.freeze({"maximumConcurrency":64,"minimumDelay":null,"defaultDelay":50,"defaultConcurrency":32,"delayOptions":[300,100,50,25],"concurrencyOptions":[64,32,18,6,3],"settingsNamespace":"sg-combined-records:settings:v1","worldRefreshInterval":3600000});
     // Source: src/development/bootstrap.js
     const UPDATE_LAUNCH_KEY='__sgCombinedRecordsUpdateV1';
@@ -3787,14 +3787,17 @@
         const refreshContinents=async(runController,active)=>{
             ++continentVersion;continentPhase='loading';continentError='';syncMapStatus();
             try{
-                const index=await readMap(runController.signal);if(!active())return;
-                await publishMap(index,Date.now(),runController.signal);
+                const index=await readMap(runController.signal);
+                if(!active())return 'cancelled';
+                const saved=await publishMap(index,Date.now(),runController.signal);
+                return saved?'saved':'unsaved';
             }catch(error){
                 refreshReport.finish(error);
                 if(active()||panel.isConnected&&runController.signal.aborted){
                     continentPhase=continentIndex?'ready':'idle';
                     continentError=(continentIndex?'Stale · ':'')+(runController.signal.aborted?'Continent loading cancelled.':'Continent load failed: '+error.message);
                 }
+                return runController.signal.aborted?'cancelled':'failed';
             }
             finally{if(panel.isConnected){if(continentPhase==='loading')continentPhase=continentIndex?'ready':'idle';syncMapStatus();}}
         };
@@ -3956,13 +3959,21 @@
                 // The ranking transaction may have committed just before Cancel.
                 // Reflect it immediately without starting the map request.
                 if(!prepared.saved)aborted(runController.signal);
-                refreshing=false;install(prepared);clearTicker();
-                if(runController.signal.aborted){
-                    status.textContent='Ranking saved. Map update cancelled.';
+                refreshing=false;install(prepared);
+                const rankingStatus=prepared.saved?'Ranking saved.':'Ranking ready but not saved.';
+                // Keep progress visible through the map write even in Tribes,
+                // where the separate continent status is hidden.
+                progressText=rankingStatus+' Updating the map…';
+                updateStatus();
+                const mapResult=runController.signal.aborted?'cancelled':await refreshContinents(runController,active);
+                if(!panel.isConnected||epoch!==runEpoch||controller!==runController)return;
+                if(mapResult==='cancelled'){
+                    status.textContent=rankingStatus+' Map update cancelled.';
                     return;
                 }
-                status.textContent=`Complete: ${rows.length.toLocaleString()} players. Loaded in ${elapsed()} (${runDelay} ms interval; max ${runMaximum} requests).${unavailable.length?' '+unavailable.join(' '):''}`;
-                await refreshContinents(runController,active);
+                const mapNotice=mapResult==='saved'?'':mapResult==='unsaved'?' Map not saved.':' Map update failed.';
+                const count=rows.length.toLocaleString()+(rows.length===1?' player':' players');
+                status.textContent=`Complete: ${count}.${mapNotice} Loaded in ${elapsed()} (${runDelay} ms interval; max ${runMaximum} requests).${unavailable.length?' '+unavailable.join(' '):''}`;
             } catch(error) {
                 refreshReport.finish(error);clearTicker();refreshing=false;
                 if(panel.isConnected&&epoch===runEpoch){if(model&&!model.complete)model.stopped=true;updateSnapshotInfo();const retained=lastComplete?' Previous complete snapshot remains displayed.':model?' Incomplete preview remains displayed; no complete snapshot was saved.':' No ranking produced.';status.textContent=runController.signal.aborted?`Cancelled after ${elapsed()}.${retained}`:`No ranking produced after ${elapsed()}: ${error.message}.${retained}`;}

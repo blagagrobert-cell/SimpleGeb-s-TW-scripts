@@ -400,3 +400,11 @@ Both standalone builds passed the freshness and syntax checks. All 103 focused c
 - The same two players ranked first and second through both Search and the Player column filter. Reverse sorting, a Rank filter, radius edits and returning to world ranks required no requests.
 
 All game responses and players were synthetic. The review packet records separate checks against the pinned standalone Library file.
+
+## v0.10.24 full collection progress
+
+Both standalone builds passed the freshness and syntax checks. All 47 focused tests passed for map handling, refresh reports, elapsed time and optional score warnings. The regression checks held the map download or the map write open. The ranking remained usable, and the main status continued to show map progress. Separate checks covered success, failed download, failed save and cancellation.
+
+Offline Chromium reproduced the original workflow with a two-second delay on the village export. With the new code, a first load and a later refresh in Tribes showed **Ranking saved. Updating the map…** during the delay. Closing early preserved the saved ranking, any prior map and the hourly countdown. Waiting for completion saved the new map and enabled distance filtering after reopening. Reopening made no additional requests.
+
+These checks used synthetic data and local responses. The review packet records the checks against the pinned Library script.
