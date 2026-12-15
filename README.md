@@ -1,6 +1,6 @@
 # Simple Geb’s Tribal Wars scripts
 
-Readable quality-of-life scripts by Simple Geb. First script: **Combined daily records**.
+Simple Geb builds **Tribal Chronicle** for tracking player records, tribe performance and daily resources.
 
 Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blagagrobert-cell/SimpleGeb-s-TW-scripts).
 
@@ -12,11 +12,13 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.14.0 submission packet](docs/submissions/combined-daily-records-v0.14.0/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
+The [v0.14.1 submission packet](docs/submissions/tribal-chronicle-v0.14.1/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
 
-## Combined daily records
+## Tribal Chronicle
 
-For each player, adds their best-ever single-day **resources scavenged** record to their best-ever single-day **resources plundered** record, then ranks players by the total, descending. These records may have been achieved on different dates. This does **not** show resources earned together on one day.
+**Tribal Chronicle** is the new name for **Combined daily records**. Existing quickbar entries still work with their saved names and URLs. Favorites, display settings, world snapshots, personal history and the hourly cooldown use the same local storage as before.
+
+For each player, Tribal Chronicle adds their best-ever single-day **resources scavenged** record to their best-ever single-day **resources plundered** record, then ranks players by the total, descending. These records may have been achieved on different dates. This does **not** show resources earned together on one day.
 
 Example: scavenged record 1,200,000 + plundered record 800,000 = combined record 2,000,000.
 
@@ -36,7 +38,7 @@ Your own row and other members of your current tribe use the native game highlig
 
 ### Acceptance quickbar — latest candidate
 
-Name a separate quickbar entry **Combined records — Acceptance**, paste this entire line into its URL/script field and save it once. Open **Rankings → In a day** before clicking it.
+Name a separate quickbar entry **Tribal Chronicle — Acceptance**, paste this entire line into its URL/script field and save it once. Open **Rankings → In a day** before clicking it.
 
 <!-- acceptance-launcher:start -->
 ```javascript
@@ -46,21 +48,21 @@ javascript:(async function(){if(document.getElementById('sg-combined-records')){
 
 Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
 
-This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.14.0, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.14.1, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
 
 ### Quickbar installation and use
 
 Use this launcher only in an environment where the Tribal Wars team permits development testing. It does not grant Script Library approval.
 
 1. Open your world's quickbar editor and add a new script/link entry.
-2. Name it **Combined records**.
+2. Name it **Tribal Chronicle**.
 3. Paste the entire single line below into the entry's URL/script field, including `javascript:`, and save it.
 
 ```javascript
 javascript:(function(){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/blagagrobert-cell/SimpleGeb-s-TW-scripts@ff342bffdeadfd80cdc9e9c68d77b7da5ae69382/scripts/combined-records.js?sg_latest=1';s.onload=function(){s.remove();};s.onerror=function(){s.remove();alert('Script could not load. The game may block this external host; do not disable browser security controls.');};document.head.appendChild(s);}());
 ```
 
-4. Close any existing script panel, then click **Combined records** on the world you want to inspect. If you are elsewhere, it redirects to **Rankings → In a day**, preserving your village and sitter context. After that full page reload, click **Combined records** again to open the panel. If already on In a day, the panel opens immediately without changing the category or page.
+4. Close any existing script panel, then click **Tribal Chronicle** on the world you want to inspect. If you are elsewhere, it redirects to **Rankings → In a day**, preserving your village and sitter context. After that full page reload, click **Tribal Chronicle** again to open the panel. If already on In a day, the panel opens immediately without changing the category or page.
 5. Select **Load rankings** to collect the first full ranking. On later visits the saved table appears automatically. Choose **Quick Refresh** for player statistics, tribe performance and the map, or **Full Refresh** to rebuild the underlying resource rankings too. Check the scope in the confirmation before starting.
 6. For a full load, keep the panel open while it says **Updating the map…**. You can already browse the ranking. Wait for **Complete** and check for a map warning before closing. The table shows players in descending combined-total order, with each record's original date. Use **Previous** and **Next** to browse the results, or enter a page number and click **Go**. The **Per page** selector offers 25 (default), 50, 100, or 250; changing it returns to page 1.
 
@@ -70,7 +72,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel header shows **Made by Simple Geb** beside the running version, for example **Combined daily records v0.14.0**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
+The panel header shows **Made by Simple Geb** beside the running version, for example **Tribal Chronicle v0.14.1**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
 
 Use **Update** in the header to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 

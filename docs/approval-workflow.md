@@ -11,7 +11,7 @@ No script currently has approval evidence, so `live` starts without scripts. Its
 
 ## Prepare a candidate
 
-The [v0.14.0 review packet](submissions/combined-daily-records-v0.14.0/README.md) pins a commit on the task branch. Building the ZIP leaves both `acceptance` and `live` unchanged. When the owner decides to advance the candidate, verify that the acceptance copy matches the reviewed SHA-256.
+The [v0.14.1 review packet](submissions/tribal-chronicle-v0.14.1/README.md) pins a commit on the task branch. Building the ZIP leaves both `acceptance` and `live` unchanged. When the owner decides to advance the candidate, verify that the acceptance copy matches the reviewed SHA-256.
 
 1. Make and narrowly validate changes on the task branch. Generate both readable standalone outputs from `src/` with `npm run build`; the Library artifact is `scripts/library/combined-records.js`.
 2. Verify the standalone artifact offline. Check same-origin reads, local-only opening, panel controls, isolated preferences, request bounds, complete traversal, cancellation and cache integrity. Confirm that **Made by Simple Geb** appears beside the version in the panel header.
@@ -86,7 +86,7 @@ Run the relevant source regression checks too. Commit both generated files with 
 
 Use the Beta zz1 in-game submission route. A useful submission message is:
 
-> **Combined daily records — v[version]**
+> **Tribal Chronicle — v[version]**
 >
 > Author/contact: [creator and contact route]. Candidate commit: [SHA]. Artifact: [path and SHA-256].
 >

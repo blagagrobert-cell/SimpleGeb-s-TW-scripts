@@ -17,7 +17,7 @@
         const add=(tag,text,parent=panel)=>{const el=document.createElement(tag);if(text !== undefined)el.textContent=text;if(tag==='p')el.style.margin='6px 0';if(tag==='td')el.className='lit-item';if(tag==='button')el.className='btn';parent.append(el);return el;};
         const mast=add('div');mast.dataset.role='mast';
         const header=add('div',undefined,mast);header.dataset.role='header';
-        const heading=add('h2','Combined daily records',header);heading.style.margin='0';heading.append(document.createTextNode(' '));
+        const heading=add('h2','Tribal Chronicle',header);heading.style.margin='0';heading.append(document.createTextNode(' '));
         const version=add('small',`v${VERSION}`,heading);version.dataset.role='version';version.setAttribute('aria-label',`Script version ${VERSION}`);version.style.cssText='font-weight:normal;white-space:nowrap;';
         const signature=add('small','Made by Simple Geb',header);signature.dataset.role='signature';
         const buttons=add('div',undefined,header);buttons.dataset.role='header-actions';

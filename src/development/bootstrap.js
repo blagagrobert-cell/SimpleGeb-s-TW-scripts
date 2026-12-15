@@ -51,7 +51,7 @@
         };
         Promise.race([load(),timeout]).catch(error=>{
             state.cancelled=true;controller.abort();
-            window.alert('Latest combined records could not load: '+(error?.message||'Unknown loading error.'));
+            window.alert('Could not load the latest version of Tribal Chronicle. '+(error?.message||'Unknown loading error.'));
         }).finally(()=>{
             window.clearTimeout(timer);
             if(script){script.onload=script.onerror=null;script.remove();}

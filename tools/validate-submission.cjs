@@ -4,7 +4,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),{spawnSync}=require('node:child_process');
 const {JSDOM}=require('jsdom'),{IDBFactory}=require('fake-indexeddb');
 const root=path.resolve(__dirname,'..'),version=require('../package.json').version;
-const packet=path.join(root,'docs/submissions/combined-daily-records-v'+version);
+const packet=path.join(root,'docs/submissions/tribal-chronicle-v'+version);
 const manifestPath=path.join(packet,'candidate.json');
 const args=process.argv.slice(2);assert.ok(args.length===0 || args.length===2&&args[0]==='--artifact','Usage: node tools/validate-submission.cjs [--artifact path]');
 let artifactPath,expected;
@@ -142,6 +142,7 @@ async function checkPlayerScores(source,worldExports){
    assert.deepEqual(order('points','descending'),[rankOrder[1],rankOrder[0],rankOrder[2]]);
    assert.deepEqual(order('points','ascending'),rankOrder);
    assert.deepEqual(order('rank','ascending'),rankOrder);
+   assert.ok(panel.querySelector('h2').textContent.startsWith('Tribal Chronicle v'+version));
    const picker=panel.querySelector('[data-role=column-picker]');
    const pointsHeader=panel.querySelector('[data-sort=points]').closest('th');
    picker.querySelector('[data-column=points]').click();
@@ -348,7 +349,7 @@ async function checkPlayerScores(source,worldExports){
  return {rankingPages:3,worldExports,requestsOnRestore:0,scoresByPlayerId:scoreKeys,changesComparedWithPriorSnapshot:true,
   quickRefreshExports:quickPaths.length,quickPreservesFullSnapshot:true,quickBlocksAllWorldActions:true,localHistoryPeriods:['24h','7d','30d','full'],
   declinedRefreshUsesNoAdmission:true,coverageAndHistorySummary:true,cleanupPreservesQuickFullAndCooldown:true,
-  columnVisibility:true,collapsibleToday:true,tribePerformance:true,tribeRosterMoves:true,tribeSameMembers:true,tribeVillageOwnership:true,
+  panelTitleVerified:true,columnVisibility:true,collapsibleToday:true,tribePerformance:true,tribeRosterMoves:true,tribeSameMembers:true,tribeVillageOwnership:true,
   starsInRankCell:true,historyPointChange:true,comparisonPointChange:true,
   openChartsStayInSync:true,chartChoicesRetainedWhenAddingPlayer:true,
   favorites:true,biggestGains:true,playerComparison:true,playerHistoryChart:true,chartChoicesRetainedBetweenPlayers:true,historyRequests:0,pointsSortBothDirections:true,missingPointsLast:true,rankOrderRestored:true,sortRequests:0,
@@ -365,7 +366,8 @@ async function main(){
  global.fetch=async()=>{blockedNetwork++;throw Error('Real network forbidden in offline validator');};
  for(const mod of ['node:http','node:https'])for(const method of ['request','get'])require(mod)[method]=()=>{blockedNetwork++;throw Error('Real network forbidden in offline validator');};
  assert.equal(candidate.version,version);
- assert.ok(artifact.startsWith('/* Simple Geb — Combined daily records v'+version+'\n'));
+ assert.equal(candidate.name,'Tribal Chronicle');
+ assert.ok(artifact.startsWith('/* Simple Geb — Tribal Chronicle v'+version+'\n'));
  await check('frozen artifact identity and external updater exclusion',async()=>{assert.match(artifact,/UNAPPROVED/);assert.doesNotMatch(artifact,/api\.github|cdn\.jsdelivr|UPDATE_LAUNCH|LATEST_LAUNCH|updateLaunch|createElement\(['"]script/);return {sha256:expected,externalHostAndUpdaterSignaturesAbsent:true};});
  await check('actual Library hourly world admission persists and serializes tabs',async()=>{
   const indexedDB=new IDBFactory(),hour=3600000;let now=1000;const surface={location:{href:base},indexedDB};

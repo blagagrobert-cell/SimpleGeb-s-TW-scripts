@@ -2,7 +2,7 @@
 
 ## Identity and status
 
-Simple Geb prepared [Combined daily records v0.14.0](submissions/combined-daily-records-v0.14.0/README.md) on `codex/combined-records` for review. The panel header displays **Made by Simple Geb** beside the version. The packet identifies the exact `scripts/library/combined-records.js` commit and SHA-256. Preparing it leaves `acceptance` and `live` unchanged. The author has yet to submit the candidate for approval.
+Simple Geb prepared [Tribal Chronicle v0.14.1](submissions/tribal-chronicle-v0.14.1/README.md) on `codex/combined-records` for review. The panel header displays **Made by Simple Geb** beside the version. The packet identifies the exact `scripts/library/combined-records.js` commit and SHA-256. Preparing it leaves `acceptance` and `live` unchanged. The author has yet to submit the candidate for approval.
 
 Shared modules and explicit edition entries under `src/` generate both standalone scripts. Use the Library file for submission. The development file `scripts/combined-records.js` includes a hosted launcher and Update feature for testing.
 

@@ -476,3 +476,7 @@ Offline Chrome showed 12 synthetic tribes in a 3,996-player world at widths of 1
 Across 98 distinct focused checks, both builds covered collapsed Today updates, day and identity changes, local preferences, unavailable storage, paging and cached rows. The new column checks also covered separate layouts, sorting and filtering temporarily visible gains, and the width of expanded player and tribe details.
 
 Offline Chrome used 3,996 synthetic players. With distance and Biggest gains active, neither the panel nor the ranking overflowed horizontally at 19 widths from 320 to 1,200 pixels. At 1,040 pixels in development and 395 pixels in the Library build, the preview exercised Today, column choices, player comparison, daily history and both tribe tables. Collapsing Today freed 70 and 151 vertical pixels respectively in these examples. No game requests were made. Live gameplay remains unverified.
+
+## v0.14.1 Tribal Chronicle
+
+Both builds show **Tribal Chronicle** beside the running version and keep the original script paths and browser storage keys. All 31 focused panel title and launcher checks passed. Offline Chrome confirmed the renamed header, Today toggle and column controls at 1,040 and 395 pixels with synthetic data. The Library validator verifies the name on the manifest, generated file and rendered panel. No live game session was used.

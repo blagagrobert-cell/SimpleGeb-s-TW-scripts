@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.14.0
+/* Simple Geb — Tribal Chronicle v0.14.1
  * Script Library review candidate. Standalone ranking reads stay on the game origin.
  * The optional hosted entry resolves a public GitHub release and loads it through jsDelivr.
  * No automatic game actions.
@@ -7,7 +7,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.14.0';
+    const VERSION='0.14.1';
     const EDITION=Object.freeze({"maximumConcurrency":64,"minimumDelay":null,"defaultDelay":50,"defaultConcurrency":32,"delayOptions":[300,100,50,25],"concurrencyOptions":[64,32,18,6,3],"settingsNamespace":"sg-combined-records:settings:v1","worldRefreshInterval":3600000});
     // Source: src/development/bootstrap.js
     const UPDATE_LAUNCH_KEY='__sgCombinedRecordsUpdateV1';
@@ -63,7 +63,7 @@
         };
         Promise.race([load(),timeout]).catch(error=>{
             state.cancelled=true;controller.abort();
-            window.alert('Latest combined records could not load: '+(error?.message||'Unknown loading error.'));
+            window.alert('Could not load the latest version of Tribal Chronicle. '+(error?.message||'Unknown loading error.'));
         }).finally(()=>{
             window.clearTimeout(timer);
             if(script){script.onload=script.onerror=null;script.remove();}
@@ -4796,7 +4796,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
         const add=(tag,text,parent=panel)=>{const el=document.createElement(tag);if(text !== undefined)el.textContent=text;if(tag==='p')el.style.margin='6px 0';if(tag==='td')el.className='lit-item';if(tag==='button')el.className='btn';parent.append(el);return el;};
         const mast=add('div');mast.dataset.role='mast';
         const header=add('div',undefined,mast);header.dataset.role='header';
-        const heading=add('h2','Combined daily records',header);heading.style.margin='0';heading.append(document.createTextNode(' '));
+        const heading=add('h2','Tribal Chronicle',header);heading.style.margin='0';heading.append(document.createTextNode(' '));
         const version=add('small',`v${VERSION}`,heading);version.dataset.role='version';version.setAttribute('aria-label',`Script version ${VERSION}`);version.style.cssText='font-weight:normal;white-space:nowrap;';
         const signature=add('small','Made by Simple Geb',header);signature.dataset.role='signature';
         const buttons=add('div',undefined,header);buttons.dataset.role='header-actions';

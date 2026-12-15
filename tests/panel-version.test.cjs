@@ -15,7 +15,7 @@ test('panel displays the running version beside its title across cached views',a
   const version=heading.querySelector('[data-role="version"]');
   assert.ok(version,'the title must expose the running version');
   assert.equal(version.textContent,`v${runningVersion}`);
-  assert.ok(heading.textContent.startsWith(`Combined daily records v${runningVersion}`));
+  assert.ok(heading.textContent.startsWith(`Tribal Chronicle v${runningVersion}`));
   assert.equal(version.getAttribute('aria-label'),`Script version ${runningVersion}`);
   await new Promise(resolve=>setImmediate(resolve));
   assert.ok(panel.querySelector('[data-role="ranking-table"]'));

@@ -14,7 +14,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 VERSION = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
-PACKET = f"combined-daily-records-v{VERSION}"
+PACKET = f"tribal-chronicle-v{VERSION}"
 SOURCE = ROOT / "docs" / "submissions" / PACKET
 ARTIFACT = "scripts/library/combined-records.js"
 
@@ -46,6 +46,7 @@ def frozen_candidate():
     identity = manifest.get("artifact", {})
     sha256 = identity.get("sha256", "")
     if (not re.fullmatch(r"[a-f0-9]{40}", commit) or manifest.get("version") != VERSION
+            or manifest.get("name") != "Tribal Chronicle"
             or identity != {"path": ARTIFACT, "sha256": sha256}
             or not re.fullmatch(r"[a-f0-9]{64}", sha256)):
         raise ValueError(f"Candidate manifest must identify an exact v{VERSION} commit and artifact SHA-256")
@@ -54,7 +55,7 @@ def frozen_candidate():
     code = result.stdout
     if digest(code) != sha256:
         raise ValueError("Canonical Git artifact SHA-256 differs from candidate manifest")
-    if not code.startswith(f"/* Simple Geb — Combined daily records v{VERSION}\n".encode()):
+    if not code.startswith(f"/* Simple Geb — Tribal Chronicle v{VERSION}\n".encode()):
         raise ValueError("Canonical artifact has an unexpected version header")
     return manifest, {"combined-records.js": code, "candidate.json": manifest_bytes}
 

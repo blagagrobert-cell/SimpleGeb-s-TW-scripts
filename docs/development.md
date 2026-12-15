@@ -1,5 +1,7 @@
 # Maintaining the two editions
 
+The public title is **Tribal Chronicle** as of v0.14.1. Preserve the existing `combined-records.js` paths, branch names, panel ID, launch keys, validation schema and browser storage namespaces across updates. New submission packets use `tribal-chronicle-v<version>`. Earlier packets retain their original names and checksums.
+
 Both delivered scripts are generated, readable standalone files. They need no module loader or external runtime dependency. Their existing URLs, CommonJS test exports and development launcher/update protocols remain stable.
 
 ## Source boundaries
