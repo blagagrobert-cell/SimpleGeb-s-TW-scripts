@@ -807,7 +807,7 @@
                     link(nameCell,row,isTribe?'info_ally':'info_player');
                     if(!isTribe&&!preview){
                         playerDetails.attach(nameCell,row);
-                        playerTools.attach(nameCell,rankCell,row);
+                        playerTools.attach(rankCell,row);
                     }
                     if(byDistance){
                         const distance=add('td',row.distance.toFixed(2),tr);

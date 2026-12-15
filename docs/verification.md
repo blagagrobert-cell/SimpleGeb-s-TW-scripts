@@ -458,3 +458,9 @@ All data was synthetic. The new controls made no game requests. The review packe
 The new regressions reproduced both issues on v0.12.0. All 20 focused tests passed on v0.12.1 across `gains-view`, `player-tools`, `player-comparison` and `player-history`. They cover graph changes in both directions, adding and removing players, switching views, and sorting a player heading to end Biggest gains. Both generated scripts passed freshness and syntax checks.
 
 Offline Chrome used 3,996 synthetic players in each edition. With distance enabled, sorting Tribes kept the same Combined record gains leader on return to Players. After changing settings on both graphs and closing the individual graph, adding a third player kept the seven-day Points changes at −2,718 and +8,432. Neither run made a game request. Live gameplay remains unverified.
+
+## v0.12.2 favorite placement and changes between graph points
+
+New checks reproduced the previous star placement and the missing changes on both v0.12.1 builds. Focused tests cover the star and comparison checkbox as independent controls, pointer movement, clicks, keyboard navigation, positive and negative changes, zeroes, rank direction, gaps and the start of each graph.
+
+Offline Chrome used 3,996 synthetic players at 1,040 pixels in development and 395 pixels in the Library build. Stars appeared to the left of ranks with and without comparison checkboxes, including in Favorites and with four-digit distance ranks. Neither ranking scrolled horizontally. Hovering the same reading in the two graphs showed +133 in both. The first point had no change. Neither check made a game request. Live gameplay remains unverified.

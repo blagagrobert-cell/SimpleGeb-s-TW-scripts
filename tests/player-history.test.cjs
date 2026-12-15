@@ -28,6 +28,41 @@ function setup(t,source,samples,meta={},current=row,selection){
 }
 
 for(const [name,source] of [['development',development],['Library',library]]){
+    test(name+' shows the change from the previous connected point while inspecting a graph',t=>{
+        const samples=[
+            sample(full-2*day,{points:10,rank:7}),
+            sample(full-10*hour,{points:50,rank:5}),
+            score(full-9*hour,{points:70}),score(full-8*hour,{points:65}),
+            score(full-7*hour,{points:65}),score(full-6*hour,{points:null}),
+            sample(full-5*hour,{points:80,rank:2}),sample(full,{points:90,rank:4})
+        ];
+        const {w,role,choose}=setup(t,source,samples);
+        const chart=()=>role('history-chart');
+        const press=key=>chart().dispatchEvent(new w.KeyboardEvent('keydown',{key}));
+        const inspect=(index,type='pointermove')=>chart().querySelectorAll('circle[data-at]')[index]
+            .dispatchEvent(new w.MouseEvent(type,{bubbles:true}));
+        const check=(amount,change='')=>{
+            const reading=role('history-reading');
+            assert.equal(reading.querySelector('strong').textContent,amount);
+            const step=reading.querySelector('[data-role=history-step]')?.textContent.trim()||'';
+            if(!change){assert.equal(step,'');return;}
+            for(const text of [step,chart().getAttribute('aria-valuetext')]){
+                assert.ok(change==='0'?/\b0\b/.test(text):text.includes(change),'expected '+change+' in "'+text+'"');
+            }
+        };
+        press('Home');check('50');
+        inspect(1);check('70','+20');
+        press('ArrowRight');check('65','-5');
+        inspect(3,'click');check('65','0');
+        inspect(4);check('80'); // A missing score breaks the line.
+        press('End');check('100','+10');
+        choose('metric','rank');
+        // Quick snapshots do not interrupt two consecutive Full rank readings.
+        inspect(1);check('2','↑3');
+        press('ArrowRight');check('4','↓2');
+        press('Home');check('5');
+    });
+
     test(name+' uses independent dates, roster-wide baselines, signed changes and world rank',t=>{
         const prior=full-day-2*hour,stats=quick-day;
         const samples=[

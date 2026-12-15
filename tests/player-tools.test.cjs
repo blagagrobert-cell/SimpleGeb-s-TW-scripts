@@ -54,14 +54,22 @@ async function fixture(t,source,options={}){
 }
 for(const [edition,source] of [['development',dev],['Library',library]]){
     test(edition+' stars follow players across views, filters, pages and relaunch without changing ranks',async t=>{
-        const {action,choose,ids,field,mount,star,find,w}=await fixture(t,source);
+        const {action,choose,ids,field,mount,star,box,find,w}=await fixture(t,source);
         assert.ok(star(0),'star control');
+        assert.equal(star(0).closest('td').cellIndex,0,'star belongs in Rank');
+        assert.equal(action('player-history').nextElementSibling,find('.sg-player a'));
+        action('compare-players').click();
+        box(1).click();
+        assert.equal(star(1).getAttribute('aria-pressed'),'false');
         star(1).click();star(4).click();
+        assert.ok(box(1).checked&&!box(4).checked,'starring does not change comparison selections');
         action('next').click();star(2).click();
         choose('view','favorites');
         assert.equal(field('view').value,'favorites');
         assert.deepEqual(ids(),['2','5','28']);
         assert.equal(find('[data-role=ranking-table] tbody tr td').firstChild.textContent,'2');
+        assert.equal(star(0).closest('td').cellIndex,0);
+        assert.ok(box(0).checked);
         field('distance-enabled').click();assert.deepEqual(ids(),['2','5']);
         field('distance-enabled').click();assert.deepEqual(ids(),['2','5','28']);
         star(1).click();assert.deepEqual(ids(),['2','28']);

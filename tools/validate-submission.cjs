@@ -151,7 +151,14 @@ async function checkPlayerScores(source,worldExports){
    const details=panel.querySelector('[data-role=player-history]');
    assert.equal(details.querySelector('[data-metric=points] [data-days="0"]').textContent,'0');
    assert.equal(details.querySelector('[data-field=history-range]').value,'1');
-   assert.equal(details.querySelectorAll('circle[data-index]').length,2);
+   const points=details.querySelectorAll('circle[data-index]');
+   assert.equal(points.length,2);
+   const step=()=>details.querySelector('[data-role=history-step]').textContent;
+   assert.equal(step(),'-9');
+   points[0].dispatchEvent(new win.MouseEvent('pointermove',{bubbles:true}));
+   assert.equal(step(),'');
+   points[1].dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+   assert.equal(step(),'-9');
    change(dom,details.querySelector('[data-field=history-metric]'),'odTotal');
    assert.equal(details.querySelector('[data-role=history-reading] strong').textContent,'211');
    change(dom,details.querySelector('[data-field=history-metric]'),'oda');
@@ -170,6 +177,7 @@ async function checkPlayerScores(source,worldExports){
    const button=key=>panel.querySelector('[data-action="'+key+'"]');
    const stars=()=>panel.querySelectorAll('[data-action=favorite]');
    const names=()=>[...panel.querySelectorAll('.sg-player a')].map(a=>a.textContent);
+   assert.equal(stars()[0].closest('td').cellIndex,0,'star in the first column');
    stars()[0].click();stars()[1].click();
    selectField('gains','points');
    assert.deepEqual(names(),['Player 2','Player 1','Player 3'],'gains then losses then missing');
@@ -187,6 +195,9 @@ async function checkPlayerScores(source,worldExports){
    button('player-history').click();
    await until(()=>panel.querySelector('[data-role=history-chart]'));
    const graphChoice=key=>panel.querySelector('[data-field="'+key+'"]').value;
+   const comparisonGraph=panel.querySelector('[data-role=comparison-chart]');
+   comparisonGraph.dispatchEvent(new win.KeyboardEvent('keydown',{key:'End'}));
+   assert.deepEqual([...panel.querySelectorAll('[data-role=comparison-step]')].map(n=>n.textContent),['+5','-9']);
    selectField('history-range','30');
    selectField('history-metric','oda');
    assert.equal(graphChoice('comparison-range'),'30');
@@ -308,6 +319,7 @@ async function checkPlayerScores(source,worldExports){
  return {rankingPages:3,worldExports,requestsOnRestore:0,scoresByPlayerId:scoreKeys,changesComparedWithPriorSnapshot:true,
   quickRefreshExports:quickPaths.length,quickPreservesFullSnapshot:true,quickBlocksAllWorldActions:true,localHistoryPeriods:['24h','7d','30d','full'],
   declinedRefreshUsesNoAdmission:true,coverageAndHistorySummary:true,cleanupPreservesQuickFullAndCooldown:true,
+  starsInRankCell:true,historyPointChange:true,comparisonPointChange:true,
   openChartsStayInSync:true,chartChoicesRetainedWhenAddingPlayer:true,
   favorites:true,biggestGains:true,playerComparison:true,playerHistoryChart:true,chartChoicesRetainedBetweenPlayers:true,historyRequests:0,pointsSortBothDirections:true,missingPointsLast:true,rankOrderRestored:true,sortRequests:0,
   independentODTotal:true,zeroDistinctFromMissing:true,olderSnapshotWithoutOD:true,recordDatesPreserved:true,recordDatesOnFocus:3,

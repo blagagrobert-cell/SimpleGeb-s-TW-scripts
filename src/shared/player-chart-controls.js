@@ -32,3 +32,13 @@
         const range=select('range',[[1,'24 hours'],[7,'7 days'],[30,'30 days']],'1');
         return {metric,range};
     }
+
+    // A lower world rank is an improvement. Missing scores never count as zero.
+    function showPlayerChartChange(node,key,from,to,missing=''){
+        const rank=key==='rank';
+        const change=from==null||to==null?null:rank?from-to:to-from;
+        node.dataset.sign=change>0?'gain':change<0?'loss':'';
+        node.textContent=change===null?missing:rank&&change!==0?
+            (change>0?'↑':'↓')+Math.abs(change).toLocaleString():
+            (change>0?'+':'')+change.toLocaleString();
+    }

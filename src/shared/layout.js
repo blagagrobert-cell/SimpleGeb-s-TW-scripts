@@ -80,16 +80,17 @@
 #sg-combined-records [data-action="remove-player"].btn { max-width:100%; overflow-wrap:anywhere; white-space:normal; background:#fff7e2; color:#5f3914; border:1px solid #ba914d; box-shadow:none; text-shadow:none; }
 #sg-combined-records [data-action="remove-player"].btn:hover { background:#f7d8a1; }
 #sg-combined-records [data-role="player-comparison-body"] { padding:7px; background:#f8eaca; border-top:var(--sg-rule); }
-#sg-combined-records table[data-role="ranking-table"]:not([data-fit="stack"]) td.sg-comparing:first-child { position:relative; padding-left:20px; }
-#sg-combined-records table[data-role="ranking-table"]:not([data-fit="stack"]) [data-field="compare-player"] { position:absolute; left:3px; top:50%; transform:translateY(-50%); }
-#sg-combined-records table[data-fit="stack"] input[data-field="compare-player"] { margin-left:6px; vertical-align:middle; }
+#sg-combined-records table[data-role="ranking-table"] td.sg-player-rank:first-child { position:relative; padding-left:22px; }
+#sg-combined-records table[data-role="ranking-table"] td.sg-player-rank.sg-comparing { padding-left:40px; }
+#sg-combined-records .sg-player-rank > :is([data-action="favorite"],[data-field="compare-player"]) { position:absolute; top:50%; transform:translateY(-50%); }
+#sg-combined-records .sg-player-rank [data-field="compare-player"] { left:23px; width:13px; height:13px; }
 #sg-combined-records th[data-gains] { background:#e6c374; color:#463008; }
 #sg-combined-records small[data-gain] { font-weight:bold !important; background:#ffe5a1; padding-inline:2px; }
-#sg-combined-records .sg-player > :is(a,span) { display:inline-block; max-width:calc(100% - 38px); vertical-align:middle; }
-#sg-combined-records button[data-action="favorite"] { display:inline-grid; place-items:center; vertical-align:middle; width:17px; height:18px; margin:0 0 0 1px; border:0; padding:0; background:none; box-shadow:none; color:#82633b; text-shadow:none; cursor:pointer; font:16px/1 Arial,sans-serif; }
+#sg-combined-records .sg-player > :is(a,span) { display:inline-block; max-width:calc(100% - 20px); vertical-align:middle; }
+#sg-combined-records button[data-action="favorite"] { display:inline-grid; place-items:center; vertical-align:middle; left:1px; width:19px; height:19px; margin:0; border:0; padding:0; background:none; box-shadow:none; color:#82633b; text-shadow:none; cursor:pointer; font:16px/1 Arial,sans-serif; }
 #sg-combined-records button[data-action="favorite"]::before { content:"☆"; }
 #sg-combined-records button[data-action="favorite"][aria-pressed=true]::before { content:"★"; color:#b66808; }
-#sg-combined-records button[data-action="favorite"]:hover { background:#f6cb80; }
+#sg-combined-records button[data-action="favorite"]:is(:hover,:focus-visible) { background:#f6cb80; }
 @container sg-filters (max-width: 580px) {
     #sg-combined-records [data-role="player-toolbar"] label { flex:1 1 100%; }
     #sg-combined-records [data-field="gains"] { flex:1; min-width:0; }

@@ -125,9 +125,10 @@
             show.setAttribute('aria-expanded',String(!graph.hidden));
             syncRows(parent);
         }
-        function attach(nameCell,rankCell,row){
+        function attach(rankCell,row){
             if(expired)return;
-            const button=action(nameCell,'favorite',undefined,()=>{
+            rankCell.classList.add('sg-player-rank');
+            const button=action(rankCell,'favorite',undefined,()=>{
                 if(!checkContext())return;
                 favorites.toggle(row.id);
                 syncFavorites();

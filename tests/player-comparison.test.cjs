@@ -119,16 +119,29 @@ for(const [name,source] of [['development',dev],['Library',library]]){
         assert.equal(svg.lastElementChild.dataset.player,'1');
         highlight.click();
         assert.equal(highlight.getAttribute('aria-pressed'),'false');
+        const step=id=>body.querySelector('tr[data-player="'+id+'"] [data-role=comparison-step]').textContent;
+        assert.equal(step(1),'','no gain before the first point');
         svg.dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowRight'}));
+        assert.equal(step(1),'+40');
+        assert.equal(step(2),'');
         assert.deepEqual(values(2),['—','40','—']);
         assert.ok(svg.getAttribute('aria-valuetext').includes(new Date(start+2*hour).toLocaleString()));
         dots(2)[2].dispatchEvent(new w.MouseEvent('click',{bubbles:true}));
         assert.deepEqual(values(1),['50','60','+10']);
+        assert.equal(step(1),'','do not bridge invalid readings');
+        dots(1).at(-1).dispatchEvent(new w.MouseEvent('pointermove',{bubbles:true}));
+        assert.equal(step(1),'+10');
+        assert.equal(step(2),'+10');
+        assert.ok(svg.getAttribute('aria-valuetext').includes('+10'));
         choose('metric','rank');
         assert.deepEqual(dots(1).map(dot=>+dot.dataset.at),[start-1,start,full]);
         assert.ok(+dots(1).at(-1).getAttribute('cy')<+dots(2).at(-1).getAttribute('cy'));
         assert.deepEqual(values(1),['10','3','↑7']);
         assert.deepEqual(values(2),['—','5','—']);
+        dots(1).at(-1).dispatchEvent(new w.MouseEvent('click',{bubbles:true}));
+        // At the full timestamp the displayed ranks replace the saved copies.
+        assert.equal(step(1),'↑5'); // 8 to 3
+        assert.equal(step(2),'↓3'); // 2 to 5
         choose('range','7');
         assert.deepEqual(selection,{metric:'rank',range:'7'});
         assert.ok(body.textContent.includes(new Date(full).toLocaleString()));

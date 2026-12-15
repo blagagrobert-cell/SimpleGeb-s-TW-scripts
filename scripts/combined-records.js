@@ -1,4 +1,4 @@
-/* Simple Geb — Combined daily records v0.12.1
+/* Simple Geb — Combined daily records v0.12.2
  * Script Library review candidate. Standalone ranking reads stay on the game origin.
  * The optional hosted entry resolves a public GitHub release and loads it through jsDelivr.
  * No automatic game actions.
@@ -7,7 +7,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.12.1';
+    const VERSION='0.12.2';
     const EDITION=Object.freeze({"maximumConcurrency":64,"minimumDelay":null,"defaultDelay":50,"defaultConcurrency":32,"delayOptions":[300,100,50,25],"concurrencyOptions":[64,32,18,6,3],"settingsNamespace":"sg-combined-records:settings:v1","worldRefreshInterval":3600000});
     // Source: src/development/bootstrap.js
     const UPDATE_LAUNCH_KEY='__sgCombinedRecordsUpdateV1';
@@ -2094,16 +2094,17 @@
 #sg-combined-records [data-action="remove-player"].btn { max-width:100%; overflow-wrap:anywhere; white-space:normal; background:#fff7e2; color:#5f3914; border:1px solid #ba914d; box-shadow:none; text-shadow:none; }
 #sg-combined-records [data-action="remove-player"].btn:hover { background:#f7d8a1; }
 #sg-combined-records [data-role="player-comparison-body"] { padding:7px; background:#f8eaca; border-top:var(--sg-rule); }
-#sg-combined-records table[data-role="ranking-table"]:not([data-fit="stack"]) td.sg-comparing:first-child { position:relative; padding-left:20px; }
-#sg-combined-records table[data-role="ranking-table"]:not([data-fit="stack"]) [data-field="compare-player"] { position:absolute; left:3px; top:50%; transform:translateY(-50%); }
-#sg-combined-records table[data-fit="stack"] input[data-field="compare-player"] { margin-left:6px; vertical-align:middle; }
+#sg-combined-records table[data-role="ranking-table"] td.sg-player-rank:first-child { position:relative; padding-left:22px; }
+#sg-combined-records table[data-role="ranking-table"] td.sg-player-rank.sg-comparing { padding-left:40px; }
+#sg-combined-records .sg-player-rank > :is([data-action="favorite"],[data-field="compare-player"]) { position:absolute; top:50%; transform:translateY(-50%); }
+#sg-combined-records .sg-player-rank [data-field="compare-player"] { left:23px; width:13px; height:13px; }
 #sg-combined-records th[data-gains] { background:#e6c374; color:#463008; }
 #sg-combined-records small[data-gain] { font-weight:bold !important; background:#ffe5a1; padding-inline:2px; }
-#sg-combined-records .sg-player > :is(a,span) { display:inline-block; max-width:calc(100% - 38px); vertical-align:middle; }
-#sg-combined-records button[data-action="favorite"] { display:inline-grid; place-items:center; vertical-align:middle; width:17px; height:18px; margin:0 0 0 1px; border:0; padding:0; background:none; box-shadow:none; color:#82633b; text-shadow:none; cursor:pointer; font:16px/1 Arial,sans-serif; }
+#sg-combined-records .sg-player > :is(a,span) { display:inline-block; max-width:calc(100% - 20px); vertical-align:middle; }
+#sg-combined-records button[data-action="favorite"] { display:inline-grid; place-items:center; vertical-align:middle; left:1px; width:19px; height:19px; margin:0; border:0; padding:0; background:none; box-shadow:none; color:#82633b; text-shadow:none; cursor:pointer; font:16px/1 Arial,sans-serif; }
 #sg-combined-records button[data-action="favorite"]::before { content:"☆"; }
 #sg-combined-records button[data-action="favorite"][aria-pressed=true]::before { content:"★"; color:#b66808; }
-#sg-combined-records button[data-action="favorite"]:hover { background:#f6cb80; }
+#sg-combined-records button[data-action="favorite"]:is(:hover,:focus-visible) { background:#f6cb80; }
 @container sg-filters (max-width: 580px) {
     #sg-combined-records [data-role="player-toolbar"] label { flex:1 1 100%; }
     #sg-combined-records [data-field="gains"] { flex:1; min-width:0; }
@@ -3236,6 +3237,16 @@
         const range=select('range',[[1,'24 hours'],[7,'7 days'],[30,'30 days']],'1');
         return {metric,range};
     }
+
+    // A lower world rank is an improvement. Missing scores never count as zero.
+    function showPlayerChartChange(node,key,from,to,missing=''){
+        const rank=key==='rank';
+        const change=from==null||to==null?null:rank?from-to:to-from;
+        node.dataset.sign=change>0?'gain':change<0?'loss':'';
+        node.textContent=change===null?missing:rank&&change!==0?
+            (change>0?'↑':'↓')+Math.abs(change).toLocaleString():
+            (change>0?'+':'')+change.toLocaleString();
+    }
     // Source: src/shared/player-history.js
     // The expansion lives inside the responsive ranking table. Give its nested
     // summary independent table semantics even when the parent stacks its rows.
@@ -3280,6 +3291,10 @@ ${scope} .sg-history-graphic { display:grid; place-items:center; flex:1; color:#
 ${scope} svg[data-role=history-chart] { display:block; width:100%; max-width:475px; height:auto; cursor:crosshair; touch-action:pan-y; }
 ${scope} [data-role=history-reading] { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; justify-content:space-between; border-top:1px solid #bb945d88; padding-top:5px; }
 ${scope} [data-role=history-reading] strong { color:#325b35; font-size:1.15em; }
+${scope} [data-role=history-step]:not(:empty) { margin-left:7px; color:#704824; font-weight:bold; }
+${scope} [data-role=history-step][data-sign=gain] { color:#236124; }
+${scope} [data-role=history-step][data-sign=loss] { color:#982d21; }
+${scope} [data-role=history-step]:not(:empty)::after { content:" vs previous"; font-size:92%; font-weight:normal; color:#704824; }
 ${scope} .sg-history-hint { color:#704824; font-size:92%; }
 @container player-details (max-width:725px) {
     ${scope} .sg-history-grid { grid-template-columns:minmax(0,1fr); gap:8px; }
@@ -3405,17 +3420,21 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
                 role:points.length>1?'slider':'img',tabindex:0,'aria-label':label+' history'});
             const line=(x1,y1,x2,y2,stroke)=>svgElement(svg,'line',{x1,y1,x2,y2,stroke});
             const text=(x,y,anchor,label)=>svgElement(svg,'text',{x,y,fill:'#704824','text-anchor':anchor,'font-size':11},label);
-            const value=add(reading,'strong'),details=add(reading,'span');
-            function describe(point){
+            const result=add(reading,'span'),value=add(result,'strong');
+            const step=add(result,'span',undefined,'history-step'),details=add(reading,'span');
+            function describe(index){
+                const point=points[index];
                 value.textContent=point.value.toLocaleString();
+                showPlayerChartChange(step,key,point.gap?null:points[index-1].value,point.value);
                 details.textContent=date(point.time)+' · '+(!point.saved?'Unsaved':point.full?'Full':'Quick');
-                return label+' '+value.textContent+' · '+details.textContent;
+                const change=step.textContent?' · '+step.textContent+' since previous reading':'';
+                return label+' '+value.textContent+change+' · '+details.textContent;
             }
             // A single observation has no time span or change to plot. Keep
             // just the measured value, without a line, cursor or invented zero.
             if(points.length===1){
                 const first=points[0],title=earlier?'Only reading in range':'Starting point';
-                svg.setAttribute('aria-label',title+' · '+describe(first));
+                svg.setAttribute('aria-label',title+' · '+describe(0));
                 svg.style.cursor='default';
                 svgElement(svg,'circle',{cx:20,cy:84,r:5,fill:'#487341','data-at':first.time,'data-index':0});
                 const caption=text(36,78,'start',title);
@@ -3456,7 +3475,7 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
                 guide.setAttribute('x1',point.x);guide.setAttribute('x2',point.x);
                 marker.setAttribute('cx',point.x);marker.setAttribute('cy',point.y);
                 svg.setAttribute('aria-valuenow',index+1);
-                svg.setAttribute('aria-valuetext',describe(point));
+                svg.setAttribute('aria-valuetext',describe(index));
             }
             hint.textContent=points.length+' readings · Hover, tap or use ← and →.';
             svg.setAttribute('aria-valuemin',1);svg.setAttribute('aria-valuemax',points.length);
@@ -3672,8 +3691,9 @@ ${scope} button { display:flex; align-items:center; gap:5px; padding:0; border:0
 ${scope} button:is(:hover,[aria-pressed=true]) { text-decoration:underline; }
 ${scope} button span { flex:none; width:1.55em; line-height:1.55; border-radius:50%; color:white; text-align:center; }
 ${scope} [data-role=comparison-latest] { font-weight:bold; }
-${scope} td[data-sign=gain] { color:#236124; }
-${scope} td[data-sign=loss] { color:#982d21; }
+${scope} [data-role=comparison-step] { display:block; font-size:90%; min-height:1.35em; }
+${scope} [data-sign=gain] { color:#236124; }
+${scope} [data-sign=loss] { color:#982d21; }
 @container sg-comparison (max-width:760px) {
     ${scope} [data-role=comparison-grid] { grid-template-columns:minmax(0,1fr); }
     ${scope} [data-role=comparison-hint] { margin:0; }
@@ -3718,7 +3738,7 @@ ${scope} td[data-sign=loss] { color:#982d21; }
                 return;
             }
             const single=readings.length===1,start=readings[0],compare=start!==current;
-            hint.textContent=single?'One reading in this period.':'Hover, tap or use ← and → to compare with the latest reading.';
+            hint.textContent=single?'One reading in this period.':'Hover, tap or use ← and →. Changes below Selected are from the previous point.';
             const plot=add(grid,'div',undefined,'comparison-plot'),details=add(grid,'div');
             const dates=add(details,'div',undefined,'comparison-reading');
             const selectedDate=compare?add(dates,'span'):null;
@@ -3727,7 +3747,7 @@ ${scope} td[data-sign=loss] { color:#982d21; }
             const table=add(scroll,'table',undefined,'comparison-legend');
             table.setAttribute('aria-label',label+' by player');
             const header=add(add(table,'thead'),'tr'),body=add(table,'tbody');
-            for(const caption of compare?['Player','Selected','Latest','Change']:['Player','Latest'])add(header,'th',caption).scope='col';
+            for(const caption of compare?['Player','Selected','Latest','To latest']:['Player','Latest'])add(header,'th',caption).scope='col';
             function shape(parent,tag,attributes,text){
                 const element=document.createElementNS('http://www.w3.org/2000/svg',tag);
                 for(const [name,value] of Object.entries(attributes))element.setAttribute(name,String(value));
@@ -3771,7 +3791,11 @@ ${scope} td[data-sign=loss] { color:#982d21; }
                 button.setAttribute('aria-pressed','false');
                 add(button,'span',index+1).style.backgroundColor=color;
                 button.append(row.name);button.onclick=()=>highlight(item);
-                if(compare)item.reading=add(tr,'td');
+                if(compare){
+                    const cell=add(tr,'td');
+                    item.reading=add(cell,'span');
+                    if(!single)item.step=add(cell,'small',undefined,'comparison-step');
+                }
                 add(tr,'td',format(latest),'comparison-latest');
                 if(compare)item.change=add(tr,'td');
                 const group=item.group=shape(svg,'g',{'data-player':row.id,fill:color});
@@ -3798,6 +3822,8 @@ ${scope} td[data-sign=loss] { color:#982d21; }
                 if(index===selected)return;
                 selected=index;
                 const time=readings[index],description=[label,date(time)];
+                // Use the unfiltered timeline so even a gap shared by every player breaks the comparison.
+                const previous=timeline[timeline.indexOf(time)-1];
                 if(selectedDate)selectedDate.textContent='Selected · '+date(time);
                 if(guide){guide.setAttribute('x1',x(time));guide.setAttribute('x2',x(time));}
                 for(const item of series){
@@ -3809,10 +3835,11 @@ ${scope} td[data-sign=loss] { color:#982d21; }
                     }
                     if(!compare)continue;
                     item.reading.textContent=format(value);
-                    const change=value==null||latest==null||time===current?null:rank?value-latest:latest-value;
-                    item.change.dataset.sign=change>0?'gain':change<0?'loss':'';
-                    item.change.textContent=!change?format(change):rank?(change>0?'↑':'↓')+format(Math.abs(change)):
-                        (change>0?'+':'')+format(change);
+                    if(item.step){
+                        showPlayerChartChange(item.step,key,item.values.get(previous),value);
+                        if(item.step.textContent)description.push(item.step.textContent+' since previous reading');
+                    }
+                    showPlayerChartChange(item.change,key,value,time===current?null:latest,'—');
                 }
                 if(single)svg.setAttribute('aria-label',description.join(' · '));
                 else{
@@ -3973,9 +4000,10 @@ ${scope} td[data-sign=loss] { color:#982d21; }
             show.setAttribute('aria-expanded',String(!graph.hidden));
             syncRows(parent);
         }
-        function attach(nameCell,rankCell,row){
+        function attach(rankCell,row){
             if(expired)return;
-            const button=action(nameCell,'favorite',undefined,()=>{
+            rankCell.classList.add('sg-player-rank');
+            const button=action(rankCell,'favorite',undefined,()=>{
                 if(!checkContext())return;
                 favorites.toggle(row.id);
                 syncFavorites();
@@ -4835,7 +4863,7 @@ ${scope} td[data-sign=loss] { color:#982d21; }
                     link(nameCell,row,isTribe?'info_ally':'info_player');
                     if(!isTribe&&!preview){
                         playerDetails.attach(nameCell,row);
-                        playerTools.attach(nameCell,rankCell,row);
+                        playerTools.attach(rankCell,row);
                     }
                     if(byDistance){
                         const distance=add('td',row.distance.toFixed(2),tr);

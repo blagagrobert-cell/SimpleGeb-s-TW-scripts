@@ -41,6 +41,10 @@ ${scope} .sg-history-graphic { display:grid; place-items:center; flex:1; color:#
 ${scope} svg[data-role=history-chart] { display:block; width:100%; max-width:475px; height:auto; cursor:crosshair; touch-action:pan-y; }
 ${scope} [data-role=history-reading] { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; justify-content:space-between; border-top:1px solid #bb945d88; padding-top:5px; }
 ${scope} [data-role=history-reading] strong { color:#325b35; font-size:1.15em; }
+${scope} [data-role=history-step]:not(:empty) { margin-left:7px; color:#704824; font-weight:bold; }
+${scope} [data-role=history-step][data-sign=gain] { color:#236124; }
+${scope} [data-role=history-step][data-sign=loss] { color:#982d21; }
+${scope} [data-role=history-step]:not(:empty)::after { content:" vs previous"; font-size:92%; font-weight:normal; color:#704824; }
 ${scope} .sg-history-hint { color:#704824; font-size:92%; }
 @container player-details (max-width:725px) {
     ${scope} .sg-history-grid { grid-template-columns:minmax(0,1fr); gap:8px; }
@@ -166,17 +170,21 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
                 role:points.length>1?'slider':'img',tabindex:0,'aria-label':label+' history'});
             const line=(x1,y1,x2,y2,stroke)=>svgElement(svg,'line',{x1,y1,x2,y2,stroke});
             const text=(x,y,anchor,label)=>svgElement(svg,'text',{x,y,fill:'#704824','text-anchor':anchor,'font-size':11},label);
-            const value=add(reading,'strong'),details=add(reading,'span');
-            function describe(point){
+            const result=add(reading,'span'),value=add(result,'strong');
+            const step=add(result,'span',undefined,'history-step'),details=add(reading,'span');
+            function describe(index){
+                const point=points[index];
                 value.textContent=point.value.toLocaleString();
+                showPlayerChartChange(step,key,point.gap?null:points[index-1].value,point.value);
                 details.textContent=date(point.time)+' · '+(!point.saved?'Unsaved':point.full?'Full':'Quick');
-                return label+' '+value.textContent+' · '+details.textContent;
+                const change=step.textContent?' · '+step.textContent+' since previous reading':'';
+                return label+' '+value.textContent+change+' · '+details.textContent;
             }
             // A single observation has no time span or change to plot. Keep
             // just the measured value, without a line, cursor or invented zero.
             if(points.length===1){
                 const first=points[0],title=earlier?'Only reading in range':'Starting point';
-                svg.setAttribute('aria-label',title+' · '+describe(first));
+                svg.setAttribute('aria-label',title+' · '+describe(0));
                 svg.style.cursor='default';
                 svgElement(svg,'circle',{cx:20,cy:84,r:5,fill:'#487341','data-at':first.time,'data-index':0});
                 const caption=text(36,78,'start',title);
@@ -217,7 +225,7 @@ ${scope} .sg-history-hint { color:#704824; font-size:92%; }
                 guide.setAttribute('x1',point.x);guide.setAttribute('x2',point.x);
                 marker.setAttribute('cx',point.x);marker.setAttribute('cy',point.y);
                 svg.setAttribute('aria-valuenow',index+1);
-                svg.setAttribute('aria-valuetext',describe(point));
+                svg.setAttribute('aria-valuetext',describe(index));
             }
             hint.textContent=points.length+' readings · Hover, tap or use ← and →.';
             svg.setAttribute('aria-valuemin',1);svg.setAttribute('aria-valuemax',points.length);

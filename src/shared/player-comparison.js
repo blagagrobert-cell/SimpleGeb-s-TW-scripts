@@ -31,8 +31,9 @@ ${scope} button { display:flex; align-items:center; gap:5px; padding:0; border:0
 ${scope} button:is(:hover,[aria-pressed=true]) { text-decoration:underline; }
 ${scope} button span { flex:none; width:1.55em; line-height:1.55; border-radius:50%; color:white; text-align:center; }
 ${scope} [data-role=comparison-latest] { font-weight:bold; }
-${scope} td[data-sign=gain] { color:#236124; }
-${scope} td[data-sign=loss] { color:#982d21; }
+${scope} [data-role=comparison-step] { display:block; font-size:90%; min-height:1.35em; }
+${scope} [data-sign=gain] { color:#236124; }
+${scope} [data-sign=loss] { color:#982d21; }
 @container sg-comparison (max-width:760px) {
     ${scope} [data-role=comparison-grid] { grid-template-columns:minmax(0,1fr); }
     ${scope} [data-role=comparison-hint] { margin:0; }
@@ -77,7 +78,7 @@ ${scope} td[data-sign=loss] { color:#982d21; }
                 return;
             }
             const single=readings.length===1,start=readings[0],compare=start!==current;
-            hint.textContent=single?'One reading in this period.':'Hover, tap or use ← and → to compare with the latest reading.';
+            hint.textContent=single?'One reading in this period.':'Hover, tap or use ← and →. Changes below Selected are from the previous point.';
             const plot=add(grid,'div',undefined,'comparison-plot'),details=add(grid,'div');
             const dates=add(details,'div',undefined,'comparison-reading');
             const selectedDate=compare?add(dates,'span'):null;
@@ -86,7 +87,7 @@ ${scope} td[data-sign=loss] { color:#982d21; }
             const table=add(scroll,'table',undefined,'comparison-legend');
             table.setAttribute('aria-label',label+' by player');
             const header=add(add(table,'thead'),'tr'),body=add(table,'tbody');
-            for(const caption of compare?['Player','Selected','Latest','Change']:['Player','Latest'])add(header,'th',caption).scope='col';
+            for(const caption of compare?['Player','Selected','Latest','To latest']:['Player','Latest'])add(header,'th',caption).scope='col';
             function shape(parent,tag,attributes,text){
                 const element=document.createElementNS('http://www.w3.org/2000/svg',tag);
                 for(const [name,value] of Object.entries(attributes))element.setAttribute(name,String(value));
@@ -130,7 +131,11 @@ ${scope} td[data-sign=loss] { color:#982d21; }
                 button.setAttribute('aria-pressed','false');
                 add(button,'span',index+1).style.backgroundColor=color;
                 button.append(row.name);button.onclick=()=>highlight(item);
-                if(compare)item.reading=add(tr,'td');
+                if(compare){
+                    const cell=add(tr,'td');
+                    item.reading=add(cell,'span');
+                    if(!single)item.step=add(cell,'small',undefined,'comparison-step');
+                }
                 add(tr,'td',format(latest),'comparison-latest');
                 if(compare)item.change=add(tr,'td');
                 const group=item.group=shape(svg,'g',{'data-player':row.id,fill:color});
@@ -157,6 +162,8 @@ ${scope} td[data-sign=loss] { color:#982d21; }
                 if(index===selected)return;
                 selected=index;
                 const time=readings[index],description=[label,date(time)];
+                // Use the unfiltered timeline so even a gap shared by every player breaks the comparison.
+                const previous=timeline[timeline.indexOf(time)-1];
                 if(selectedDate)selectedDate.textContent='Selected · '+date(time);
                 if(guide){guide.setAttribute('x1',x(time));guide.setAttribute('x2',x(time));}
                 for(const item of series){
@@ -168,10 +175,11 @@ ${scope} td[data-sign=loss] { color:#982d21; }
                     }
                     if(!compare)continue;
                     item.reading.textContent=format(value);
-                    const change=value==null||latest==null||time===current?null:rank?value-latest:latest-value;
-                    item.change.dataset.sign=change>0?'gain':change<0?'loss':'';
-                    item.change.textContent=!change?format(change):rank?(change>0?'↑':'↓')+format(Math.abs(change)):
-                        (change>0?'+':'')+format(change);
+                    if(item.step){
+                        showPlayerChartChange(item.step,key,item.values.get(previous),value);
+                        if(item.step.textContent)description.push(item.step.textContent+' since previous reading');
+                    }
+                    showPlayerChartChange(item.change,key,value,time===current?null:latest,'—');
                 }
                 if(single)svg.setAttribute('aria-label',description.join(' · '));
                 else{
