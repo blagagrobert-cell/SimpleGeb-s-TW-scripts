@@ -36,6 +36,7 @@
                 if(!Number.isSafeInteger(data?.at)||data.at<=0||data.at>Date.now()||
                     !code(actions,data.action)||!code(stages,data.stage)||!code(messages,data.result)||
                     !['none','saved','unsaved'].includes(data.primary)||typeof data.gaps!=='boolean'||
+                    data.fallback!==undefined&&(data.action!=='full'||data.fallback!==true)||
                     data.includeVillages!==undefined&&typeof data.includeVillages!=='boolean'||
                     data.http!==undefined&&!validHttp(data.http))return null;
                 return data;
@@ -49,7 +50,7 @@
             const {at,action,stage,result,primary,gaps,http}=data;
             const mode=data.includeVillages===undefined?'':' · Villages '+(data.includeVillages?'on':'off');
             const label=actions[action]+mode+' · '+new Date(at).toLocaleString()+' · ';
-            const subject=action==='full'?'Ranking':'Statistics';
+            const subject=action==='full'&&!data.fallback?'Ranking':'Statistics';
             const partial=primary==='unsaved'?subject+' not saved. ':
                 primary==='saved'&&result!=='saved'?subject+' saved. ':'';
             const problem=!['saved','timeout','blocked','pending','cancelled','storage','stale','staleMap'].includes(result);
@@ -60,14 +61,16 @@
             if(result==='cancelled'&&primary==='saved')note='Map update cancelled.';
             if(result==='storage'&&(primary!=='none'||action==='map'))note='Could not save the map locally.';
             if(http)note=note.replace(/\.$/,'')+' (HTTP '+http+').';
-            const summary=label+partial+(problem?'Failed during '+stages[stage]+'. ':'')+
+            const fallback=data.fallback?'Ranking incomplete. Quick Refresh · ':'';
+            if(data.fallback&&result==='saved')note='Statistics and map saved.';
+            const summary=label+fallback+partial+(problem?'Failed during '+stages[stage]+'. ':'')+
                 note+(gaps?' Some statistics unavailable.':'');
             detail.textContent=summary;
             // Settings keeps the latest attempt across modes. Don't attach its
             // failed-save banner to another ranking or a later successful save.
             if(primary==='unsaved'&&(savedAt>at||displayedMode!==undefined&&
                 data.includeVillages!==undefined&&data.includeVillages!==displayedMode))return;
-            if(data!==current&&(result!=='saved'||gaps||primary==='unsaved')){
+            if(data!==current&&(data.fallback||result!=='saved'||gaps||primary==='unsaved')){
                 warning.textContent=summary;warning.hidden=false;
             }
         }
@@ -100,7 +103,7 @@
                 else if(error.code==='STALE_MAP_SNAPSHOT')data.result='staleMap';
                 else if(data.stage==='saving')data.result='storage';
                 else if(error.code==='ACCESS_DENIED')data.result='access';
-                else if(/incomplete|ranking position|different page position|repeated player/i.test(message))data.result='changed';
+                else if(error.code==='INCOMPLETE_RANKING'||/incomplete|ranking position|different page position|repeated player/i.test(message))data.result='changed';
                 else if(http||['AbortError','TypeError'].includes(error.cause?.name??error.name)||/timed out/i.test(message))data.result='network';
                 else if(data.stage==='statistics'||data.stage==='map')data.result='export';
                 else data.result=data.stage==='rankings'?'format':'failed';
@@ -128,6 +131,11 @@
             blocked(action,at,error){
                 record({at,action,stage:'saving',result:error.preStartTimeout?'timeout':'blocked',primary:'none',gaps:false});
             },
+            fallback(){
+                if(!current)return;
+                current.fallback=true;current.stage='statistics';
+                record(current);
+            },
             stage(name){if(current)current.stage=name;},
             setSnapshot({includeVillages,saved,loadedAt}){
                 displayedMode=includeVillages;
@@ -150,7 +158,7 @@
                 if(part==='primary')data.primary='saved';
                 else if(part==='stale'){data.primary='none';data.result='stale';}
                 else{
-                    if(data.action==='quick')data.primary='saved';
+                    if(data.action==='quick'||data.fallback)data.primary='saved';
                     data.result=part==='map'?'saved':part;
                 }
                 record(data);

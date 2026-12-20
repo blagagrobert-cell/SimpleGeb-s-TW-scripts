@@ -410,6 +410,8 @@ async function main(){
  assert.equal(profile.attemptsPerRecheck,1);
  assert.equal(profile.maximumAttemptsPerExport,2);
  assert.equal(profile.localSaveRetryRequests,0);
+ assert.equal(profile.partialRankingStorage,false);
+ assert.equal(profile.quickFallbackWithinCollection,true);
  assert.ok(artifact.startsWith('/* Simple Geb — Tribal Chronicle v'+version+'\n'));
  await check('frozen artifact identity and external updater exclusion',async()=>{assert.match(artifact,/UNAPPROVED/);assert.doesNotMatch(artifact,/api\.github|cdn\.jsdelivr|UPDATE_LAUNCH|LATEST_LAUNCH|updateLaunch|createElement\(['"]script/);return {sha256:expected,externalHostAndUpdaterSignaturesAbsent:true};});
  await check('actual Library hourly world admission persists and serializes tabs',async()=>{
@@ -612,19 +614,21 @@ async function main(){
   const last=progress.at(-1);assert.equal(last.overallPages,402);assert.equal(last.overallTotalPages,402);for(const category of last.categoryProgress){assert.equal(category.pages,134);assert.equal(category.total,134);assert.equal(category.done,true);}assert.equal(firstPages,3);
   return {syntheticWorld:'synthetic-world.invalid',htmlParser:'one jsdom DOMParser for all responses',players:rows.length,recordPages:402,pagesPerCategory:134,rowsPerPage:25,actualRequestAttempts:starts.length,distinctRequestedOffsets:requested.size,beyondEndProbeRequests:[...requested].filter(([key])=>Number(key.split(':')[1])>=players).reduce((sum,[,count])=>sum+count,0),minStartSpacingMs,peakBodyInclusiveRequests:peak,virtualElapsedMs:sim.clock(),bodyLatencyMs:1200,requestedDelayMs:delay,requestedConcurrency:concurrency,fasterOptionsClamped:true,sourceCounts:last.categoryProgress};
  });
- await check('Library Full Refresh recovers a transient short scavenging page at offset 2275 within one hourly collection',async()=>{
+ async function checkShortPage(persistent){
   const {window:w}=new JSDOM('<div id="content_value"></div>',{url:base});
-  const sim=scheduler(),starts=[],offsets=[];
+  const sim=scheduler(),starts=[],offsets=[],exportPaths=[];
   w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={player:{id:1}};
   const cache=source.createRankingCache(w),gate=source.createWorldRefreshGate(w);
   let admission,loads=0;
   try{
    // Use one existing saved player so this follows the normal refresh path.
-   await cache.write(base,rows.slice(0,1),Date.now()-7200000,{complete:true});
+   await cache.write(base,[{...rows[0],name:'Saved player',points:100}],Date.now()-7200000,{complete:true});
+   const original=await cache.read(base);
    w.fetch=async(url,options)=>{
     const u=new URL(url);
     assert.equal(u.origin,new URL(base).origin);assert.equal(options.credentials,'same-origin');
     if(u.pathname!=='/game.php'){
+     exportPaths.push(u.pathname);
      assert.ok(profile.worldExports.includes(u.pathname));
      const data=u.pathname==='/map/village.txt'?'1,Town,503,504,1,152,1':u.pathname==='/map/player.txt'?'1,One,5,1,152,1':'1,1,20';
      return {ok:true,status:200,url,text:async()=>data};
@@ -632,13 +636,14 @@ async function main(){
     starts.push(sim.clock());
     const type=u.searchParams.get('type'),offset=Number(u.searchParams.get('offset'));
     assert.ok(types.includes(type));
-    const short=type==='scavenge'&&offset===2275&&!offsets.includes(offset);
+    const short=type==='scavenge'&&offset===2275&&(persistent||!offsets.includes(offset));
     if(type==='scavenge')offsets.push(offset);
     return {ok:true,status:200,url,text:async()=>{
      await sim.wait(1200,options.signal);
      return type==='scavenge'?rankingHTML(type,offset,short?24:25):smallRanking(type,0,1,null);
     }};
    };
+   const panelStarts=observePanelStarts(w);
    source.mount(w,cache,async options=>{
     loads++;admission=await gate.read();
     return sim.drive(source.loadRankings({...options,clock:sim.clock,wait:sim.wait,parseHTML}));
@@ -652,10 +657,48 @@ async function main(){
    const sequence=offsets.filter(offset=>offset===2275||offset===2300);
    assert.deepEqual(sequence,[2275,2300,2275]);
    assert.equal(offsets.length,new Set(offsets).size+1,'only the short scavenging page needs a second read');
-   assert.match(w.document.querySelector('[data-role="status-copy"] [role="status"]').textContent,/^Complete:/);
    const minStartSpacingMs=minimumSpacing(starts);
    assert.ok(minStartSpacingMs>=intervalMs);
    const saved=await cache.read(base);
+   if(persistent){
+    assert.deepEqual(exportPaths,profile.worldExports);
+    assert.ok(minimumSpacing(panelStarts.slice(starts.length-1))>=intervalMs,'Quick fallback must share the panel start gate');
+    const {quick,...full}=saved;
+    assert.deepEqual(full,original,'partial records must never replace a complete Full');
+    assert.ok(quick.loadedAt>full.loadedAt);
+    assert.deepEqual(quick.rows.map(row=>[row.id,row.points,row.oda,row.odd,row.ods,row.odTotal]),[['1',152,20,20,20,20]]);
+    const map=await source.createContinentCache(w).read(base);
+    assert.deepEqual(map.positions['1'],[503504]);
+    const find=selector=>w.document.querySelector('#sg-combined-records '+selector);
+    const tableRows=()=>find('[data-role="ranking-table"]').tBodies[0].rows;
+    const toggle=()=>find('[data-action="show-partial"]');
+    const checkSaved=()=>{
+     assert.equal(tableRows().length,1);
+     assert.match(tableRows()[0].textContent,/Saved player/);
+     assert.equal(find('[data-role="player-points"]').firstChild.textContent,'152');
+     assert.equal(refresh.disabled,true);
+    };
+    checkSaved();
+    const messages=[...find('[data-role="status-copy"]').children]
+     .filter(node=>!node.closest('[hidden]')&&node.style.display!=='none'&&!node.matches('button'));
+    assert.ok(messages.some(node=>/partial|incomplete/i.test(node.textContent)),'the saved view must warn about incomplete rankings');
+    assert.equal(toggle().closest('[hidden]'),null);
+    assert.equal(toggle().disabled,false);
+    const requests=panelStarts.length;
+    toggle().click();
+    await until(()=>tableRows().length>1);
+    assert.match(find('[data-role="ranking-table"]').textContent,/Synthetic Player/);
+    toggle().click();
+    await until(()=>tableRows().length===1);
+    checkSaved();
+    assert.equal(panelStarts.length,requests,'switching views must stay local');
+    assert.deepEqual(await cache.read(base),saved);
+    assert.deepEqual(await gate.read(),admission);
+    return {scavengeBoundaryRequests:sequence,initialRowCount:24,recheckedRowCount:24,minStartSpacingMs,
+     rankingLoads:loads,fullUnchanged:true,quickExports:exportPaths.length,updatedPoints:quick.rows[0].points,
+     mapUpdated:true,partialWarningVisible:true,partialViewRoundTrip:true,viewRequests:0,worldDeadlineUnchanged:true};
+   }
+   assert.match(w.document.querySelector('[data-role="status-copy"] [role="status"]').textContent,/^Complete:/);
    assert.equal(saved.rows.length,players);
    assert.equal(saved.previous.rows.length,1);
    saved.rows.forEach((row,i)=>{
@@ -667,7 +710,9 @@ async function main(){
    return {scavengeBoundaryRequests:sequence,initialRowCount:24,recoveredRowCount:25,players:saved.rows.length,
     recoveredScavenge:saved.rows[2299].scavenge,rankingRequests:starts.length,minStartSpacingMs,rankingLoads:loads,worldDeadlineUnchanged:true};
   }finally{w.close();}
- });
+ }
+ await check('Library Full Refresh recovers a transient short scavenging page at offset 2275 within one hourly collection',()=>checkShortPage(false));
+ await check('Library keeps a persistent 24/25 gap separate from saved rankings and falls back to Quick in the same collection',()=>checkShortPage(true));
  await check('Today midnight estimate, private daily comparisons and independent cleanup',async()=>{
   const dom=new JSDOM('<div id="content_value">'+ownHTML('scavenge','16:00:00')+'</div>',{url:base});
   const w=dom.window;

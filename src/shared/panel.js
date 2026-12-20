@@ -519,6 +519,14 @@
         retrySave.type='button';
         retrySave.dataset.action='retry-save';
         saveHelp.append(' Save locally before closing. No new requests.');
+        // A partial ranking lives only in this panel. Switching views never
+        // changes the full roster used by Quick, comparisons or local history.
+        let partialResult=null;
+        const partialBar=add('div',undefined,statusCopy);
+        partialBar.dataset.role='partial-ranking';
+        const partialLabel=add('span',undefined,partialBar);
+        const showPartial=add('button','View partial results',partialBar);
+        showPartial.type='button';showPartial.dataset.action='show-partial';
         const modeMatches=()=>lastComplete?.includeVillages===includeVillages.checked;
         const quickReady=()=>!restoring&&modeMatches()&&lastComplete.saved&&lastComplete.rows.length>0;
         // Finish restoring the fallback before offering an hourly collection.
@@ -565,7 +573,13 @@
             const retryable=pendingSave&&(!pendingSave.source||pendingSave.source.includeVillages===lastComplete?.includeVillages);
             saveHelp.hidden=retrySave.hidden=!retryable;
             retrySave.disabled=busy||restoring||!retryable;
-            diagnostics.setLocked(busy||restoring||!modeMatches());
+            partialBar.hidden=!partialResult;
+            const toggle=Boolean(partialResult&&lastComplete);
+            showPartial.hidden=!toggle;showPartial.style.display=toggle?'':'none';
+            showPartial.disabled=!toggle||busy||restoring;
+            if(!partialResult)partialLabel.textContent='';
+            showPartial.textContent=!toggle?'':model?.partial?'Back to complete ranking':'View partial results';
+            diagnostics.setLocked(busy||restoring||!modeMatches()||!model?.complete);
             todayRefresh.disabled=busy||serverPause.remaining()>0;
             continentRefresh.disabled=busy||blocked||Boolean(EDITION.worldRefreshInterval&&!lastComplete);
             continentRefresh.title=lastComplete?'Collecting map data uses the same hourly world refresh allowance.':'Load rankings first; their collection includes map data.';
@@ -636,6 +650,7 @@
                 const startedAt=state.nextAllowedAt-EDITION.worldRefreshInterval;
                 if(EDITION.worldRefreshInterval)collectionStarts.set(signal,startedAt);
                 pendingSave=null;
+                if(action==='full')partialResult=null;
                 refreshReport.start(action,startedAt);
                 if(signal.aborted)refreshReport.cancel();
                 tabs.send('gate');
@@ -661,6 +676,11 @@
             odNote.textContent=model.odHint||'';
             const mode=model.includeVillages?'Villages on':'Villages off';
             const nextMode=model.includeVillages!==includeVillages.checked?` Next refresh: village counts ${includeVillages.checked?'included':'not loaded'}. Use Full Refresh for this setting.`:'';
+            if(model.partial){
+                snapshotInfo.textContent=' · Partial results · '+mode+' · Not saved. Dashes mark unavailable values. ≥ shows a minimum. Ranks and comparisons are unavailable.';
+                recordInfoText.textContent='One or more ranking pages were incomplete. This view may omit players or scores. Only the complete ranking can be used for history and comparisons.';
+                return;
+            }
             if(!model.complete){snapshotInfo.textContent=' '+mode+nextMode+' '+(model.stopped?'Incomplete preview — loading stopped. No complete snapshot was saved. World ranks and leader percentages are unavailable.':'Incomplete preview — loading continues in this page. Missing values are pending; world ranks and leader percentages appear only after completion.');return;}
             const when=model.loadedTimeText;
             snapshotInfo.textContent=refreshing?' · Refreshing':'';
@@ -859,7 +879,7 @@
             const number=(row,key)=>{
                 if(!preview)return row[key].toLocaleString();
                 if(isTribe)return '≥ '+row[key].toLocaleString();
-                if(key!=='total'&&row.pending?.[key])return '…';
+                if(key!=='total'&&row.pending?.[key])return model.partial?'—':'…';
                 return (key==='total'&&row.pending?.total?'≥ ':'')+row[key].toLocaleString();
             };
             const metric={total:'Total resources',loot:'Plundered resources',scavenge:'Scavenged resources',villages:'Villages plundered',
@@ -941,8 +961,8 @@
                     change(total,row,'total');
                     recordCell(row,'loot','Plundered',tr);
                     const villagePending=preview&&!isTribe&&row.pending?.villages;
-                    const villageText=!model.includeVillages?'Not loaded':villagePending?'…':(preview&&isTribe?'≥ ':'')+row.villages.toLocaleString();
-                    const villageDetail=!model.includeVillages?'Village counts not loaded.':villagePending?'Village record pending.':isTribe?`Members' village records: ${row.villages.toLocaleString()} · Mixed dates.`:`Village record: ${row.villages.toLocaleString()} · ${row.villagesDate}`;
+                    const villageText=!model.includeVillages?'Not loaded':villagePending?(model.partial?'—':'…'):(preview&&isTribe?'≥ ':'')+row.villages.toLocaleString();
+                    const villageDetail=!model.includeVillages?'Village counts not loaded.':villagePending?(model.partial?'Village record unavailable.':'Village record pending.'):isTribe?`Members' village records: ${row.villages.toLocaleString()} · Mixed dates.`:`Village record: ${row.villages.toLocaleString()} · ${row.villagesDate}`;
                     const villages=add('td',villageText,tr);villages.classList.add('nowrap');villages.setAttribute('aria-label',villageDetail);
                     if(!isTribe&&model.includeVillages&&!villagePending)dates.attach(villages,'Villages plundered',row.villagesDate);
                     if(model.includeVillages)change(villages,row,'villages');
@@ -1057,7 +1077,7 @@
             const memo=target.comparisons??=new Map();
             function calculate(records,stats){
                 const reference=selected==='full'?(target.statsLoadedAt>target.loadedAt?
-                    {loadedAt:target.loadedAt,rows:target.fullRows}:target.previous):stats;
+                    {loadedAt:target.loadedAt,rows:target.fullRows,tribeSnapshot:target.fullTribeSnapshot}:target.previous):stats;
                 // Older timed observations separated the roster from scores.
                 // Rejoin by ID only when the two timestamps actually match.
                 let tribeReference=reference;
@@ -1116,6 +1136,7 @@
         const install=prepared=>{
             model=prepared;distanceOrder=null;
             if(model.complete){
+                if(partialResult&&model.loadedAt>=partialResult.loadedAt&&model.includeVillages===partialResult.includeVillages)partialResult=null;
                 const target=pendingSave?.source;
                 if(target?.includeVillages===model.includeVillages&&
                     (model.loadedAt>target.loadedAt||model.loadedAt===target.loadedAt&&model.statsLoadedAt>target.statsLoadedAt))pendingSave=null;
@@ -1127,6 +1148,19 @@
                 lastComplete=model;
             }
             diagnostics.show(model);applyComparison();updateSnapshotInfo();updateToday();render();updateActions();
+        };
+        function displayPartial(){
+            const {rows,includeVillages,loadedAt}=partialResult;
+            const stats=lastComplete?.includeVillages===includeVillages&&lastComplete.statsLoadedAt>=loadedAt?lastComplete:null;
+            const visible=stats?overlayScores(rows,stats.rows):rows;
+            install(prepare(visible,{partial:true,stopped:true,complete:false,saved:false,loadedAt,
+                statsLoadedAt:stats?.statsLoadedAt??null,includeVillages}));
+        }
+        showPartial.onclick=()=>{
+            if(showPartial.disabled||!panel.isConnected||!partialResult||!lastComplete)return;
+            page=0;
+            if(model?.partial)install(lastComplete);
+            else displayPartial();
         };
         const stop=()=>{
             clearTicker();refreshReport.cancel();
@@ -1252,8 +1286,8 @@
                 if(error.code==='STALE_RANKING_SNAPSHOT'){
                     pendingSave=null;
                     refreshReport.updateSave(job.startedAt,'stale');
-                    pendingSync.add('scores');
-                    status.textContent='Saved ranking changed. Reading the latest snapshot.';
+                    status.textContent='Saved ranking changed.';
+                    await restoreCached(false,true,'stale');
                 }else status.textContent='Could not save locally. Check browser storage and try again.';
             }finally{
                 saveController=null;
@@ -1279,12 +1313,22 @@
         };
         quick.onclick=async()=>{
             if(isBusy()||worldBlocked()||!panel.isConnected||!quickReady()||!approved('quick'))return;
-            const source=lastComplete,version=++epoch;
-            controller=new AbortController();
-            const run=controller,signal=run.signal;
-            const active=()=>panel.isConnected&&version===epoch&&controller===run&&!signal.aborted;
-            const progress=name=>{if(active())status.textContent='Refreshing '+name+'…';};
+            const run=controller=new AbortController();
             notice('');updateActions();
+            try{await refreshSavedPlayers(run,++epoch,false);}
+            finally{
+                if(controller===run)controller=null;
+                if(panel.isConnected)updateActions();
+            }
+        };
+        // Full can still use its six scheduled exports on the verified saved
+        // roster. Share Quick's preflight, strict joins, writes and cancellation.
+        async function refreshSavedPlayers(run,version,fallback){
+            const source=lastComplete,signal=run.signal;
+            const active=()=>panel.isConnected&&version===epoch&&controller===run&&!signal.aborted;
+            const prefix=fallback?'Ranking incomplete. Quick Refresh · ':'';
+            const progress=name=>{if(active())status.textContent=prefix+'Refreshing '+name+'…';};
+            if(fallback){refreshReport.fallback();progress('saved players');}
             let committed=false;
             try{
                 if(needsPanelPace())await waitForPanelPace(signal);
@@ -1293,12 +1337,14 @@
                 }catch(error){
                     if(signal.aborted)throw error;
                     pendingSync.add('scores');
+                    if(fallback)throw error;
                     notice('Saved ranking changed or is unavailable. No hourly refresh used. '+error.message);
                     return;
                 }
+                aborted(signal);
                 if(!active()||!modeMatches())return;
                 worldPage(signal);
-                await claimWorldRefresh(signal,'quick');
+                if(!fallback)await claimWorldRefresh(signal,'quick');
                 const {rows,tribeRoster}=await collectPlayerScores(source.fullRows,{
                     signal,pace:()=>waitForPanelPace(signal),fetch:sharedFetch,url:currentURL,progress,strict:true
                 });
@@ -1337,11 +1383,8 @@
                     if(committed)showCollectionResult('Statistics saved.','Map save interrupted.');
                     else status.textContent=(signal.aborted?'Quick Refresh cancelled.':'Quick Refresh failed. '+error.message)+' Saved data unchanged.';
                 }
-            }finally{
-                if(controller===run)controller=null;
-                if(panel.isConnected)updateActions();
             }
-        };
+        }
         continentRefresh.onclick=async()=>{
             if(isBusy()||worldBlocked()||!panel.isConnected)return;
             if(EDITION.worldRefreshInterval&&!lastComplete){continentError='Load rankings first; their collection includes map data.';syncMapStatus();return;}
@@ -1379,6 +1422,7 @@
         todayRefresh.onclick=startToday;
         const startLoad=async()=>{
             if(isBusy()||worldBlocked()||!panel.isConnected||!approved('full'))return;
+            if(model?.partial&&lastComplete)install(lastComplete);
             const runEpoch=++epoch,runIncludeVillages=includeVillages.checked;notice(lastComplete?.saveNotice||'');refreshing=Boolean(lastComplete);
             const todayToken=++todayEpoch,todayValues=new Map();let todayFailed=false;setToday('loading');
             if(!lastComplete){model=null;render();snapshotInfo.hidden=true;}
@@ -1392,7 +1436,7 @@
                 if(needsPanelPace())await waitForPanelPace(signal);
                 const url=worldPage(signal);
                 if(EDITION.worldRefreshInterval)await claimWorldRefresh(signal,'full');
-                const options={url,includeVillages:runIncludeVillages,delay:requestDelay,concurrency:requestMaximum,fetch:sharedFetch,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,onFirstPage:({type,document:sourceDocument})=>{
+                const options={url,allowPartial:true,includeVillages:runIncludeVillages,delay:requestDelay,concurrency:requestMaximum,fetch:sharedFetch,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,onFirstPage:({type,document:sourceDocument})=>{
                     if(!active()||todayEpoch!==todayToken||todayFailed||!TYPES.includes(type)||!checkTodayContext())return;
                     try{todayValues.set(type,parsePersonalToday(sourceDocument,type));todayEnabled=true;updateToday();if(todayValues.size===TYPES.length)setToday('ready',pairPersonalToday(todayValues));}
                     catch(error){todayFailed=true;setToday('unavailable',null,error.message);}
@@ -1431,7 +1475,7 @@
                 const unavailable=scores.unavailable;rows=scores.rows;
                 aborted(runController.signal);if(!active())return;
                 const baseline=lastComplete?.complete&&lastComplete.includeVillages===runIncludeVillages?{rows:lastComplete.fullRows,loadedAt:lastComplete.loadedAt,includeVillages:runIncludeVillages,saved:lastComplete.saved,
-                    tribeSnapshot:lastComplete.tribeSnapshot?.loadedAt===lastComplete.loadedAt?lastComplete.tribeSnapshot:null}:null;
+                    tribeSnapshot:lastComplete.tribeSnapshot?.loadedAt===lastComplete.loadedAt?lastComplete.tribeSnapshot:lastComplete.fullTribeSnapshot??null}:null;
                 const loadedAt=Date.now(),prepared=prepare(rows,{complete:true,cached:false,loadedAt,saved:false,includeVillages:runIncludeVillages,previous:baseline,
                     tribeSnapshot:scores.tribeRoster?{loadedAt,roster:scores.tribeRoster}:null});
                 refreshReport.stage('saving');progressText='Saving complete ranking snapshot.';updateStatus();
@@ -1466,7 +1510,27 @@
                 showCollectionResult(`Complete: ${count}.`,mapNotice,
                     ` Loaded in ${elapsed()} (${requestDelay} ms interval; max ${requestMaximum} requests).${unavailable.length?' '+unavailable.join(' '):''}`);
             } catch(error) {
-                refreshReport.finish(error);clearTicker();refreshing=false;
+                clearTicker();refreshing=false;
+                if(error.code==='INCOMPLETE_RANKING'&&active()&&collectionStarts.has(runController.signal)){
+                    if(error.partial?.rows.length){
+                        partialResult={...error.partial,loadedAt:Date.now()};
+                        partialLabel.textContent='Partial · '+new Date(partialResult.loadedAt).toLocaleTimeString()+' · '+
+                            error.partial.gaps.map(gap=>CATEGORY_NAMES[gap.type]+' at offset '+gap.offset+
+                                ' · '+(gap.rank?'missing rank '+gap.rank:'1 missing record')).join(' / ')+' ';
+                        if(!lastComplete)displayPartial();
+                    }
+                    updateSnapshotInfo();
+                    if(quickReady()&&!serverPause.blocked()&&checkTodayContext()){
+                        await refreshSavedPlayers(runController,runEpoch,true);
+                        return;
+                    }
+                    if(partialResult){
+                        refreshReport.finish(error);
+                        status.textContent=lastComplete?'Ranking incomplete. Previous complete snapshot remains displayed.':'Partial results only. No complete ranking was saved.';
+                        return;
+                    }
+                }
+                refreshReport.finish(error);
                 if(panel.isConnected&&epoch===runEpoch){if(model&&!model.complete)model.stopped=true;updateSnapshotInfo();const retained=lastComplete?' Previous complete snapshot remains displayed.':model?' Incomplete preview remains displayed; no complete snapshot was saved.':' No ranking produced.';status.textContent=runController.signal.aborted?`Cancelled after ${elapsed()}.${retained}`:`No ranking produced after ${elapsed()}: ${error.message}.${retained}`;}
             } finally {clearTicker();if(panel.isConnected&&epoch===runEpoch&&todayEpoch===todayToken&&todayPhase==='loading')setToday('unavailable',null,'All current-day scores were not available from this load.');if(controller===runController)controller=null;updateActions();}
         };
@@ -1512,8 +1576,11 @@
         function showSnapshot(snapshot){
             const {rows:fullRows,quick,loadedAt,previous}=snapshot;
             const saved=snapshot.saved!==false,rows=quick?overlayScores(fullRows,quick.rows):fullRows;
+            // A Quick uses its own stored tribe roster. Keep the local Full roster
+            // only as the reference for the comparison with that newer reading.
             install(prepare(rows,{complete:true,cached:saved,loadedAt,saved,includeVillages:snapshot.includeVillages!==false,
-                previous,fullRows,statsLoadedAt:quick?.loadedAt,tribeSnapshot:snapshot.tribeSnapshot,saveNotice:snapshot.saveNotice}));
+                previous,fullRows,statsLoadedAt:quick?.loadedAt,saveNotice:snapshot.saveNotice,
+                tribeSnapshot:quick?null:snapshot.tribeSnapshot,fullTribeSnapshot:quick?snapshot.tribeSnapshot:null}));
             status.textContent=rows.length.toLocaleString()+(rows.length===1?' player':' players');
         }
         const restoreCached=async(startup=false,fromTab=false,cleanup=null)=>{
@@ -1521,9 +1588,10 @@
             const current=()=>panel.isConnected&&version===restoreVersion&&epoch===hydrationEpoch&&!controller;
             let requested=cleanup?lastComplete.includeVillages:includeVillages.checked;
             if(lastComplete){
-                const {includeVillages,rows,loadedAt,previous,saved,saveNotice,tribeSnapshot}=lastComplete;
+                const {includeVillages,fullRows,rows,loadedAt,statsLoadedAt,previous,saved,saveNotice,tribeSnapshot,fullTribeSnapshot}=lastComplete;
                 if(saved)unsavedRankings.delete(includeVillages);
-                else unsavedRankings.set(includeVillages,{includeVillages,rows,loadedAt,previous,saved,saveNotice,tribeSnapshot});
+                else unsavedRankings.set(includeVillages,{includeVillages,rows:fullRows,loadedAt,previous,saved,saveNotice,
+                    tribeSnapshot:fullTribeSnapshot??tribeSnapshot,quick:statsLoadedAt>loadedAt?{rows,loadedAt:statsLoadedAt}:null});
             }
             restoring=true;updateActions();
             try {
@@ -1541,13 +1609,27 @@
                 rankingReadError='';
                 // Scoped cleanup already invalidated this model before the read.
                 // A legacy notice still needs to refresh same-time comparisons.
-                let refreshHistory=cleanup==='legacy';
+                let refreshHistory=cleanup==='legacy'||cleanup==='stale';
                 const local=unsavedRankings.get(requested);
                 if(local&&(!saved||local.loadedAt>=saved.loadedAt)){
                     // Clearing retains the saved full, which can still be the
                     // reference for a more recent unsaved result.
                     if(saved&&!saved.previous&&local.previous?.saved!==false&&local.previous?.loadedAt<saved.loadedAt){
                         local.previous=null;refreshHistory=true;
+                    }
+                    // Another tab can run Quick against the last stored Full while
+                    // this panel has newer resource records that failed to save.
+                    // Keep the Full intact. Only statistics share the Quick date.
+                    const quick=saved?.quick;
+                    if(quick?.loadedAt>(local.quick?.loadedAt??local.loadedAt)){
+                        const ids=new Set(local.rows.map(row=>row.id));
+                        if(quick.rows.some(row=>ids.has(row.id)&&PLAYER_SNAPSHOT_SCORES.some(key=>validSnapshotScore(row[key])))){
+                            local.quick=quick;
+                            local.saveNotice='Resource records are not saved. Showing newer saved statistics for matching players.';
+                        }else{
+                            local.saveNotice='Resource records are not saved. The newer Quick Refresh had no matching scores.';
+                            refreshHistory=true;
+                        }
                     }
                     saved=local;
                 }else if(saved){
@@ -1695,7 +1777,7 @@
         let disposed=false;
         const dispose=()=>{
             if(disposed)return;
-            disposed=true;pendingSave=null;saveController?.abort();epoch++;todayEpoch++;
+            disposed=true;pendingSave=null;partialResult=null;saveController?.abort();epoch++;todayEpoch++;
             playerDetails.close();playerTools.dispose();tribeView.invalidate();daily.dispose();columns.close();dates.hide();stop();
             if(worldTimer!==null)window.clearTimeout(worldTimer);
             worldTimer=null;cancelRadius();tabs.close();serverPause.close();refreshReport.close();tableFit.close();stopToday?.();

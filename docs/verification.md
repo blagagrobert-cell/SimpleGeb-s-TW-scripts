@@ -516,3 +516,9 @@ The v0.14.6 reproduction started Quick or Map 100 ms after the final Today read 
 Offline checks covered an interrupted fetch, a stream failure and a stalled response. Only the affected file can repeat, once, at the existing pace. Tests also covered invalid UTF-8, HTTP errors, cancellation, server pauses and the existing short-page bound.
 
 Both editions passed mounted Full, Quick and map-only save recovery checks with synthetic game responses and IndexedDB. They preserved original times, previous records, tribe positions and the hourly deadline with zero retry requests. Separate cases covered repeated storage failures, a newer save in another tab and a failed map download during a server pause. The generated builds passed freshness, syntax and Library isolation checks. No live game session was used.
+
+## v0.14.8 incomplete rankings and saved statistics
+
+The reported scavenging page at offset 2275 had 24 of 25 records on both reads, followed by more records at 2300. Synthetic tests cover a complete replacement, complementary readings, a repeated gap and conflicting evidence. The screenshot establishes the missing row count. The reason for the missing record in the game remains unknown.
+
+Both standalone builds passed syntax and freshness checks. Mounted tests verify that an incomplete ranking leaves the saved Full intact, that switching views makes no game requests and that a first collection without a saved roster cannot run Quick. A matching roster allows statistics and map updates under the original hourly start. The checks include a navigation gap, cancellation, server pause, local save retry and reopening. The two-tab tests cover a newer saved Quick arriving while this panel holds a newer unsaved Full. All checks used local fixtures.

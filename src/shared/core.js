@@ -30,6 +30,8 @@
             const id = String(row.tribe.id);
             const tribe = tribes.get(id) || {...row.tribe, id, scavenge:0, loot:0, total:0, villages:0, members:0};
             for (const key of ['scavenge','loot','total','villages']) {
+                // A missing component in a partial view contributes only a lower bound.
+                if(row[key]===null&&row.pending?.[key]===true)continue;
                 const value = row[key];
                 if (!Number.isSafeInteger(value) || value < 0 || !Number.isSafeInteger(tribe[key] + value)) throw new Error('Tribe record sum exceeds the supported safe integer range.');
                 tribe[key] += value;
