@@ -213,7 +213,7 @@ for(const mode of ['refresh','refresh-today']){
             return get.call(this,key);
         });
         await action(panel,mode).onclick();
-        assert.deepEqual(starts.slice(0,3),[90,140,190]);
+        assert.deepEqual(starts.slice(0,3),[90,390,690]);
     });
 }
 

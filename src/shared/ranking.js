@@ -1,5 +1,5 @@
     async function loadRankings(options) {
-        const {url, fetch: fetchPage, parseHTML, signal, onProgress = () => {}, onPreview, onFirstPage, includeVillages = true, concurrency = 3, delay: requestedDelay = 300, clock = () => performance.now(), wait = pause} = options;
+        const {url, fetch: fetchPage, parseHTML, signal, onProgress = () => {}, onPreview, onFirstPage, includeVillages = true, concurrency = EDITION.maximumConcurrency, delay: requestedDelay = EDITION.minimumDelay, clock = () => performance.now(), wait = pause} = options;
         const delay=editionDelay(requestedDelay);
         if(!Number.isInteger(concurrency) || concurrency<1) throw new Error('Invalid ranking concurrency.');
         const controller=new AbortController(),runSignal=controller.signal;
@@ -29,8 +29,7 @@
         }
         const pageURL=(type,offset)=>gameURL(url,{screen:'ranking',mode:'in_a_day',type,offset});
         // All categories and lookahead pages share the start gate and response/body slots.
-        // Larger opt-in pools divide a bounded window across the selected sources.
-        const limit=Math.min(concurrency,EDITION.maximumConcurrency),lookaheadLimit=limit<=18?Math.min(limit,6):Math.ceil(limit/states.length),startQueue=[],outstanding=new Set();let starting=false,activeRequests=0;
+        const limit=Math.min(concurrency,EDITION.maximumConcurrency),startQueue=[],outstanding=new Set();let starting=false,activeRequests=0;
         function scheduleStart(ticket,start) {
             return new Promise((resolve,reject)=>{startQueue.push({ticket,start,resolve,reject});pump();});
         }
@@ -62,7 +61,7 @@
                     catch(error) {stop(error);throw error;}
                 }
             };
-            await Promise.allSettled(Array.from({length:Math.min(concurrency,3,states.length)},()=>worker()));
+            await Promise.allSettled(Array.from({length:Math.min(limit,states.length)},()=>worker()));
             if(failure) throw failure;
         }
         // Every probe and collection request shares the same spacing, timeout and cancellation.
@@ -220,7 +219,7 @@
                     // Bound lookahead by both a verified regular layout and the current count hint.
                     // Results are only consumed through the native chain below, in order.
                     if(state.regular && state.total !== null && limit>1) {
-                        for(let ahead=1;ahead<lookaheadLimit;ahead++) {
+                        for(let ahead=1;ahead<limit;ahead++) {
                             const page=offset/state.pageSize+ahead;
                             if(page>=state.total || page>=MAX_PAGES_PER_CATEGORY)break;
                             request(state,page*state.pageSize,false,true);

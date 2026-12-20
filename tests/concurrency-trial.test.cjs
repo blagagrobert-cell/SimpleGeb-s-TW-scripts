@@ -1,3 +1,4 @@
+const requestClock=require('./fixtures/request-clock.cjs');
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {JSDOM}=require('jsdom');
@@ -21,39 +22,40 @@ function server(lengths={scavenge:17,loot_res:17,loot_vil:17}){
 }
 async function until(predicate){for(let i=0;i<100&&!predicate();i++)await tick();assert.ok(predicate(),'expected scheduler state');}
 
-for(const concurrency of [18])test(`${concurrency} requested concurrency holds no more than eighteen bodies and preserves native-order complete results`,async()=>{
+test('a legacy request for eighteen slots holds three bodies and preserves native-order complete results',async()=>{
+ const concurrency=18;
  const s=server(),controller=new AbortController(),progress=[];
  const loading=loadRankings({url:base,concurrency,delay:100,fetch:s.fetch,parseHTML,signal:controller.signal,clock:s.clock,wait:s.wait,onProgress:p=>progress.push(p)});loading.catch(()=>{});
  try{
-  await until(()=>s.pending.length===18);assert.equal(s.active(),18);assert.equal(s.maximum(),18);
+  await until(()=>s.pending.length===3);assert.equal(s.active(),3);assert.equal(s.maximum(),3);
   const count=s.calls.length;await tick();await tick();assert.equal(s.calls.length,count,'headers alone must not release slots');
-  const before=progress.at(-1).categoryProgress.find(p=>p.type==='scavenge').pages;
-  s.pending.find(p=>p.type==='scavenge'&&p.offset===14).finish();await tick();
-  assert.equal(progress.at(-1).categoryProgress.find(p=>p.type==='scavenge').pages,before,'later page cannot be consumed before its native predecessor');
-  s.release();const rows=await loading;assert.equal(rows.length,17);assert.equal(s.active(),0);assert.equal(s.pending.length,0);assert.equal(s.maximum(),18);
-  assert.ok(s.calls.slice(1).every((c,i)=>c.time-s.calls[i].time>=100));assert.equal(new Set(s.calls.map(c=>c.type+':'+c.offset)).size,s.calls.length);
-  const expected=await loadRankings({url:base,concurrency:1,delay:0,parseHTML,fetch:async url=>({ok:true,url,text:async()=>page(new URL(url).searchParams.get('type'),Number(new URL(url).searchParams.get('offset')))})});assert.deepEqual(rows,expected);
+  assert.ok(progress.at(-1).categoryProgress.every(p=>p.pages<17),'held responses cannot count as complete');
+  s.release();const rows=await loading;assert.equal(rows.length,17);assert.equal(s.active(),0);assert.equal(s.pending.length,0);assert.equal(s.maximum(),3);
+  assert.ok(s.calls.slice(1).every((c,i)=>c.time-s.calls[i].time>=300));assert.equal(new Set(s.calls.map(c=>c.type+':'+c.offset)).size,s.calls.length);
+  const expected=await loadRankings({url:base,concurrency:1,...requestClock(),parseHTML,fetch:async url=>({ok:true,url,text:async()=>page(new URL(url).searchParams.get('type'),Number(new URL(url).searchParams.get('offset')))})});assert.deepEqual(rows,expected);
  }finally{controller.abort();await loading.catch(()=>{});}
 });
 
-test('eighteen global slots bound a lone remaining source to six pages including five ahead',async()=>{
+test('a lone remaining source can only look two pages ahead even with a legacy cap',async()=>{
  const s=server({scavenge:17,loot_res:1,loot_vil:1}),controller=new AbortController();
  const loading=loadRankings({url:base,concurrency:18,delay:100,fetch:s.fetch,parseHTML,signal:controller.signal,clock:s.clock,wait:s.wait});loading.catch(()=>{});
  try{
-  await until(()=>s.pending.length>=6);await tick();
-  assert.deepEqual(s.pending.map(p=>p.offset).sort((a,b)=>a-b),[9,10,11,12,13,14],'at most five pages ahead of the blocked native page can be requested');
-  s.pending.find(p=>p.offset===9).finish();await until(()=>s.pending.some(p=>p.offset===15));await tick();
-  assert.deepEqual(s.pending.map(p=>p.offset).sort((a,b)=>a-b),[10,11,12,13,14,15]);assert.equal(s.maximum(),6);
+  await until(()=>s.pending.length>=3);await tick();
+  assert.deepEqual(s.pending.map(p=>p.offset).sort((a,b)=>a-b),[9,10,11],'at most two pages ahead of the blocked native page can be requested');
+  s.pending.find(p=>p.offset===11).finish();await tick();
+  assert.ok(!s.pending.some(p=>p.offset===12),'an early response cannot advance the native window');
+  s.pending.find(p=>p.offset===9).finish();await until(()=>s.pending.some(p=>p.offset===12));await tick();
+  assert.deepEqual(s.pending.map(p=>p.offset).sort((a,b)=>a-b),[10,12]);assert.equal(s.maximum(),3);
   s.release();assert.equal((await loading).length,17);assert.equal(s.active(),0);
  }finally{controller.abort();await loading.catch(()=>{});}
 });
 
-for(const action of ['cancel','failure'])test(`${action} drains all eighteen response bodies without later starts`,async()=>{
+for(const action of ['cancel','failure'])test(`${action} drains all three response bodies without later starts`,async()=>{
  const s=server(),controller=new AbortController();
  const loading=loadRankings({url:base,concurrency:18,delay:100,fetch:s.fetch,parseHTML,signal:controller.signal,clock:s.clock,wait:s.wait});
  const rejected=assert.rejects(loading,action==='failure'?/original failure/:/cancel/i);
  try{
-  await until(()=>s.pending.length===18);if(action==='cancel')controller.abort();else s.pending[17].finish(Error('original failure'));
+  await until(()=>s.pending.length===3);if(action==='cancel')controller.abort();else s.pending.at(-1).finish(Error('original failure'));
   await rejected;assert.equal(s.active(),0);assert.equal(s.pending.length,0);const count=s.calls.length;await tick();assert.equal(s.calls.length,count);
  }finally{controller.abort();await loading.catch(()=>{});}
 });

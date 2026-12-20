@@ -14,25 +14,25 @@ test('Library opening is local-only, ignores development preferences and retains
  try{
   dom.window.game_data={world:'zz1',player:{id:1,ally:0}};
   dom.window.indexedDB=new IDBFactory();dom.window.confirm=()=>true;
-  dom.window.localStorage.setItem('sg-combined-records:settings:v1:https://zz1.tribalwars.works:zz1',JSON.stringify({version:1,pageSize:25,view:'players',tribeOnly:false,selectedTribe:'',includeVillages:true,requestDelay:25,requestMaximum:64}));
+  dom.window.localStorage.setItem('sg-combined-records:settings:v1:https://zz1.tribalwars.works:zz1',JSON.stringify({version:1,pageSize:25,view:'players',tribeOnly:false,selectedTribe:'',includeVillages:false,requestDelay:25,requestMaximum:64}));
   dom.window.fetch=()=>{throw Error('Opening candidate must not read any page');};
   source.mount(dom.window,{read:async()=>null,write:async()=>{}},async options=>{worldCalls++;captured=options;return [];},async()=>{todayCalls++;return {total:20,loot:10,scavenge:10,villages:10,date:'2026-12-03',time:'12:00:00'};});
   await tick();const panel=dom.window.document.getElementById('sg-combined-records');
   assert.equal(todayCalls,0);assert.equal(worldCalls,0);assert.equal(panel.querySelector('[data-action="update"]'),null);
-  assert.deepEqual([...panel.querySelector('[data-field="request-interval"]').options].map(o=>o.value),['300','100','50','25']);
-  assert.deepEqual([...panel.querySelector('[data-field="maximum-requests"]').options].map(o=>o.value),['64','32','18','6','3']);
-  assert.equal(panel.querySelector('[data-field="request-interval"]').value,'50');assert.equal(panel.querySelector('[data-field="maximum-requests"]').value,'32');
+  assert.equal(panel.querySelector('[data-field="include-villages"]').checked,true);
+  assert.equal(panel.querySelector('[data-field="request-interval"],[data-field="maximum-requests"]'),null);
+  assert.equal(panel.querySelector('[data-role="settings"] [data-role="request-limits"]').textContent,'300 ms between requests · 3 simultaneous requests max.');
   panel.querySelector('[data-action="refresh-today"]').click();await tick();assert.equal(todayCalls,1);
   for(let i=0;i<30&&panel.querySelector('[data-action="load"]').disabled;i++)await tick();
-  panel.querySelector('[data-action="load"]').click();for(let i=0;i<30&&!worldCalls;i++)await tick();assert.equal(worldCalls,1);assert.equal(captured.delay,50);assert.equal(captured.concurrency,32);
+  panel.querySelector('[data-action="load"]').click();for(let i=0;i<30&&!worldCalls;i++)await tick();assert.equal(worldCalls,1);assert.equal(captured.delay,300);assert.equal(captured.concurrency,3);
  }finally{dom.window.close();}
 });
-test('actual Library Today reader clamps direct fast callers to the fastest configured interval and reads same-origin pages',async()=>{
+test('actual Library Today reader clamps direct fast callers to 300 ms and reads same-origin pages',async()=>{
  let now=0;const starts=[];
  const result=await source.loadPersonalToday({url:base,delay:0,clock:()=>now,wait:async ms=>{now+=ms;},parseHTML:text=>new JSDOM(text).window.document,fetch:async(url,options)=>{
   assert.equal(new URL(url).origin,new URL(base).origin);assert.equal(options.credentials,'same-origin');starts.push(now);return {ok:true,url,text:async()=>html(new URL(url).searchParams.get('type'))};
  }});
- assert.deepEqual(starts,[0,25,50]);assert.equal(result.total,20);
+ assert.deepEqual(starts,[0,300,600]);assert.equal(result.total,20);
 });
 test('Library reader rejects invalid intervals instead of bypassing the configured interval floor',async()=>{
  for(const delay of [NaN,Infinity,-1])for(const reader of [source.loadRankings,source.loadPersonalToday])await assert.rejects(reader({url:base,delay}),/Invalid request interval/);
@@ -59,8 +59,8 @@ test('actual Library ranking pool clamps fast direct callers and preserves compl
    while(events[0]?.time===now)events.shift().resolve();
   }
   await loading;if(error)throw error;
-  assert.equal(peak,Math.min(concurrency,64));assert.equal(active,0);assert.ok(starts.slice(1).every((time,i)=>time-starts[i]>=Math.max(delay,25)));assert.equal(value.length,2500);
+  assert.equal(peak,Math.min(concurrency,3));assert.equal(active,0);assert.ok(starts.slice(1).every((time,i)=>time-starts[i]>=Math.max(delay,300)));assert.equal(value.length,2500);
   return value;
  }
- assert.deepEqual(await run(128,0),await run(32,50));
+ assert.deepEqual(await run(128,0),await run(2,450));
 });

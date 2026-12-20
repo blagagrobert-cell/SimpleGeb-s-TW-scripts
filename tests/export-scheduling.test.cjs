@@ -15,7 +15,12 @@ async function fixture(t,fetch){
  t.after(()=>w.close());
  w.indexedDB=new IDBFactory();
  w.confirm=()=>true;
- w.fetch=fetch;
+ // Advance only short pacing waits. Leave the hourly gate's timers untouched.
+ let now=0;
+ const starts=[],schedule=w.setTimeout.bind(w);
+ Object.defineProperty(w.performance,'now',{value:()=>now});
+ w.setTimeout=(fn,ms,...args)=>ms<=300?schedule(()=>{now+=ms;fn(...args);},0):schedule(fn,ms,...args);
+ w.fetch=(...args)=>{starts.push(now);return fetch(...args);};
  const cache=library.createRankingCache(w);
  await cache.write(base,[row],old,{complete:true});
  library.mount(w,cache,async()=>[{...row,loot:50,total:60}]);
@@ -23,11 +28,7 @@ async function fixture(t,fetch){
  const action=name=>panel.querySelector('[data-action="'+name+'"]');
  for(let i=0;i<200&&action('quick-refresh').disabled;i++)await new Promise(r=>setImmediate(r));
  assert.equal(action('quick-refresh').disabled,false);
- for(const [name,value] of [['maximum-requests','3'],['request-interval','25']]){
-  const field=panel.querySelector('[data-field="'+name+'"]');
-  field.value=value;field.dispatchEvent(new w.Event('change'));
- }
- return {cache,action,status:()=>panel.querySelector('[role=status]').textContent};
+ return {cache,action,starts,status:()=>panel.querySelector('[role=status]').textContent};
 }
 
 for(const mode of ['refresh','quick-refresh'])for(const status of [401,403,429,503]){
@@ -44,6 +45,7 @@ for(const mode of ['refresh','quick-refresh'])for(const status of [401,403,429,5
   });
   await ui.action(mode).onclick();
   assert.deepEqual(calls,['/map/player.txt','/map/kill_att.txt']);
+  assert.deepEqual(ui.starts,[0,300]);
   assert.equal(request.aborted,true);
   assert.equal(closed,1);
   assert.match(ui.status(),new RegExp(String(status)));
@@ -63,12 +65,13 @@ test('ordinary rejected exports release their bodies before the next read and do
   const status=signals.length%2===1?404:200;
   return {url,status,ok:status===200,headers:new Headers({'Content-Type':'text/html'}),
    body:{cancel:async()=>{
-    // Outlast the selected start interval to distinguish header-only rejection from release.
+    // Outlast the simulated start interval to distinguish header-only rejection from release.
     await new Promise(resolve=>setTimeout(resolve,35));active--;cancelled++;
    }}};
  });
  await ui.action('refresh').onclick();
  assert.equal(signals.length,6);
+ assert.deepEqual(ui.starts,[0,300,600,900,1200,1500]);
  assert.ok(signals.every(signal=>signal.aborted));
  assert.equal(cancelled,6);
  assert.equal(active,0);

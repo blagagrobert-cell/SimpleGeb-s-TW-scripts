@@ -23,27 +23,36 @@ function server(){
 }
 async function until(predicate,describe=()=>null){for(let i=0;i<200&&!predicate();i++)await tick();assert.ok(predicate(),'expected extended scheduler state '+JSON.stringify(describe()));}
 let serial;
-function expected(){return serial||=loadRankings({url:base,concurrency:1,delay:0,parseHTML,fetch:async url=>({ok:true,url,text:async()=>page(new URL(url).searchParams.get('type'),Number(new URL(url).searchParams.get('offset')))})});}
+function expected(){
+ if(!serial){
+  const s=server();s.release();
+  serial=loadRankings({url:base,concurrency:1,delay:300,...s,parseHTML});
+ }
+ return serial;
+}
 
-for(const [concurrency,delay] of [[32,50],[64,25],[999,25]])test(`${concurrency} requested slots at ${delay} ms retains capped held bodies and complete ordered results`,async()=>{
- const cap=Math.min(concurrency,64),s=server(),control=new AbortController();
+for(const [concurrency,delay] of [[32,50],[2,450],[999,0]])test(`${concurrency} requested slots at ${delay} ms retains capped held bodies and complete ordered results`,async()=>{
+ const cap=Math.min(concurrency,3),s=server(),control=new AbortController();
  const loading=loadRankings({url:base,concurrency,delay,...s,parseHTML,signal:control.signal});loading.catch(()=>{});
  try{
   await until(()=>s.pending.length===cap,()=>({pending:s.pending.map(p=>p.type+':'+p.offset),calls:s.calls.length}));assert.equal(s.active(),cap);assert.equal(s.maximum(),cap);
   const count=s.calls.length;await tick();assert.equal(s.calls.length,count,'unread bodies retain every slot');
-  for(const type of types)assert.ok(s.pending.filter(p=>p.type===type).length<=Math.ceil(cap/3),'source prefetch window stays bounded');
+  for(const type of types){
+   const held=s.pending.filter(p=>p.type===type).map(p=>p.offset);
+   if(held.length)assert.ok(Math.max(...held)-Math.min(...held)<cap,'source prefetch window stays bounded');
+  }
   s.release();const rows=await loading;assert.deepEqual(rows,await expected());assert.equal(rows.length,97);assert.equal(s.active(),0);assert.equal(s.pending.length,0);assert.equal(s.maximum(),cap);
-  assert.ok(s.calls.slice(1).every((c,i)=>c.time-s.calls[i].time>=delay));assert.equal(new Set(s.calls.map(c=>c.type+':'+c.offset)).size,s.calls.length);
+  assert.ok(s.calls.slice(1).every((c,i)=>c.time-s.calls[i].time>=Math.max(300,delay)));assert.equal(new Set(s.calls.map(c=>c.type+':'+c.offset)).size,s.calls.length);
  }finally{control.abort();await loading.catch(()=>{});}
 });
 
-for(const action of ['cancel','failure'])test(`${action} drains all 64 held bodies and prevents subsequent starts`,async()=>{
+for(const action of ['cancel','failure'])test(`${action} drains all three held bodies and prevents subsequent starts`,async()=>{
  const s=server(),control=new AbortController();
  const loading=loadRankings({url:base,concurrency:64,delay:25,...s,parseHTML,signal:control.signal});
  const rejected=assert.rejects(loading,action==='failure'?/original failure/:/cancel/i);
  rejected.catch(()=>{});
  try{
-  await until(()=>s.pending.length===64);if(action==='cancel')control.abort();else s.pending.at(-1).finish(Error('original failure'));
+  await until(()=>s.pending.length===3);if(action==='cancel')control.abort();else s.pending.at(-1).finish(Error('original failure'));
   await rejected;assert.equal(s.active(),0);assert.equal(s.pending.length,0);const count=s.calls.length;await tick();assert.equal(s.calls.length,count);
  }finally{control.abort();await loading.catch(()=>{});}
 });

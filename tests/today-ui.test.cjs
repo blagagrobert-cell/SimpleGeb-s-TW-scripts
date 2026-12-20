@@ -92,7 +92,6 @@ test('main, continent and personal job handoff preserves the global 300 ms start
  w.fetch=async url=>{starts.push(now);urls.push(url);return mockResponse(url);};
  mount(w,{read:async()=>null,write:async()=>{}},async options=>{await options.fetch(base+'&type=scavenge');now+=100;return [row];},options=>source.loadPersonalToday({...options,wait:async ms=>{now+=ms;}}));
  const panel=w.document.querySelector('section');
- const interval=panel.querySelector('[data-field="request-interval"]');interval.value='300';interval.dispatchEvent(new w.Event('change'));
  try{
   await panel.querySelector('[data-action="load"]').onclick();
   assert.ok(panel.querySelector('[data-field="continent"] option[value="55"]'),'successful map load adds K55');

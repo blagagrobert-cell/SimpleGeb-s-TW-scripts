@@ -1,5 +1,7 @@
 # Loading performance investigation — 2026-12-02
 
+**Historical measurements.** v0.14.5 fixes the interval at 300 ms and caps in-flight requests at three. The interval benchmark now checks that requesting the old 25 ms and 64 slots produces the same timings and results as the fixed limits.
+
 The reported active-tab runs took 164.4 seconds without village counts and 250.1 seconds with them. Those are different workloads. They do not establish which version introduced a regression, and the extra live waiting time has not been reproduced offline.
 
 ## Evidence
@@ -75,7 +77,7 @@ Every paired scenario asserts equal complete-output hashes and request counts (4
 node tools/benchmark-interval.cjs
 ```
 
-For a live comparison, use full Refresh at 300 ms and then at 100 ms on the same world with the same village-count setting. The completion line records the elapsed time and captured interval. Cached startup is not comparable to a fresh load, and server conditions or changing source sizes can affect the result. No live account performance measurement was collected for this release.
+No live account performance measurement was collected for that release. The earlier speed controls are no longer available.
 
 ## Concurrent request trial in v0.9.3
 

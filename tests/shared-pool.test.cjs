@@ -1,3 +1,4 @@
+const requestClock=require('./fixtures/request-clock.cjs');
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {JSDOM}=require('jsdom');
@@ -95,7 +96,7 @@ for(const action of ['failure','cancel','timeout'])test(`${action} during specul
 
 test('a positive native next link rechecks a formerly empty boundary and follows growth beyond the count hint',async()=>{
  let length=9,grown=false;const calls=[],progress=[];
- const rows=await loadRankings({url:base,delay:0,parseHTML,fetch:async url=>{
+ const rows=await loadRankings({url:base,...requestClock(),parseHTML,fetch:async url=>{
   const u=new URL(url),type=u.searchParams.get('type'),offset=Number(u.searchParams.get('offset'));calls.push(type+':'+offset);
   return {ok:true,url,text:async()=>type==='scavenge'?page(type,offset,length,{next:offset<length?offset+1:null}):page(type,offset,1)};
  },onProgress:p=>{progress.push(p);if(p.phase==='load'&&p.type==='scavenge'&&!grown){assert.equal(p.totalPages,9);length=11;grown=true;}}});
@@ -106,7 +107,7 @@ test('a positive native next link rechecks a formerly empty boundary and follows
 
 for(const defect of ['clamp','duplicate','gap'])test(`a ${defect} on a prefetched page prevents a complete ranking`,async()=>{
  let damaged=false;
- await assert.rejects(loadRankings({url:base,delay:0,parseHTML,fetch:async url=>{
+ await assert.rejects(loadRankings({url:base,...requestClock(),parseHTML,fetch:async url=>{
   const u=new URL(url),type=u.searchParams.get('type'),offset=Number(u.searchParams.get('offset'));
   let html=page(type,offset,type==='scavenge'?17:1);
   if(type==='scavenge'&&offset===5){damaged=true;html=defect==='clamp'?page(type,4,5):page(type,offset,17,defect==='duplicate'?{id:5}:{next:7});}

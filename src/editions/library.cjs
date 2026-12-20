@@ -1,23 +1,8 @@
 module.exports={
   "output": "scripts/library/combined-records.js",
   "profile": {
-    "maximumConcurrency": 64,
-    "minimumDelay": 25,
-    "defaultDelay": 50,
-    "defaultConcurrency": 32,
-    "delayOptions": [
-      300,
-      100,
-      50,
-      25
-    ],
-    "concurrencyOptions": [
-      64,
-      32,
-      18,
-      6,
-      3
-    ],
+    "maximumConcurrency": 3,
+    "minimumDelay": 300,
     "settingsNamespace": "sg-combined-records:library-settings:v1",
     "worldRefreshInterval": 3600000
   },
@@ -56,5 +41,5 @@ module.exports={
     "src/shared/exports.js",
     "src/entries/library.js"
   ],
-  "header": "UNAPPROVED Script Library acceptance candidate.\n * Configurable review profile: default 50 ms/32 requests; minimum 25 ms/maximum 64; not approved limits.\n * Same-origin ranking reads only. Today reads require an explicit button press."
+  "header": "UNAPPROVED Script Library acceptance candidate.\n * Same-origin game reads cover rankings, personal scores and public map exports.\n * At least 300 ms between starts, up to 3 concurrent requests. Limits pending review.\n * Refresh today is manual and independent of the hourly world cooldown. Visible scores can update locally.\n * No automatic game actions. Records may come from different days."
 };

@@ -1,4 +1,4 @@
-// Offline comparison of actual readers at 300/100 ms and caps of 3/6/18. No HTTP requests.
+// Offline comparison of fixed limits and legacy caller requests. No HTTP requests.
 // The event clock models response-body latency, not CPU/rendering time.
 const assert=require('node:assert/strict');
 const {resolve}=require('node:path');
@@ -55,9 +55,10 @@ async function run(workload,interval,latency,concurrency=3) {
    for(const event of live)if(event.time===now)event.finish();
   }
   await loading;if(error)throw error;
-  assert.ok(starts.slice(1).every((entry,i)=>entry.time-starts[i].time>=interval),'actual starts must retain the selected interval');
-  assert.ok(maxActive<=concurrency,'response bodies must retain the selected concurrency cap');assert.equal(active,0);
-  if(workload==='ranking')assert.equal(maxActive,Math.min(concurrency,Math.ceil(latency/interval)),'selected capacity must be exercised when the simulated latency requires it');
+  const spacing=Math.max(300,interval),cap=Math.min(3,concurrency);
+  assert.ok(starts.slice(1).every((entry,i)=>entry.time-starts[i].time>=spacing),'actual starts must retain the minimum interval');
+  assert.ok(maxActive<=cap,'response bodies must retain the concurrency cap');assert.equal(active,0);
+  if(workload==='ranking')assert.equal(maxActive,Math.min(cap,Math.ceil(latency/spacing)),'available capacity must be exercised when the simulated latency requires it');
   const keys=starts.map(entry=>entry.type+':'+entry.requested);
   assert.equal(new Set(keys).size,keys.length,'no duplicate source requests');
   assert.equal(starts.length,workload==='ranking'?405:3);
@@ -68,21 +69,15 @@ async function run(workload,interval,latency,concurrency=3) {
 }
 
 (async()=>{
- let rankingHash;
- for(const interval of [100,300])for(const latency of [120,600,900,1500,2400]) {
-  const cap3=await run('ranking',interval,latency,3),cap6=await run('ranking',interval,latency,6),cap18=await run('ranking',interval,latency,18);
-  rankingHash??=cap3.hash;
-  for(const result of [cap3,cap6,cap18]) {
-   assert.equal(result.hash,rankingHash,'complete output must match across every ranking scenario');
-   assert.equal(result.requests,cap3.requests);
+ for(const workload of ['ranking','today']){
+  let referenceHash;
+  for(const latency of [120,600,900,1500,2400]){
+   const fixed=await run(workload,300,latency);
+   const legacy=await run(workload,25,latency,64);
+   assert.deepEqual(legacy,fixed,'legacy fast options must not change scheduling or results');
+   referenceHash??=fixed.hash;
+   assert.equal(fixed.hash,referenceHash,'latency must not alter complete results');
+   console.log(JSON.stringify({workload,intervalMs:300,cap:3,responseBodyMs:latency,...fixed}));
   }
-  const comparison=(before,after)=>({savedSeconds:Number((before.seconds-after.seconds).toFixed(3)),reductionPercent:Number(((before.seconds-after.seconds)/before.seconds*100).toFixed(2))});
-  console.log(JSON.stringify({workload:'ranking',intervalMs:interval,responseBodyMs:latency,cap3,cap6,cap18,cap6Vs3:comparison(cap3,cap6),cap18Vs6:comparison(cap6,cap18),cap18Vs3:comparison(cap3,cap18)}));
- }
- for(const workload of ['today'])for(const latency of [120,600,900,1500,2400]) {
-  const ms300=await run(workload,300,latency),ms100=await run(workload,100,latency);
-  assert.equal(ms300.hash,ms100.hash,'complete output must match at both intervals');
-  assert.equal(ms300.requests,ms100.requests);
-  console.log(JSON.stringify({workload,responseBodyMs:latency,ms300,ms100,savedSeconds:Number((ms300.seconds-ms100.seconds).toFixed(3)),reductionPercent:Number(((ms300.seconds-ms100.seconds)/ms300.seconds*100).toFixed(2))}));
  }
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -230,7 +230,7 @@
         return Object.defineProperty(row,'serverTimes',{value:serverTimes});
     }
     async function loadPersonalToday(options) {
-        const {url,fetch:fetchPage,parseHTML,signal,initialValues,clock=()=>performance.now(),wait=pause,delay:requestedDelay=300}=options;
+        const {url,fetch:fetchPage,parseHTML,signal,initialValues,clock=()=>performance.now(),wait=pause,delay:requestedDelay=EDITION.minimumDelay}=options;
         const delay=editionDelay(requestedDelay);
         aborted(signal);
         if(initialValues!==undefined&&!(initialValues instanceof Map))throw new Error('Invalid initial personal today values.');

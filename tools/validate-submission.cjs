@@ -9,11 +9,26 @@ const manifestPath=path.join(packet,'candidate.json');
 const args=process.argv.slice(2);assert.ok(args.length===0 || args.length===2&&args[0]==='--artifact','Usage: node tools/validate-submission.cjs [--artifact path]');
 let artifactPath,expected;
 const started=performance.now(),cpuStart=process.cpuUsage(),log=[],cases=[];
-const report={schema:'combined-daily-records-offline-validation/v1',candidateManifest:path.relative(root,manifestPath),artifact:{},environment:{node:process.version,platform:process.platform,arch:process.arch,jsdom:require('jsdom/package.json').version,fakeIndexedDB:JSON.parse(fs.readFileSync(path.join(root,'node_modules/fake-indexeddb/package.json'),'utf8')).version},command:'node tools/validate-submission.cjs'+(args.length?' --artifact '+args[1]:''),scope:'OFFLINE synthetic integration; no real game/server/browser compatibility claim',cases,limitations:['This tool does not read or assess Beta zz1 in-game rules; see submission requirements for separately recorded review.','No authenticated game access or live requests; no live performance, language/world compatibility, permission or approval verified.','Synthetic HTML, fake-indexeddb and jsdom are controlled substitutes, not a real browser/game.','Configurable 25–300 ms intervals and 3–64 maximum requests, defaulting to 50 ms/32, are unapproved candidate settings for review.','Virtual pacing excludes wall-clock network time; offline process elapsed/CPU measurements are separate.']};
+const report={schema:'combined-daily-records-offline-validation/v1',candidateManifest:path.relative(root,manifestPath),artifact:{},environment:{node:process.version,platform:process.platform,arch:process.arch,jsdom:require('jsdom/package.json').version,fakeIndexedDB:JSON.parse(fs.readFileSync(path.join(root,'node_modules/fake-indexeddb/package.json'),'utf8')).version},command:'node tools/validate-submission.cjs'+(args.length?' --artifact '+args[1]:''),scope:'OFFLINE synthetic integration; no real game/server/browser compatibility claim',cases,limitations:['This tool does not read or assess Beta zz1 in-game rules; see submission requirements for separately recorded review.','No authenticated game access or live requests; no live performance, language/world compatibility, permission or approval verified.','Synthetic HTML, fake-indexeddb and jsdom are controlled substitutes, not a real browser/game.','Fixed 300 ms start spacing and a maximum of three simultaneous requests are candidate safeguards pending review. Independent Refresh today also awaits guidance.','Virtual pacing excludes wall-clock network time; offline process elapsed/CPU measurements are separate.']};
 function say(value){log.push(value);console.log(value);}
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 async function until(check){for(let i=0;i<2000;i++){if(check())return;await tick();}assert.fail('UI did not settle within 2000 event-loop turns');}
 async function check(name,run){const start=performance.now();const evidence=await run();cases.push({name,status:'passed',offlineElapsedMs:Math.round(performance.now()-start),...evidence});say('PASS '+name);}
+const intervalMs=300,requestCap=3;
+function minimumSpacing(starts){
+ assert.ok(starts.length>1);
+ return Math.min(...starts.slice(1).map((time,i)=>time-starts[i]));
+}
+// Record the panel's own monotonic start timestamp. Sampling again inside the
+// fetch stub could include variable setup time or a pause by the test runner.
+function observePanelStarts(w){
+ const now=w.performance.now.bind(w.performance),starts=[];
+ let last;
+ w.performance.now=()=>{last=now();return last;};
+ const fetch=w.fetch;
+ w.fetch=(...args)=>{starts.push(last);return fetch(...args);};
+ return starts;
+}
 const base='https://synthetic-world.invalid/game.php?village=88&screen=ranking&mode=in_a_day',types=['scavenge','loot_res','loot_vil'],players=3350,pages=134;
 function ownHTML(type,time='0:08:43',date='03/12/2026') {return `<select>${types.map(t=>`<option value="${t}"${t===type?' selected':''}>${t}</option>`).join('')}</select><p>My score today: <b>${{scavenge:123,loot_res:456,loot_vil:7}[type]}</b></p><table id="in_a_day_ranking_table"><tr>${'<th>x</th>'.repeat(5)}</tr></table><span id="serverDate">${date}</span><span id="serverTime">${time}</span>`;}
 function rankingHTML(type,offset){
@@ -86,6 +101,7 @@ async function checkPlayerScores(source,worldExports){
    return {ok:true,status:200,url,text:async()=>body};
   };
   try{
+   const starts=observePanelStarts(win);
    const cache=source.createRankingCache(win);
    if(!restoring)await cache.write(base,previous,Date.now()-3600000,{complete:true,includeVillages:true});
    source.mount(win);
@@ -95,10 +111,9 @@ async function checkPlayerScores(source,worldExports){
     const refresh=panel.querySelector('[data-action="refresh"]');
     await until(()=>!refresh.disabled);
     assert.equal(requests.length,0);
-    refresh.click();
-    // Let the real panel pace the three category pages and six export requests.
-    const deadline=Date.now()+5000;
-    while(!panel.querySelector('[data-action="cancel"]').hidden&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,10));
+    // Await the real Full action, including the map tail and the final save.
+    await refresh.onclick();
+    assert.ok(minimumSpacing(starts.slice(types.length-1))>=intervalMs,'Full must pace every export from the last ranking start');
     assert.ok(panel.querySelector('[data-action="cancel"]').hidden,'map export work must have settled');
     assert.equal(mapProgress?.cancellable,true);
     assert.match(mapProgress.status,/Ranking saved.*Updating the map/i);
@@ -295,6 +310,7 @@ async function checkPlayerScores(source,worldExports){
    quickPaths.push(route.pathname);
    return {ok:true,status:200,url,text:async()=>exportsByPath[route.pathname]};
   };
+  const starts=observePanelStarts(w);
   const cache=source.createRankingCache(w);
   for(const days of [30,7,1,0]){
    const samples=previous.map(row=>({...row,points:days+5}));
@@ -314,6 +330,7 @@ async function checkPlayerScores(source,worldExports){
   assert.equal(quickPaths.length,0);
   await quick.onclick();
   assert.deepEqual(quickPaths,worldExports);
+  assert.ok(minimumSpacing(starts)>=intervalMs,'Quick must pace every export, including the village map');
   assert.equal((await cache.read(base)).loadedAt,stamp);
   assert.equal((await cache.read(base)).rows[0].points,5);
   assert.equal((await cache.read(base)).quick.rows[0].points,0);
@@ -354,7 +371,7 @@ async function checkPlayerScores(source,worldExports){
   assert.deepEqual(quickPaths,worldExports,'comparisons and cleanup are local');
  }finally{w.close();}
  return {rankingPages:3,worldExports,requestsOnRestore:0,scoresByPlayerId:scoreKeys,changesComparedWithPriorSnapshot:true,
-  quickRefreshExports:quickPaths.length,quickPreservesFullSnapshot:true,quickBlocksAllWorldActions:true,localHistoryPeriods:['24h','7d','30d','full'],
+  quickRefreshExports:quickPaths.length,fullAndQuickExportSpacingVerifiedMs:intervalMs,quickPreservesFullSnapshot:true,quickBlocksAllWorldActions:true,localHistoryPeriods:['24h','7d','30d','full'],
   declinedRefreshUsesNoAdmission:true,coverageAndHistorySummary:true,cleanupPreservesQuickFullAndCooldown:true,
   panelTitleVerified:true,columnVisibility:true,collapsibleToday:true,tribePerformance:true,tribeRosterMoves:true,tribeSameMembers:true,tribeVillageOwnership:true,
   starsInRankCell:true,historyPointChange:true,comparisonPointChange:true,
@@ -375,6 +392,14 @@ async function main(){
  for(const mod of ['node:http','node:https'])for(const method of ['request','get'])require(mod)[method]=()=>{blockedNetwork++;throw Error('Real network forbidden in offline validator');};
  assert.equal(candidate.version,version);
  assert.equal(candidate.name,'Tribal Chronicle');
+ const profile=candidate.requestProfile;
+ assert.equal(profile.defaultStartIntervalMs,intervalMs);
+ assert.equal(profile.defaultConcurrentRequests,requestCap);
+ assert.deepEqual(profile.startIntervalOptionsMs,[intervalMs]);
+ assert.deepEqual(profile.concurrencyOptions,[requestCap]);
+ assert.equal(profile.minimumStartIntervalMs,intervalMs);
+ assert.equal(profile.maximumConcurrentRequests,requestCap);
+ assert.equal(profile.worldCollectionIntervalMs,3600000);
  assert.ok(artifact.startsWith('/* Simple Geb — Tribal Chronicle v'+version+'\n'));
  await check('frozen artifact identity and external updater exclusion',async()=>{assert.match(artifact,/UNAPPROVED/);assert.doesNotMatch(artifact,/api\.github|cdn\.jsdelivr|UPDATE_LAUNCH|LATEST_LAUNCH|updateLaunch|createElement\(['"]script/);return {sha256:expected,externalHostAndUpdaterSignaturesAbsent:true};});
  await check('actual Library hourly world admission persists and serializes tabs',async()=>{
@@ -468,7 +493,7 @@ async function main(){
   const defects={notice:/Unsupported ranking row/i,empty:/Incomplete ranking/i,'tied probe':/Incomplete ranking.*probe offset=8/i,'invalid offset':/Invalid ranking navigation offset/i,'rank gap':/ranking.*(gap|position)/i};
   for(const [defect,message] of Object.entries(defects)){
    const sim=scheduler(),offsets=[];
-   const job=source.loadRankings({url:base,includeVillages:false,delay:50,concurrency:32,clock:sim.clock,wait:sim.wait,parseHTML,fetch:async url=>{
+   const job=source.loadRankings({url:base,includeVillages:false,clock:sim.clock,wait:sim.wait,parseHTML,fetch:async url=>{
     const params=new URL(url).searchParams,type=params.get('type'),offset=Number(params.get('offset'));
     if(type==='scavenge')offsets.push(offset);
     let issue=null;
@@ -508,17 +533,23 @@ async function main(){
   assert.equal(source.parseScore('1,234,567'),1234567);
   return {rejected:Object.keys(defects),occupiedPageBeyondFailure:true,partial206Rejected:true,truncated200Rejected:true,truncatedPaginationRejected:true,contentRangeRejected:true,hiddenDigitsRejected:true,ambiguousScoresRejected:true};
  });
- await check('actual Library full HTML traversal, ID join, ranks and bounded request pool',async()=>{
+ await check('actual Library full HTML traversal, ID join, ranks and fixed limits despite faster caller options',async()=>{
   const sim=scheduler(),starts=[],requested=new Map(),progress=[];let active=0,peak=0,firstPages=0;
-  rows=await sim.drive(source.loadRankings({url:base,concurrency:64,delay:25,clock:sim.clock,wait:sim.wait,parseHTML,onProgress:p=>progress.push(p),onFirstPage:()=>firstPages++,fetch:async(url,options)=>{
+  // Deliberately request the former fastest profile via the direct reader API.
+  const delay=25,concurrency=64;
+  rows=await sim.drive(source.loadRankings({url:base,concurrency,delay,clock:sim.clock,wait:sim.wait,parseHTML,onProgress:p=>progress.push(p),onFirstPage:()=>firstPages++,fetch:async(url,options)=>{
    const u=new URL(url);assert.equal(u.origin,new URL(base).origin);assert.equal(options.credentials,'same-origin');const type=u.searchParams.get('type'),offset=Number(u.searchParams.get('offset'));assert.ok(types.includes(type));starts.push(sim.clock());requested.set(type+':'+offset,(requested.get(type+':'+offset)||0)+1);active++;peak=Math.max(peak,active);
    return {ok:true,url,text:async()=>{await sim.wait(1200,options.signal);active--;return rankingHTML(type,offset);}};
   }}));
-  assert.equal(active,0);assert.ok(peak>3&&peak<=64,'restored pool must allow more than three body-inclusive requests without exceeding 64');assert.equal(Math.min(...starts.slice(1).map((time,i)=>time-starts[i])),25,'restored fastest interval must reach 25 ms');assert.ok(starts.slice(1).every((time,i)=>time-starts[i]>=25));assert.equal(rows.length,players);assert.equal(new Set(rows.map(r=>r.id)).size,players);
+  assert.equal(active,0);
+  assert.equal(peak,requestCap,'three slots must cover the entire response body');
+  const minStartSpacingMs=minimumSpacing(starts);
+  assert.equal(minStartSpacingMs,intervalMs,'all categories and probes share the same 300 ms start gate');
+  assert.equal(rows.length,players);assert.equal(new Set(rows.map(r=>r.id)).size,players);
   rows.forEach((row,i)=>{const id=i+1;assert.equal(row.id,String(id));assert.equal(row.scavenge,100000-2*id);assert.equal(row.loot,200000+id);assert.equal(row.villages,10000+id);assert.equal(row.total,300000-id);assert.equal(row.rank,id);assert.equal(row.tribe.id,id%2?'5':'9');});
   for(const type of types)for(let page=0;page<pages;page++)assert.ok(requested.has(type+':'+page*25),'every native record page fetched');
   const last=progress.at(-1);assert.equal(last.overallPages,402);assert.equal(last.overallTotalPages,402);for(const category of last.categoryProgress){assert.equal(category.pages,134);assert.equal(category.total,134);assert.equal(category.done,true);}assert.equal(firstPages,3);
-  return {syntheticWorld:'synthetic-world.invalid',htmlParser:'one jsdom DOMParser for all responses',players:rows.length,recordPages:402,pagesPerCategory:134,rowsPerPage:25,actualRequestAttempts:starts.length,distinctRequestedOffsets:requested.size,beyondEndProbeRequests:[...requested].filter(([key])=>Number(key.split(':')[1])>=players).reduce((sum,[,count])=>sum+count,0),minStartSpacingMs:Math.min(...starts.slice(1).map((time,i)=>time-starts[i])),peakBodyInclusiveRequests:peak,virtualElapsedMs:sim.clock(),bodyLatencyMs:1200,requestedDelayMs:25,requestedConcurrency:64,sourceCounts:last.categoryProgress};
+  return {syntheticWorld:'synthetic-world.invalid',htmlParser:'one jsdom DOMParser for all responses',players:rows.length,recordPages:402,pagesPerCategory:134,rowsPerPage:25,actualRequestAttempts:starts.length,distinctRequestedOffsets:requested.size,beyondEndProbeRequests:[...requested].filter(([key])=>Number(key.split(':')[1])>=players).reduce((sum,[,count])=>sum+count,0),minStartSpacingMs,peakBodyInclusiveRequests:peak,virtualElapsedMs:sim.clock(),bodyLatencyMs:1200,requestedDelayMs:delay,requestedConcurrency:concurrency,fasterOptionsClamped:true,sourceCounts:last.categoryProgress};
  });
  await check('Today midnight estimate, private daily comparisons and independent cleanup',async()=>{
   const dom=new JSDOM('<div id="content_value">'+ownHTML('scavenge','16:00:00')+'</div>',{url:base});
@@ -621,9 +652,9 @@ async function main(){
    return {updatedTotal:624,projectedTotal:936,completeCacheUnchanged:true};
   }finally{first.close();second.close();}
  });
- await check('actual Library Today own values and H:mm:ss normalization',async()=>{
+ await check('actual Library Today fixed spacing, independent refresh during world cooldown and H:mm:ss normalization',async()=>{
   let now=0;const starts=[];const result=await source.loadPersonalToday({url:base,delay:25,clock:()=>now,wait:async ms=>{now+=ms;},parseHTML,fetch:async(url,options)=>{assert.equal(new URL(url).origin,new URL(base).origin);assert.equal(options.credentials,'same-origin');starts.push(now);return {ok:true,url,text:async()=>ownHTML(new URL(url).searchParams.get('type'))};}});
-  assert.equal(result.time,'00:08:43');assert.equal(result.date,'2026-12-03');assert.equal(result.scavenge,123);assert.equal(result.loot,456);assert.equal(result.villages,7);assert.equal(result.total,579);assert.deepEqual(starts,[0,25,50]);
+  assert.equal(result.time,'00:08:43');assert.equal(result.date,'2026-12-03');assert.equal(result.scavenge,123);assert.equal(result.loot,456);assert.equal(result.villages,7);assert.equal(result.total,579);assert.deepEqual(starts,[0,intervalMs,2*intervalMs]);
   await assert.rejects(source.loadPersonalToday({url:base,parseHTML,clock:()=>now,wait:async ms=>{now+=ms;},fetch:async url=>({ok:true,url,text:async()=>ownHTML(new URL(url).searchParams.get('type'),'0:08:43',new URL(url).searchParams.get('type')==='loot_vil'?'04/12/2026':'03/12/2026')})}),/server day changed/);
   const historical=ownHTML('scavenge').replace('My score today:','Your personal best:');
   assert.throws(()=>source.parsePersonalToday(parseHTML(historical),'scavenge'),/score|today|personal/i);
@@ -639,10 +670,16 @@ async function main(){
    const open=()=>{source.mount(w);return w.document.getElementById('sg-combined-records');};
    const close=p=>p.querySelector('[data-action="close"]').click();
    const row=p=>Array.from(p.querySelectorAll('[data-role="personal-today"] tbody td')).slice(1).map(cell=>cell.firstChild.textContent);
+   const gate=source.createWorldRefreshGate(w);
+   const cooldown=await gate.claim();
    const first=open();
+   await until(()=>first.querySelector('[data-role="world-refresh"]').textContent.includes('Refresh in'));
    assert.equal(personalRequests,0);
-   await first.querySelector('[data-action="refresh-today"]').onclick();
+   const todayButton=first.querySelector('[data-action="refresh-today"]');
+   assert.equal(todayButton.disabled,false);
+   await todayButton.onclick();
    assert.equal(personalRequests,3);
+   assert.deepEqual(await gate.read(),cooldown);
    assert.equal(first.querySelector('[data-role=today-projection] strong'),null,'no early projection');
    close(first);
    const restored=open();await tick();
@@ -669,7 +706,7 @@ async function main(){
    const tomorrow=open();assert.equal(row(tomorrow)[0],'—');close(tomorrow);
    assert.equal(personalRequests,4);
   }finally{w.close();}
-  return {date:result.date,time:result.time,total:579,ownValues:{scavenge:123,loot:456,villages:7},sameDayRequired:true,startTimesMs:starts,
+  return {date:result.date,time:result.time,total:579,ownValues:{scavenge:123,loot:456,villages:7},sameDayRequired:true,startTimesMs:starts,independentDuringWorldCooldown:true,worldDeadlineUnchanged:true,
    historicalLabelRejected:true,restoredTodayWithoutRequests:true,newerPageScoreSurvivesFailure:true,completeTodayCacheUnchanged:true,playerIsolated:true,serverDayRollover:true,publicCacheUnchanged:true};
  });
  const dom=new JSDOM('<div id="content_value"></div>',{url:base});dom.window.indexedDB=new IDBFactory();dom.window.confirm=()=>true;dom.window.game_data={world:'synthetic',player:{id:1,ally:5}};dom.window.fetch=()=>{blockedNetwork++;throw Error('Panel opening must be local-only');};
@@ -683,9 +720,20 @@ async function main(){
   await check('actual Library mount local restore, player/tribe views, filters, own marks and cancelled refresh',async()=>{
    let rankCalls=0,todayCalls=0,mapCalls=0,writes=0,cancelledRankingRequests=0,cancelledBodies=0;const cancelledSim=scheduler();const backing={read:(...args)=>cache.read(...args),write:(...args)=>{writes++;return cache.write(...args);}};
    const index={continents:['00','54','99'],players:{'1':['00','54'],'2':['54'],'3':['00']}};
-   source.mount(dom.window,backing,options=>{rankCalls++;return source.loadRankings({...options,url:base,parseHTML,clock:cancelledSim.clock,wait:cancelledSim.wait,fetch:async(url,request)=>{cancelledRankingRequests++;return {ok:true,url,text:async()=>{try{await cancelledSim.wait(1200,request.signal);return rankingHTML(new URL(url).searchParams.get('type'),Number(new URL(url).searchParams.get('offset')));}catch(error){cancelledBodies++;throw error;}}};}});},()=>{todayCalls++;throw Error('Unexpected Today read');},null,{cache:{read:async()=>({schema:1,world:new URL(base).origin,loadedAt:stamp,...index}),write:async()=>{}},loader:async()=>{mapCalls++;return index;}});
+   const settingsKey='sg-combined-records:library-settings:v1:'+new URL(base).origin+':synthetic';
+   const store=dom.window.localStorage;
+   store.setItem(settingsKey,JSON.stringify({version:1,pageSize:50,view:'players',tribeOnly:false,selectedTribe:'',includeVillages:true,requestDelay:25,requestMaximum:64}));
+   let rankingOptions;
+   source.mount(dom.window,backing,options=>{rankCalls++;rankingOptions=options;return source.loadRankings({...options,url:base,parseHTML,clock:cancelledSim.clock,wait:cancelledSim.wait,fetch:async(url,request)=>{cancelledRankingRequests++;return {ok:true,url,text:async()=>{try{await cancelledSim.wait(1200,request.signal);return rankingHTML(new URL(url).searchParams.get('type'),Number(new URL(url).searchParams.get('offset')));}catch(error){cancelledBodies++;throw error;}}};}});},()=>{todayCalls++;throw Error('Unexpected Today read');},null,{cache:{read:async()=>({schema:1,world:new URL(base).origin,loadedAt:stamp,...index}),write:async()=>{}},loader:async()=>{mapCalls++;return index;}});
    const panel=dom.window.document.getElementById('sg-combined-records');await until(()=>panel.querySelector('tbody tr'));await tick();assert.equal(rankCalls,0);assert.equal(todayCalls,0);assert.equal(mapCalls,0);assert.equal(blockedNetwork,0);assert.equal(panel.querySelector('[data-action="update"]'),null);assert.match(panel.querySelector('[data-role=record-info]').textContent,/Saved in this browser/);
-   const interval=panel.querySelector('[data-field="request-interval"]'),maximum=panel.querySelector('[data-field="maximum-requests"]');assert.equal(interval.value,'50');assert.equal(maximum.value,'32');assert.deepEqual([...interval.options].map(option=>Number(option.value)),[300,100,50,25]);assert.deepEqual([...maximum.options].map(option=>Number(option.value)),[64,32,18,6,3]);
+   assert.equal(panel.querySelector('[data-field="request-interval"],[data-field="maximum-requests"]'),null);
+   assert.equal(panel.querySelector('[data-role="settings"] [data-role="request-limits"]').textContent,'300 ms between requests · 3 simultaneous requests max.');
+   const pageSize=panel.querySelector('[data-field="page-size"]');
+   assert.equal(pageSize.value,'50','a legacy speed preference must not invalidate unrelated settings');
+   change(dom,pageSize,'25');
+   const saved=JSON.parse(store.getItem(settingsKey));
+   assert.equal(saved.pageSize,25);
+   assert.ok(!Object.hasOwn(saved,'requestDelay')&&!Object.hasOwn(saved,'requestMaximum'));
    assert.equal(panel.querySelector('tbody tr').getAttribute('aria-label'),'Your player');const continent=panel.querySelector('[data-field="continent"]');assert.equal(continent.querySelector('option[value="54"]').textContent,'K54 (you)');assert.equal(continent.querySelector('option[value="54"]').style.fontWeight,'bold');
    // The final player starts well beyond the first visible page in this 3,350-player fixture.
    assert.equal(sortRanking(panel,'rank','descending')[0].cells[2].textContent,'Synthetic Player '+players);
@@ -704,6 +752,8 @@ async function main(){
    assert.equal(gains.value,'','a player heading turns off gains');
    assert.equal(continent.value,'54');assert.equal(panel.querySelectorAll('tbody tr').length,2);
    await until(()=>!panel.querySelector('[data-action="refresh"]').disabled);panel.querySelector('[data-action="refresh"]').click();await until(()=>rankCalls===1);await until(()=>cancelledRankingRequests>0);panel.querySelector('[data-action="cancel"]').click();await until(()=>panel.querySelector('[data-action="cancel"]').hidden);assert.match(panel.textContent,/Cancelled/);assert.equal(writes,0);assert.ok(cancelledBodies>0);assert.equal((await cache.read(base)).loadedAt,stamp);assert.equal(panel.querySelectorAll('tbody tr').length,2);assert.equal(panel.querySelector('[data-action="refresh"]').disabled,true);assert.equal(panel.querySelector('[data-action="refresh-continents"]').disabled,true);
+   assert.equal(rankingOptions.delay,intervalMs);
+   assert.equal(rankingOptions.concurrency,requestCap);
    panel.querySelector('[data-action="close"]').click();
    source.mount(dom.window,backing);
    const reopened=dom.window.document.getElementById('sg-combined-records');
@@ -715,7 +765,7 @@ async function main(){
    assert.equal(reopened.querySelector('[data-action="refresh"]').disabled,true);
    assert.equal(blockedNetwork,0);
    reopened.querySelector('[data-action="close"]').click();
-   return {restoredCancellationReason:true,restoredRows:players,sortedAcrossPages:true,tribeSortPreservesGains:true,openingNetworkCalls:0,openingRankingCalls:0,openingTodayCalls:0,openingMapCalls:0,defaultRequestIntervalMs:50,defaultMaximumRequests:32,requestIntervalOptionsMs:[300,100,50,25],maximumRequestOptions:[64,32,18,6,3],cancelledRefreshWrites:writes,cancelledRankingRequests,cancelledBodies,cancellationKeepsHourlyRankingAndMapGate:true,playerView:true,tribeAggregateAndOwnMarks:true,continentAndTribeAndSearchIntersection:true,globalRankPreserved:true,continentOwnershipMarks:true};
+   return {restoredCancellationReason:true,restoredRows:players,sortedAcrossPages:true,tribeSortPreservesGains:true,openingNetworkCalls:0,openingRankingCalls:0,openingTodayCalls:0,openingMapCalls:0,fixedRequestIntervalMs:rankingOptions.delay,fixedMaximumRequests:rankingOptions.concurrency,paceControlsAbsent:true,legacySpeedPreferencesDiscarded:true,unrelatedPreferencesPreserved:true,cancelledRefreshWrites:writes,cancelledRankingRequests,cancelledBodies,cancellationKeepsHourlyRankingAndMapGate:true,playerView:true,tribeAggregateAndOwnMarks:true,continentAndTribeAndSearchIntersection:true,globalRankPreserved:true,continentOwnershipMarks:true};
   });
  } finally {dom.window.close();}
  } finally {parserDOM.window.close();}

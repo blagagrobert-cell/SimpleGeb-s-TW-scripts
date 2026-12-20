@@ -9,13 +9,13 @@ function page(type,offset,records,size=2) {
 }
 function server(data,{size=2,work=120}={}) {
  let time=0;const calls=[];
- return {calls,clock:()=>time,fetch:async(url)=>{const u=new URL(url),type=u.searchParams.get('type'),offset=Number(u.searchParams.get('offset'));calls.push(`${type}:${offset}`);time+=work;return {ok:true,url,text:async()=>page(type,offset,data[type]||[],size)};}};
+ return {calls,clock:()=>time,wait:ms=>{time+=ms;},fetch:async(url)=>{const u=new URL(url),type=u.searchParams.get('type'),offset=Number(u.searchParams.get('offset'));calls.push(`${type}:${offset}`);time+=work;return {ok:true,url,text:async()=>page(type,offset,data[type]||[],size)};}};
 }
 const parseHTML=html=>new JSDOM(html).window.document;
 const data={scavenge:[['1',100],['2',0],['3',80],['4',70]],loot_res:[['3',30],['4',20],['1',10]],loot_vil:[['9',99],['1',5],['2',2]]};
 test('preview seeds all first pages before discovery, marks unknown components, and preserves definitive results without extra requests',async()=>{
  const s=server(data),previews=[];let callsAtFirst;
- const result=await loadRankings({url:base,fetch:s.fetch,parseHTML,delay:0,clock:s.clock,onPreview:snapshot=>{if(!previews.length)callsAtFirst=s.calls.slice();previews.push(snapshot);}});
+ const result=await loadRankings({url:base,fetch:s.fetch,parseHTML,clock:s.clock,wait:s.wait,onPreview:snapshot=>{if(!previews.length)callsAtFirst=s.calls.slice();previews.push(snapshot);}});
  assert.deepEqual(callsAtFirst,['scavenge:0','loot_res:0','loot_vil:0']);
  const first=previews[0],player1=first.rows.find(r=>r.id==='1'),player2=first.rows.find(r=>r.id==='2'),player3=first.rows.find(r=>r.id==='3');
  assert.equal(first.complete,false);assert.deepEqual(first.completedSources,{scavenge:false,loot_res:false,loot_vil:false});
@@ -23,13 +23,13 @@ test('preview seeds all first pages before discovery, marks unknown components, 
  assert.deepEqual(player1.pending,{scavenge:false,loot:true,villages:false,total:true});
  assert.equal(player2.scavenge,0);assert.equal(player2.pending.scavenge,false);assert.equal(player2.pending.loot,true);assert.equal(player2.pending.villages,true);
  assert.equal(player3.pending.scavenge,true);assert.equal(player3.pending.loot,false);
- const legacy=server(data);const expected=await loadRankings({url:base,fetch:legacy.fetch,parseHTML,delay:0,clock:legacy.clock});
+ const legacy=server(data);const expected=await loadRankings({url:base,fetch:legacy.fetch,parseHTML,clock:legacy.clock,wait:legacy.wait});
  assert.deepEqual(result,expected);assert.deepEqual([...s.calls].sort(),[...legacy.calls].sort());
  assert.equal(new Set(s.calls).size,s.calls.length);assert.ok(previews.every(p=>p.complete===false));
 });
 test('absence becomes known zero only after that source is completely traversed',async()=>{
  const s=server(data),previews=[];
- await loadRankings({url:base,fetch:s.fetch,parseHTML,delay:0,clock:s.clock,onPreview:p=>previews.push(p)});
+ await loadRankings({url:base,fetch:s.fetch,parseHTML,clock:s.clock,wait:s.wait,onPreview:p=>previews.push(p)});
  const scavDone=previews.find(p=>p.completedSources.scavenge);
  assert.ok(scavDone);
  const lootDone=previews.find(p=>p.completedSources.loot_res);
@@ -40,7 +40,7 @@ test('absence becomes known zero only after that source is completely traversed'
 test('previews are throttled to page batches and time, with explicit category transitions',async()=>{
  const many=Array.from({length:44},(_,i)=>[String(i+1),1000-i]);
  const s=server({scavenge:many,loot_res:[['1',1]],loot_vil:[['1',1]]},{size:2,work:120}),events=[];
- await loadRankings({url:base,fetch:s.fetch,parseHTML,delay:0,clock:s.clock,onPreview:p=>events.push({snapshot:p,time:s.clock()})});
+ await loadRankings({url:base,fetch:s.fetch,parseHTML,clock:s.clock,wait:s.wait,onPreview:p=>events.push({snapshot:p,time:s.clock()})});
  assert.equal(events[0].snapshot.loadedPages,0);
  // Other sources may complete before the longer source's next throttled batch.
  // Ordinary updates retain the previous source-completion mask; transitions force an update.

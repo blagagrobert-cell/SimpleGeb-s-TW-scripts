@@ -496,3 +496,9 @@ The focused layout, sorting, Today, width and color checks passed. The new regre
 Regression checks cover grouped and split collection times, separate record and statistics dates across New Year, short controls, player and tribe leader percentages, zero scores, unchanged deltas and missing dates. The Today checks verify that the total, plundered and scavenged projections survive reopening and that failed saves remain visible.
 
 Offline Chrome used 3,996 synthetic players. The development panel measured 1,003 px in a 1,560 px window with a 960 px game column. The Library panel measured 377 px at a 395 px viewport. Rankings, player history and tribe performance fit without horizontal overflow in both fixtures. Keyboard focus showed a record percentage and blur dismissed it. Live game verification remains outstanding.
+
+## v0.14.5 fixed request limits
+
+Both generated scripts passed freshness and syntax checks. Offline tests cover old saved settings, response-body limits, request starts after storage checks, cancellation, retries, ranking and map handoffs, and Today. The synthetic timing benchmark compared the fixed settings with callers requesting 25 ms and 64 slots at five body latencies. Timings and complete results matched for all 405 ranking requests and all three personal reads in each pair.
+
+Refresh today remains independent of the hourly world allowance pending guidance. Server pauses apply to both. No game session was used.

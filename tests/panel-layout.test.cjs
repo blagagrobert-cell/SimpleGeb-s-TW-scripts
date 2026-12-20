@@ -55,7 +55,9 @@ test('header, collapsed settings, Today and filter rows precede pagination and i
  const {dom,panel}=await setup();try{
  const header=role(panel,'header'),settings=role(panel,'settings'),filters=role(panel,'filters');
  assert.ok(header);assert.ok(header.contains(action(panel,'update')));for(const name of ['load','refresh','cancel','close'])assert.ok(header.contains(action(panel,name)));
- assert.equal(settings.open,false);for(const name of ['include-villages','request-interval','maximum-requests'])assert.ok(settings.contains(field(panel,name)));
+ assert.equal(settings.open,false);
+ assert.ok(settings.contains(field(panel,'include-villages')));
+ assert.equal(role(settings,'request-limits').textContent,'300 ms between requests · 3 simultaneous requests max.');
  assert.ok(before(role(panel,'personal-today'),filters));for(const name of ['view','tribe','continent'])assert.ok(role(panel,'filter-row').contains(field(panel,name)));
  assert.ok(role(panel,'search-row').contains(role(panel,'search-form')));assert.ok(role(panel,'search-row').contains(action(panel,'self')));
  const nav=role(panel,'pagination'),wrapper=role(panel,'ranking-scroll');assert.equal(nav.nextElementSibling,wrapper);assert.ok(wrapper.contains(role(panel,'ranking-table')));assert.ok(before(role(panel,'snapshot-comparison'),nav));assert.equal(wrapper.style.overflowX,'auto');assert.notEqual(panel.style.overflowX,'auto');

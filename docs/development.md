@@ -28,7 +28,7 @@ The panel's responsive rules live in `src/shared/layout.js` and are scoped to `#
 
 `src/development/` contains the external bootstrap and panel updater. The Library entry does not include them. `src/editions/` explicitly selects each edition's modules and settings; changing edition behavior belongs there rather than in source-text replacements. Keep the previous development panel connected until the replacement confirms it mounted. Restore the original panel and its active observers if the update fails.
 
-Both profiles offer trial intervals of 300/100/50/25 ms and caps of 64/32/18/6/3, defaulting to 50 ms/32 requests. They enforce the selected start interval and count open response bodies against the request cap. These settings still need review. The Library has separate preferences and no external updater.
+Both editions enforce a 300 ms minimum between game request starts and a maximum of three simultaneous requests through body completion. The panel displays these fixed limits. Ignore legacy `requestDelay` and `requestMaximum` keys when restoring display preferences and omit them on the next save. Callers may request a slower pace or fewer slots. Refresh today remains a separate manual action during the hourly world cooldown and respects server pauses. This treatment and the request limits remain subject to review. The Library has separate preferences and no external updater.
 
 ## Tribe performance
 

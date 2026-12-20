@@ -1,3 +1,4 @@
+const requestClock=require('./fixtures/request-clock.cjs');
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {JSDOM}=require('jsdom');
@@ -25,7 +26,7 @@ function source(scavenge) {
     };
 }
 function load(scavenge) {
-    return loadRankings({url:base,parseHTML,delay:0,concurrency:6,fetch:source(scavenge)});
+    return loadRankings({url:base,parseHTML,...requestClock(),concurrency:6,fetch:source(scavenge)});
 }
 
 test('malformed same-category offsets never turn a forward link into an apparent end',()=>{
@@ -135,7 +136,7 @@ test('contradictory pagination cannot overwrite the previous complete snapshot',
     const saved={id:'99',name:'Saved player',rank:1,href:base,scavenge:1,loot:0,total:1,villages:0};
     const cache={read:async()=>({rows:[saved],loadedAt:Date.now()}),write:async()=>{writes++;}};
     try {
-        mount(dom.window,cache,options=>loadRankings({...options,delay:0}));
+        mount(dom.window,cache,options=>loadRankings({...options,...requestClock()}));
         await tick();
         const panel=dom.window.document.getElementById('sg-combined-records');
         for(const chain of [brokenChain,offset=>probeChain(offset,page(8,[9,9]),page(6,[]))]){
@@ -158,7 +159,7 @@ test('partial ranking responses are rejected before reading first pages or count
             return {url,ok:true,status,headers,body:{cancel:async()=>{cancels++;}},
                 text:async()=>{reads++;return page(at,[]).split('</table>')[0];}};
         };
-        await assert.rejects(loadRankings({url:base,parseHTML,delay:0,fetch}),/incomplete ranking response/i);
+        await assert.rejects(loadRankings({url:base,parseHTML,...requestClock(),fetch}),/incomplete ranking response/i);
         assert.deepEqual({attempts,reads,cancels},{attempts:1,reads:0,cancels:1});
     }
 });
@@ -203,7 +204,7 @@ test('partial first pages and hidden digits in probes preserve the previous save
         scavengeDate:'today',lootDate:'—',villagesDate:'—'};
     await cache.write(base,[saved],Date.now()-86400000,{complete:true});
     const before=await cache.read(base);
-    mount(window,cache,options=>loadRankings({...options,delay:0}));
+    mount(window,cache,options=>loadRankings({...options,...requestClock()}));
     const panel=window.document.getElementById('sg-combined-records');
     for(let i=0;i<200&&!panel.querySelector('[data-role=ranking-table]');i++)await tick();
     for(const fetch of [

@@ -1,23 +1,8 @@
 module.exports={
   "output": "scripts/combined-records.js",
   "profile": {
-    "maximumConcurrency": 64,
-    "minimumDelay": null,
-    "defaultDelay": 50,
-    "defaultConcurrency": 32,
-    "delayOptions": [
-      300,
-      100,
-      50,
-      25
-    ],
-    "concurrencyOptions": [
-      64,
-      32,
-      18,
-      6,
-      3
-    ],
+    "maximumConcurrency": 3,
+    "minimumDelay": 300,
     "settingsNamespace": "sg-combined-records:settings:v1",
     "worldRefreshInterval": 3600000
   },
@@ -57,5 +42,5 @@ module.exports={
     "src/shared/exports.js",
     "src/entries/development.js"
   ],
-  "header": "Script Library review candidate. Standalone ranking reads stay on the game origin.\n * The optional hosted entry resolves a public GitHub release and loads it through jsDelivr.\n * No automatic game actions.\n * Records may have been achieved on different dates; this is not one day's income."
+  "header": "Development build. The optional hosted entry resolves a public GitHub release and loads it through jsDelivr.\n * Same-origin game reads cover rankings, personal scores and public map exports.\n * At least 300 ms between starts, up to 3 concurrent requests. Limits pending review.\n * Refresh today is manual and independent of the hourly world cooldown. Visible scores can update locally.\n * No automatic game actions. Records may come from different days."
 };
