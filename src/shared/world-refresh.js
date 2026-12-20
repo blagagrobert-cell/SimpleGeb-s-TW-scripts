@@ -7,7 +7,7 @@
         // v0.10.16 could mark a missing map as checked after a timeout or early close.
         // Recheck that migration once, keeping the shared start and any active wait intact.
         const marker=origin+'|legacy-checked:v2';
-        const transact=(claim,signal,legacy,serverPause)=>new Promise((resolve,reject)=>{
+        const transact=(claim,signal,legacy,serverPause,preflight)=>new Promise((resolve,reject)=>{
             let request,db,tx,settled=false;
             const finish=(reason,result)=>{
                 if(settled)return;
@@ -38,6 +38,14 @@
                 interrupt(error('Server pause. No hourly refresh used','RATE_LIMITED'));
                 return true;
             };
+            // Access or connectivity can change while IndexedDB opens or writes.
+            // Recheck synchronously while a failed check can still abort the start.
+            const canStart=()=>{
+                if(settled||checkPause())return false;
+                try{preflight?.();}
+                catch(cause){interrupt(cause);return false;}
+                return !settled;
+            };
             const timeout=setTimeout(()=>{
                 if(!claim){interrupt(unavailable());return;}
                 const reason=error('World refresh storage timed out. No world refresh started. Refocus this tab or reopen the panel to retry.','WORLD_REFRESH_STORAGE');
@@ -60,7 +68,7 @@
                     tx=db.transaction('starts',claim||legacy!==undefined?'readwrite':'readonly');
                     const store=tx.objectStore('starts'),checked=store.get(marker),read=store.get(origin);
                     read.onsuccess=()=>{
-                        if(settled||checkPause())return;
+                        if(!canStart())return;
                         const now=clock(),saved=read.result;
                         // Corrupt persisted state must not silently admit a collection.
                         if(saved!==undefined&&(!Number.isSafeInteger(saved)||saved<0||!Number.isSafeInteger(saved+interval)||Number.isNaN(new Date(saved+interval).getTime()))){denial=unavailable();return;}
@@ -80,7 +88,7 @@
                         store.put(now,origin);
                         const written=store.put(true,marker);
                         // localStorage may already be updated before its event arrives.
-                        if(serverPause)written.onsuccess=checkPause;
+                        if(serverPause||preflight)written.onsuccess=canStart;
                         result={nextAllowedAt:now+interval};
                     };
                     tx.oncomplete=()=>finish(denial,result);
@@ -101,7 +109,7 @@
             }
             return {nextAllowedAt:state.nextAllowedAt};
         }
-        return {read,claim:({signal,serverPause}={})=>transact(true,signal,undefined,serverPause)};
+        return {read,claim:({signal,serverPause,preflight}={})=>transact(true,signal,undefined,serverPause,preflight)};
     }
 
     // Hold one collection across both editions, including response bodies and

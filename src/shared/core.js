@@ -1,4 +1,5 @@
     const TYPES = ['scavenge', 'loot_res', 'loot_vil'];
+    const RECORD_FIELDS = {scavenge:'scavenge',loot_res:'loot',loot_vil:'villages'};
     const CATEGORY_NAMES = {scavenge:'scavenging', loot_res:'plundered resources', loot_vil:'villages plundered'};
     const MAX_PAGES_PER_CATEGORY = 10000;
     const REQUEST_TIMEOUT_MS = 20000;

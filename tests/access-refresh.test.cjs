@@ -2,7 +2,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {JSDOM}=require('jsdom');
-const {IDBFactory}=require('fake-indexeddb');
+const {IDBFactory,IDBObjectStore}=require('fake-indexeddb');
 const requestClock=require('./fixtures/request-clock.cjs');
 const development=require('../scripts/combined-records.js');
 const library=require('../scripts/library/combined-records.js');
@@ -60,6 +60,40 @@ for(const [edition,source] of [['development',development],['Library',library]])
             assert.equal((await gate.read()).nextAllowedAt,0);
             assert.deepEqual(await cache.read(url),before);
             assert.match(role(which==='refresh-continents'?'continent-status':'status-copy').textContent,/verification|login/i);
+        });
+    }
+    for(const [which,method] of [['refresh','get'],['quick-refresh','put']]){
+        const offline=method==='put';
+        const change=offline?'going offline during the write':'verification appearing during the read';
+        test(edition+' rechecks admission after '+change,async t=>{
+            const {document,action,role,calls,gate,cache,before}=await setup(t,source);
+            const origin=new URL(url).origin,original=IDBObjectStore.prototype[method];
+            // Change the game state after the click, while admission can still roll back.
+            let changed=false;
+            t.mock.method(IDBObjectStore.prototype,method,function(...args){
+                const request=original.apply(this,args);
+                if(!changed&&this.name==='starts'&&args.at(-1)===origin){
+                    request.addEventListener('success',()=>{
+                        changed=true;
+                        if(offline)Object.defineProperty(document.defaultView.navigator,'onLine',{value:false,configurable:true});
+                        else document.body.insertAdjacentHTML('beforeend',verification);
+                    });
+                }
+                return request;
+            });
+            await action(which).onclick();
+            assert.ok(changed);
+            assert.equal((await gate.read()).nextAllowedAt,0);
+            assert.deepEqual(calls,[]);
+            assert.deepEqual(await cache.read(url),before);
+            assert.match(role('status-copy').textContent,offline?/offline.*no hourly refresh used/i:/verification/i);
+
+            if(offline)delete document.defaultView.navigator.onLine;
+            else document.querySelector('#bot_check').remove();
+            assert.equal(action(which).disabled,false);
+            await action(which).onclick();
+            assert.ok(calls.length>0);
+            assert.ok((await gate.read()).nextAllowedAt>Date.now());
         });
     }
     for(const [mime,body] of [['text/html; charset=UTF-8',verification],['text/plain',login]]){

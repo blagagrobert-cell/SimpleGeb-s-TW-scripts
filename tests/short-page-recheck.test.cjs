@@ -196,6 +196,65 @@ for(const [name,edition] of [['Development',development],['Library',library]]){
 
 const strictFailure=error=>error.code==='INCOMPLETE_RANKING'&&!error.partial;
 for(const [name,edition] of [['Development',development],['Library',library]]){
+ for(const [problem,missing,mechanical] of [
+  ['a blank last page',25,false],['a 24/25 last page',1,false],
+  ['a 24/25 last page followed by an empty page',1,true],['a blank last page with a mechanical Next link',25,true]
+ ]){
+  test(name+' rechecks '+problem+' before counting an absent record as zero',async t=>{
+   const s=fixture(t,edition,(offset,visit)=>{
+    const count=offset>=75?0:offset===50&&visit===1?25-missing:25;
+    const ids=Array.from({length:count},(_,i)=>offset+i+1);
+    return {ids,next:offset<50||mechanical&&offset===50?offset+25:null};
+   },()=>({ids:[75],next:null}));
+   const rows=await s.load({allowPartial:true,previousCounts:{scavenge:75}});
+   const last=rows.find(row=>row.id==='75');
+   assert.equal(last.scavenge,925);
+   assert.equal(last.total,1850);
+   assert.deepEqual(s.offsets,mechanical?[0,25,50,75,50]:[0,25,50,50]);
+   assert.ok(s.starts.slice(1).every((time,i)=>time-s.starts[i]>=300));
+  });
+ }
+}
+
+for(const mechanical of [false,true]){
+ test('a stable shorter last page is accepted with one boundary check, mechanical Next '+mechanical,async t=>{
+  const s=fixture(t,development,offset=>{
+   if(offset===6)return {ids:[7,8],next:mechanical?9:null};
+   if(offset>=9)return {ids:[],next:null};
+  });
+  const result=await s.load({previousCounts:{scavenge:9}});
+  assert.equal(result.length,8);
+  assert.deepEqual(s.offsets,mechanical?[0,3,6,9,6]:[0,3,6,6,9]);
+ });
+}
+
+for(const [change,fresh] of [
+ ['a different player',{ids:[7,99,9]}],
+ ['changed ranks',{ids:[8,7,9]}],
+ ['a changed Next link',{ids:[7,8,9],next:9}],
+ ['an oversized replacement',{ids:[7,8,9,10]}]
+]){
+ test('a last page recheck cannot accept '+change,async t=>{
+  const s=fixture(t,library,(offset,visit)=>{
+   if(offset===6)return visit===1?{ids:[7,8],next:null}:{next:null,...fresh};
+   if(offset>=9)return {ids:[],next:null};
+  });
+  await assert.rejects(s.load({allowPartial:true,previousCounts:{scavenge:9}}),strictFailure);
+  assert.deepEqual(s.offsets,[0,3,6,6]);
+ });
+}
+
+test('the last page cannot spend a second recheck after an earlier repair',async t=>{
+ const s=fixture(t,development,(offset,visit)=>{
+  if(offset===3&&visit===1)return {ids:[4,5]};
+  if(offset===6)return {ids:[7,8],next:null};
+  if(offset>=9)return {ids:[],next:null};
+ });
+ await assert.rejects(s.load({allowPartial:true,previousCounts:{scavenge:9}}),strictFailure);
+ assert.deepEqual(s.offsets,[0,3,6,3]);
+});
+
+for(const [name,edition] of [['Development',development],['Library',library]]){
  for(const [problem,terminal,offsets] of [
   ['a lost first Next link',offset=>offset===0?{next:null}:undefined,[0,3]],
   ['an early short ending',offset=>offset===3?{ids:[4,5],next:null}:undefined,[0,3,6]],

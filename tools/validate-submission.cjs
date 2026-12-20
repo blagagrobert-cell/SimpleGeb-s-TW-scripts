@@ -412,6 +412,10 @@ async function main(){
  assert.equal(profile.maximumActiveCollectionsPerOrigin,1);
  assert.equal(profile.unexpectedEmptyFirstPageUsesCategoryRecheck,true);
  assert.equal(profile.interiorReplacementRequiresStableRanks,true);
+ assert.equal(profile.suspiciousFinalPageUsesCategoryRecheck,true);
+ assert.equal(profile.protectsExistingPositiveRecords,true);
+ assert.equal(profile.retriesFailedBaselineRead,true);
+ assert.equal(profile.rechecksAccessBeforeWorldCommit,true);
  assert.equal(profile.shortPageRechecksPerCategory,1);
  assert.equal(profile.attemptsPerRecheck,1);
  assert.equal(profile.maximumAttemptsPerExport,2);
@@ -491,6 +495,59 @@ async function main(){
    observed[issue]=offsets;
   }
   return {rejectedOffsets:observed};
+ });
+ await check('Library rechecks the final offset and detects a replacement at the exact missing rank',async()=>{
+  const previousRows=Array.from({length:75},(_,i)=>({id:String(i+1),scavenge:99-i,loot:99-i}));
+  const observed={};
+  for(const issue of ['blank','short','replacement']){
+   const sim=scheduler(),offsets=[];
+   const job=source.loadRankings({url:base,allowPartial:true,previousRows,includeVillages:false,
+    clock:sim.clock,wait:sim.wait,parseHTML,fetch:async url=>{
+     const params=new URL(url).searchParams,type=params.get('type'),offset=Number(params.get('offset'));
+     if(type!=='scavenge')return {url,ok:true,status:200,text:async()=>smallRanking(type,0,75,null)};
+     const first=!offsets.includes(offset);
+     offsets.push(offset);
+     let count=offset>=75?0:25;
+     if(first&&issue!=='replacement'&&offset===50)count=issue==='short'?24:0;
+     if(first&&issue==='replacement'&&offset===25)count=24;
+     let body=smallRanking(type,offset,count,offset<50?offset+25:null);
+     if(!first&&issue==='replacement'&&offset===25)body=body.replace('id=50','id=76').replace('Player 50','Player 76');
+     return {ok:true,status:200,url,text:async()=>body};
+    }});
+   if(issue==='replacement'){
+    await assert.rejects(sim.drive(job),error=>error.code==='INCOMPLETE_RANKING'&&/previously listed/.test(error.message));
+    assert.deepEqual(offsets,[0,25,50,25]);
+   }else{
+    const recovered=await sim.drive(job);
+    assert.deepEqual(offsets,[0,25,50,50]);
+    assert.equal(recovered.find(row=>row.id==='75').scavenge,25);
+   }
+   observed[issue]=offsets;
+  }
+  return {scavengingOffsets:observed,restoredFinalScore:25,missingPositiveRejected:true};
+ });
+ await check('Library preserves the hour on failed local recovery and a late access refusal',async()=>{
+  const {window:w}=new JSDOM('<div id="content_value"></div>',{url:base});
+  try{
+   w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={player:{id:1}};
+   const gate=source.createWorldRefreshGate(w),cache=source.createRankingCache(w);
+   let checks=0,reads=0,requests=0;
+   await assert.rejects(gate.claim({preflight(){
+    if(++checks===2)throw Object.assign(Error('Verification required'),{code:'ACCESS_DENIED'});
+   }}),{code:'ACCESS_DENIED'});
+   assert.equal((await gate.read()).nextAllowedAt,0);
+   cache.read=async()=>{reads++;throw Error('Local read timed out');};
+   w.fetch=async()=>{requests++;return {ok:false,status:403};};
+   source.mount(w,cache);
+   const button=w.document.querySelector('[data-action=load]');
+   await until(()=>!button.disabled);
+   await button.onclick();
+   assert.equal(reads,2);
+   assert.equal(requests,0);
+   assert.match(w.document.querySelector('[data-role=status-copy]').textContent,/no hourly refresh used/i);
+   assert.equal((await gate.read()).nextAllowedAt,0);
+   return {localReads:reads,preflightChecks:checks,requests,worldDeadline:0};
+  }finally{w.document.querySelector('[data-action=close]')?.click();w.close();}
  });
  await check('Library scores, favorites, gains, player comparison, shared hourly collection and local restore',()=>checkPlayerScores(source,candidate.requestProfile.worldExports));
  await check('Map-only retry clears a failed Full map warning in the open panel',async()=>{

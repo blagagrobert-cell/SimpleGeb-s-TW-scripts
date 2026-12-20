@@ -335,7 +335,7 @@
         };
         for(const event of ['click','auxclick','contextmenu'])panel.addEventListener(event,checkProfile,true);
         const mergePageScore=(data,part,initial=false)=>{
-            const key={loot_res:'loot',loot_vil:'villages',scavenge:'scavenge'}[part.type];
+            const key=RECORD_FIELDS[part.type];
             if(!key)return data;
             // Only changes observed after opening can overlay a complete row
             // restored from another tab. Initial or replayed markup may be stale.
@@ -678,7 +678,7 @@
             if(serverPause.blocked()||worldGatePending||worldGateError||Date.now()<worldNextAllowedAt)throw new Error(worldGateError||'World refresh is not available yet.');
             const requestedAt=Date.now();
             try{
-                const state=await worldGate.claim({signal,serverPause});
+                const state=await worldGate.claim({signal,serverPause,preflight:()=>worldPage(signal)});
                 worldNextAllowedAt=state.nextAllowedAt;worldGateError='';
                 const startedAt=state.nextAllowedAt-EDITION.worldRefreshInterval;
                 if(EDITION.worldRefreshInterval)collectionStarts.set(signal,startedAt);
@@ -1475,17 +1475,19 @@
                 const signal=runController.signal;
                 if(needsPanelPace())await waitForPanelPace(signal);
                 const url=worldPage(signal);
+                // A failed read is not proof of an empty cache. Recover the
+                // baseline before committing an hourly refresh or reading the game.
+                if(EDITION.worldRefreshInterval&&rankingReadError){
+                    progressText='Checking saved rankings.';updateStatus();
+                    await restoreCached(false,false,null,runController);
+                    if(!active())return;
+                    if(rankingReadError)throw new Error('Could not verify the saved ranking. No hourly refresh used');
+                    refreshing=Boolean(lastComplete);
+                }
                 if(EDITION.worldRefreshInterval)await claimWorldRefresh(signal,'full');
                 if(!lastComplete){model=null;render();snapshotInfo.hidden=true;}
-                const previousCounts={scavenge:0,loot_res:0,loot_vil:0};
-                if(lastComplete?.includeVillages===runIncludeVillages){
-                    for(const row of lastComplete.fullRows){
-                        if(row.scavenge>0)previousCounts.scavenge++;
-                        if(row.loot>0)previousCounts.loot_res++;
-                        if(row.villages>0)previousCounts.loot_vil++;
-                    }
-                }
-                const options={url,allowPartial:true,previousCounts,includeVillages:runIncludeVillages,delay:requestDelay,concurrency:requestMaximum,fetch:sharedFetch,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,onFirstPage:({type,document:sourceDocument})=>{
+                const previousRows=lastComplete?.includeVillages===runIncludeVillages?lastComplete.fullRows:undefined;
+                const options={url,allowPartial:true,previousRows,includeVillages:runIncludeVillages,delay:requestDelay,concurrency:requestMaximum,fetch:sharedFetch,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,onFirstPage:({type,document:sourceDocument})=>{
                     if(!active()||todayEpoch!==todayToken||todayFailed||!TYPES.includes(type)||!checkTodayContext())return;
                     try{todayValues.set(type,parsePersonalToday(sourceDocument,type));todayEnabled=true;updateToday();if(todayValues.size===TYPES.length)setToday('ready',pairPersonalToday(todayValues));}
                     catch(error){todayFailed=true;setToday('unavailable',null,error.message);}
@@ -1625,8 +1627,7 @@
         // Keep only the unsaved full reading for each mode, without retaining its
         // rendered rows, comparison cache or pending history reads.
         const unsavedRankings=new Map();
-        // A temporary cache failure should not trigger a retry loop. Retry just
-        // the failed local reads when this tab next receives focus.
+        // Retry failed local reads on focus. Full also needs a verified baseline.
         let rankingReadError='',mapReadError='';
         function showSnapshot(snapshot){
             const {rows:fullRows,quick,loadedAt,previous}=snapshot;
@@ -1638,9 +1639,9 @@
                 tribeSnapshot:quick?null:snapshot.tribeSnapshot,fullTribeSnapshot:quick?snapshot.tribeSnapshot:null}));
             status.textContent=rows.length.toLocaleString()+(rows.length===1?' player':' players');
         }
-        const restoreCached=async(startup=false,fromTab=false,cleanup=null)=>{
+        const restoreCached=async(startup=false,fromTab=false,cleanup=null,owner=null)=>{
             const hydrationEpoch=epoch,version=++restoreVersion;
-            const current=()=>panel.isConnected&&version===restoreVersion&&epoch===hydrationEpoch&&!controller;
+            const current=()=>panel.isConnected&&version===restoreVersion&&epoch===hydrationEpoch&&controller===owner&&!owner?.signal.aborted;
             let requested=cleanup?lastComplete.includeVillages:includeVillages.checked;
             if(lastComplete){
                 const {includeVillages,fullRows,rows,loadedAt,statsLoadedAt,previous,saved,saveNotice,tribeSnapshot,fullTribeSnapshot}=lastComplete;
@@ -1707,7 +1708,7 @@
                 if(current()){
                     const local=unsavedRankings.get(requested);
                     if(local&&requested!==lastComplete?.includeVillages)showSnapshot(local);
-                    rankingReadError=`Saved rankings unavailable: ${error.message} Refocus this tab to retry. Manual loading is still available.`;
+                    rankingReadError=`Saved rankings unavailable: ${error.message} Refocus this tab or use Full Refresh to retry.`;
                     notice(rankingReadError);
                 }
             }

@@ -1,4 +1,4 @@
-/* Simple Geb — Tribal Chronicle v0.14.10
+/* Simple Geb — Tribal Chronicle v0.14.11
  * UNAPPROVED Script Library acceptance candidate.
  * Same-origin game reads cover rankings, personal scores and public map exports.
  * At least 300 ms between starts, up to 3 concurrent requests. Limits pending review.
@@ -8,7 +8,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.14.10';
+    const VERSION='0.14.11';
     const EDITION=Object.freeze({"maximumConcurrency":3,"minimumDelay":300,"settingsNamespace":"sg-combined-records:library-settings:v1","worldRefreshInterval":3600000});
     // Source: src/library/panel-controls.js
     function prepareExistingPanel(window,existing){existing.scrollIntoView?.();return false;}
@@ -21,6 +21,7 @@
     }
     // Source: src/shared/core.js
     const TYPES = ['scavenge', 'loot_res', 'loot_vil'];
+    const RECORD_FIELDS = {scavenge:'scavenge',loot_res:'loot',loot_vil:'villages'};
     const CATEGORY_NAMES = {scavenge:'scavenging', loot_res:'plundered resources', loot_vil:'villages plundered'};
     const MAX_PAGES_PER_CATEGORY = 10000;
     const REQUEST_TIMEOUT_MS = 20000;
@@ -380,7 +381,15 @@
         if(signal?.aborted) cancel();
         let requests=0, overallPages=0, lastStartedAt=null, lastPreviewAt=null, lastPreviewPages=0,cooldownUntil=0;
         const markStart=()=>{lastStartedAt=clock();};
-        const states=TYPES.filter(type=>includeVillages || type!=='loot_vil').map(type=>({type,total:null,pageSize:null,shortPageRechecked:false,previewRows:new Map(),done:false,pages:0}));
+        // Counts flag short endings. Player IDs catch gaps even at equal counts.
+        const states=TYPES.filter(type=>includeVillages||type!=='loot_vil').map(type=>{
+            const field=RECORD_FIELDS[type];
+            const previousCount=options.previousRows
+                ?options.previousRows.reduce((n,row)=>n+(row[field]>0?1:0),0)
+                :options.previousCounts?.[type]??0;
+            return {type,field,previousCount,players:new Set(),total:null,pageSize:null,
+                shortPageRechecked:false,previewRows:new Map(),done:false,pages:0};
+        });
         const overallTotal=()=>states.every(state=>state.total !== null) ? states.reduce((sum,state)=>sum+state.total,0) : null;
         const emit=(state,players)=>onProgress({
             phase:'load',type:state.type,pages:state.pages,totalPages:state.total,overallPages,
@@ -511,7 +520,7 @@
             if(offset===0){
                 // An entire populated category disappearing has no adjacent
                 // offset to trust. Use this category's one recheck at the start.
-                if(parsed.empty&&options.previousCounts?.[state.type]>0){
+                if(parsed.empty&&state.previousCount>0){
                     if(state.shortPageRechecked)throw incompleteRanking('Incomplete ranking [category='+state.type+'; first page still empty on recheck].');
                     state.shortPageRechecked=true;
                     return request(state,0,{recheck:true});
@@ -539,7 +548,9 @@
         }
         function confirmedReplacement(original,fresh,requirePositions=false){
             const ranks=new Map(fresh.rows.map(row=>[row.id,row.sourceRank]));
-            if(fresh.next!==original.next||ranks.size!==fresh.rows.length)return false;
+            // Empty tables retain only the offset of a mechanical Next link.
+            const following=page=>page.next?Number(new URL(page.next).searchParams.get('offset')):page.followingOffset??null;
+            if(following(fresh)!==following(original)||ranks.size!==fresh.rows.length)return false;
             return original.rows.every(row=>{
                 if(requirePositions&&(row.sourceRank===null||ranks.get(row.id)!==row.sourceRank))return false;
                 return ranks.delete(row.id);
@@ -548,11 +559,34 @@
         function shortPageMessage(state,offset,count,nextOffset){
             return 'Incomplete source page [category='+state.type+'; offset='+offset+'; rows='+count+'/'+state.pageSize+'; next offset='+nextOffset+']. ';
         }
-        async function recheckShortPage(state,offset,original,nextOffset,previous) {
+        async function recheckEnd(state,offset,original){
+            const incomplete=reason=>incompleteRanking('Incomplete final page [category='+state.type+'; offset='+offset+']. '+reason);
+            if(state.shortPageRechecked)throw incomplete('Another short page was already rechecked in this ranking');
+            state.shortPageRechecked=true;
+            const fresh=await request(state,offset,{recheck:true});
+            if(fresh.rows.length>state.pageSize||!confirmedReplacement(original,fresh,true)){
+                throw incomplete('The recheck could not confirm the same players, positions and navigation');
+            }
+            // An empty page's forward link was already checked as a boundary.
+            // Restored rows must not cause another read at that offset.
+            return original.empty&&fresh.next?{...fresh,next:null}:fresh;
+        }
+        async function checkBoundary(state,offset,parsed,players){
+            const following=offset+state.pageSize;
+            if(state.pages+1>=MAX_PAGES_PER_CATEGORY||parsed.followingOffset!=null&&parsed.followingOffset!==following){
+                throw incompleteRanking('Incomplete ranking at an unexpected boundary.');
+            }
+            const boundary=await request(state,following);
+            // Without a native first Next link a repeat cannot prove the page size.
+            if(!state.pages&&!boundary.empty||boundary.rows.some(row=>!players.has(row.id)&&!parsed.rows.some(known=>known.id===row.id))){
+                throw incompleteRanking('Incomplete ranking [category='+state.type+'; end offset='+offset+'; later records at offset='+following+'].');
+            }
+        }
+        async function recheckShortPage(state,offset,original,nextOffset,previous,suspectEnd) {
             // A short final page may still have a mechanical Next link. Consume its
             // successor once and keep it only for the next traversal step.
             const successor=state.successor=await request(state,nextOffset);
-            if(successor.empty)return original;
+            if(successor.empty)return suspectEnd?recheckEnd(state,offset,original):original;
             const incomplete=reason=>incompleteRanking(shortPageMessage(state,offset,original.rows.length,nextOffset)+reason);
             if(state.shortPageRechecked)throw incomplete('Another short page was already rechecked in this ranking');
             state.shortPageRechecked=true;
@@ -619,17 +653,28 @@
             }
             const lists=new Map();
             await phase(async state=>{
-                const rows=[],players=new Set();
+                const rows=[],{players,previousCount}=state;
                 let next=pageURL(state.type,0),lastRank=null;
                 while(next){
                     aborted(runSignal);
                     const offset=Number(new URL(next).searchParams.get('offset'));
+                    const emptySuccessor=state.successor?.empty;
                     let parsed=state.successor??await request(state,offset);
                     state.successor=null;
+                    const suspectEnd=offset>0&&!state.gap&&!emptySuccessor&&parsed.rows.length<state.pageSize&&offset+parsed.rows.length<previousCount;
+                    let boundaryChecked=false;
                     if(parsed.next){
                         if(state.pages+1>=MAX_PAGES_PER_CATEGORY)throw new Error('Excessive ranking pages.');
                         const nextOffset=Number(new URL(parsed.next).searchParams.get('offset'));
-                        if(parsed.rows.length<state.pageSize)parsed=await recheckShortPage(state,offset,parsed,nextOffset,rows.at(-1));
+                        if(parsed.rows.length<state.pageSize)parsed=await recheckShortPage(state,offset,parsed,nextOffset,rows.at(-1),suspectEnd);
+                    }else if(suspectEnd){
+                        // Check an empty page's forward link or a previously
+                        // longer listing before spending the only recheck.
+                        if(parsed.followingOffset!=null||previousCount>offset+state.pageSize){
+                            await checkBoundary(state,offset,parsed,players);
+                            boundaryChecked=true;
+                        }
+                        parsed=await recheckEnd(state,offset,parsed);
                     }
                     // A dense ranking can trail the row index after a tie, even on a page of distinct ranks.
                     const previousRank=rows.at(-1)?.sourceRank,firstRank=parsed.rows[0]?.sourceRank;
@@ -651,21 +696,10 @@
                     }
                     next=parsed.next;
                     if(!next){
-                        // Check a contradictory end once, in order. A previous
-                        // count can flag an early stop, never supply missing rows.
-                        const shorter=rows.length+(state.gap?.missing||0)<options.previousCounts?.[state.type];
-                        const linked=parsed.empty&&parsed.followingOffset!=null;
-                        if(linked||shorter){
-                            const following=offset+state.pageSize;
-                            if(state.pages+1>=MAX_PAGES_PER_CATEGORY||linked&&parsed.followingOffset!==following){
-                                throw incompleteRanking('Incomplete ranking at an unexpected boundary.');
-                            }
-                            const boundary=await request(state,following);
-                            // Without a native first Next link the first unseen
-                            // offset is only a check. A repeat cannot prove its size.
-                            if(!state.pages&&!boundary.empty||boundary.rows.some(row=>!players.has(row.id))){
-                                throw incompleteRanking('Incomplete ranking [category='+state.type+'; end offset='+offset+'; later records at offset='+following+'].');
-                            }
+                        // A mechanical empty successor already verifies the end
+                        // unless it offers Next or the prior list extended past it.
+                        if(!boundaryChecked&&(parsed.followingOffset!=null||offset+parsed.rows.length<previousCount)){
+                            await checkBoundary(state,offset,parsed,players);
                         }
                         state.done=true;
                     }
@@ -685,6 +719,14 @@
                 const error=incompleteRanking(message+'One record is missing in each affected category. Totals may be incomplete.');
                 error.partial={...previewSnapshot(),gaps:affected.map(state=>state.gap)};
                 throw error;
+            }
+            // Detect a player who moved across an already-read boundary.
+            // Check membership before combine turns omissions into zero. A
+            // listed zero or a player gone from every source is unambiguous.
+            for(const prior of options.previousRows||[]){
+                if(!states.some(state=>state.players.has(prior.id)))continue;
+                const missing=states.find(state=>prior[state.field]>0&&!state.players.has(prior.id));
+                if(missing)throw incompleteRanking('A previously listed '+CATEGORY_NAMES[missing.type]+' record is missing for a player still in the rankings.');
             }
             return combine(...TYPES.map(type=>lists.get(type) || []));
         } catch(error) {
@@ -2956,7 +2998,7 @@
         // v0.10.16 could mark a missing map as checked after a timeout or early close.
         // Recheck that migration once, keeping the shared start and any active wait intact.
         const marker=origin+'|legacy-checked:v2';
-        const transact=(claim,signal,legacy,serverPause)=>new Promise((resolve,reject)=>{
+        const transact=(claim,signal,legacy,serverPause,preflight)=>new Promise((resolve,reject)=>{
             let request,db,tx,settled=false;
             const finish=(reason,result)=>{
                 if(settled)return;
@@ -2987,6 +3029,14 @@
                 interrupt(error('Server pause. No hourly refresh used','RATE_LIMITED'));
                 return true;
             };
+            // Access or connectivity can change while IndexedDB opens or writes.
+            // Recheck synchronously while a failed check can still abort the start.
+            const canStart=()=>{
+                if(settled||checkPause())return false;
+                try{preflight?.();}
+                catch(cause){interrupt(cause);return false;}
+                return !settled;
+            };
             const timeout=setTimeout(()=>{
                 if(!claim){interrupt(unavailable());return;}
                 const reason=error('World refresh storage timed out. No world refresh started. Refocus this tab or reopen the panel to retry.','WORLD_REFRESH_STORAGE');
@@ -3009,7 +3059,7 @@
                     tx=db.transaction('starts',claim||legacy!==undefined?'readwrite':'readonly');
                     const store=tx.objectStore('starts'),checked=store.get(marker),read=store.get(origin);
                     read.onsuccess=()=>{
-                        if(settled||checkPause())return;
+                        if(!canStart())return;
                         const now=clock(),saved=read.result;
                         // Corrupt persisted state must not silently admit a collection.
                         if(saved!==undefined&&(!Number.isSafeInteger(saved)||saved<0||!Number.isSafeInteger(saved+interval)||Number.isNaN(new Date(saved+interval).getTime()))){denial=unavailable();return;}
@@ -3029,7 +3079,7 @@
                         store.put(now,origin);
                         const written=store.put(true,marker);
                         // localStorage may already be updated before its event arrives.
-                        if(serverPause)written.onsuccess=checkPause;
+                        if(serverPause||preflight)written.onsuccess=canStart;
                         result={nextAllowedAt:now+interval};
                     };
                     tx.oncomplete=()=>finish(denial,result);
@@ -3050,7 +3100,7 @@
             }
             return {nextAllowedAt:state.nextAllowedAt};
         }
-        return {read,claim:({signal,serverPause}={})=>transact(true,signal,undefined,serverPause)};
+        return {read,claim:({signal,serverPause,preflight}={})=>transact(true,signal,undefined,serverPause,preflight)};
     }
 
     // Hold one collection across both editions, including response bodies and
@@ -5323,7 +5373,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
         };
         for(const event of ['click','auxclick','contextmenu'])panel.addEventListener(event,checkProfile,true);
         const mergePageScore=(data,part,initial=false)=>{
-            const key={loot_res:'loot',loot_vil:'villages',scavenge:'scavenge'}[part.type];
+            const key=RECORD_FIELDS[part.type];
             if(!key)return data;
             // Only changes observed after opening can overlay a complete row
             // restored from another tab. Initial or replayed markup may be stale.
@@ -5666,7 +5716,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
             if(serverPause.blocked()||worldGatePending||worldGateError||Date.now()<worldNextAllowedAt)throw new Error(worldGateError||'World refresh is not available yet.');
             const requestedAt=Date.now();
             try{
-                const state=await worldGate.claim({signal,serverPause});
+                const state=await worldGate.claim({signal,serverPause,preflight:()=>worldPage(signal)});
                 worldNextAllowedAt=state.nextAllowedAt;worldGateError='';
                 const startedAt=state.nextAllowedAt-EDITION.worldRefreshInterval;
                 if(EDITION.worldRefreshInterval)collectionStarts.set(signal,startedAt);
@@ -6463,17 +6513,19 @@ ${scope} [data-sign=loss] { color:#982d21; }
                 const signal=runController.signal;
                 if(needsPanelPace())await waitForPanelPace(signal);
                 const url=worldPage(signal);
+                // A failed read is not proof of an empty cache. Recover the
+                // baseline before committing an hourly refresh or reading the game.
+                if(EDITION.worldRefreshInterval&&rankingReadError){
+                    progressText='Checking saved rankings.';updateStatus();
+                    await restoreCached(false,false,null,runController);
+                    if(!active())return;
+                    if(rankingReadError)throw new Error('Could not verify the saved ranking. No hourly refresh used');
+                    refreshing=Boolean(lastComplete);
+                }
                 if(EDITION.worldRefreshInterval)await claimWorldRefresh(signal,'full');
                 if(!lastComplete){model=null;render();snapshotInfo.hidden=true;}
-                const previousCounts={scavenge:0,loot_res:0,loot_vil:0};
-                if(lastComplete?.includeVillages===runIncludeVillages){
-                    for(const row of lastComplete.fullRows){
-                        if(row.scavenge>0)previousCounts.scavenge++;
-                        if(row.loot>0)previousCounts.loot_res++;
-                        if(row.villages>0)previousCounts.loot_vil++;
-                    }
-                }
-                const options={url,allowPartial:true,previousCounts,includeVillages:runIncludeVillages,delay:requestDelay,concurrency:requestMaximum,fetch:sharedFetch,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,onFirstPage:({type,document:sourceDocument})=>{
+                const previousRows=lastComplete?.includeVillages===runIncludeVillages?lastComplete.fullRows:undefined;
+                const options={url,allowPartial:true,previousRows,includeVillages:runIncludeVillages,delay:requestDelay,concurrency:requestMaximum,fetch:sharedFetch,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,onFirstPage:({type,document:sourceDocument})=>{
                     if(!active()||todayEpoch!==todayToken||todayFailed||!TYPES.includes(type)||!checkTodayContext())return;
                     try{todayValues.set(type,parsePersonalToday(sourceDocument,type));todayEnabled=true;updateToday();if(todayValues.size===TYPES.length)setToday('ready',pairPersonalToday(todayValues));}
                     catch(error){todayFailed=true;setToday('unavailable',null,error.message);}
@@ -6613,8 +6665,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
         // Keep only the unsaved full reading for each mode, without retaining its
         // rendered rows, comparison cache or pending history reads.
         const unsavedRankings=new Map();
-        // A temporary cache failure should not trigger a retry loop. Retry just
-        // the failed local reads when this tab next receives focus.
+        // Retry failed local reads on focus. Full also needs a verified baseline.
         let rankingReadError='',mapReadError='';
         function showSnapshot(snapshot){
             const {rows:fullRows,quick,loadedAt,previous}=snapshot;
@@ -6626,9 +6677,9 @@ ${scope} [data-sign=loss] { color:#982d21; }
                 tribeSnapshot:quick?null:snapshot.tribeSnapshot,fullTribeSnapshot:quick?snapshot.tribeSnapshot:null}));
             status.textContent=rows.length.toLocaleString()+(rows.length===1?' player':' players');
         }
-        const restoreCached=async(startup=false,fromTab=false,cleanup=null)=>{
+        const restoreCached=async(startup=false,fromTab=false,cleanup=null,owner=null)=>{
             const hydrationEpoch=epoch,version=++restoreVersion;
-            const current=()=>panel.isConnected&&version===restoreVersion&&epoch===hydrationEpoch&&!controller;
+            const current=()=>panel.isConnected&&version===restoreVersion&&epoch===hydrationEpoch&&controller===owner&&!owner?.signal.aborted;
             let requested=cleanup?lastComplete.includeVillages:includeVillages.checked;
             if(lastComplete){
                 const {includeVillages,fullRows,rows,loadedAt,statsLoadedAt,previous,saved,saveNotice,tribeSnapshot,fullTribeSnapshot}=lastComplete;
@@ -6695,7 +6746,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
                 if(current()){
                     const local=unsavedRankings.get(requested);
                     if(local&&requested!==lastComplete?.includeVillages)showSnapshot(local);
-                    rankingReadError=`Saved rankings unavailable: ${error.message} Refocus this tab to retry. Manual loading is still available.`;
+                    rankingReadError=`Saved rankings unavailable: ${error.message} Refocus this tab or use Full Refresh to retry.`;
                     notice(rankingReadError);
                 }
             }

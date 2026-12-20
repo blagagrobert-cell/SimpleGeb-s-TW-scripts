@@ -536,3 +536,11 @@ The offline ranking fixtures cover an interior replacement that moves a player a
 The two-tab fixtures share one synthetic game origin across the development and Library editions. They hold response bodies open during Full and Today, try a competing action in each direction and attempt two simultaneous Today reads. A refused action must leave the request count and hourly allowance unchanged. After the first collection ends, a manual Today read must work during the world cooldown.
 
 These are offline cases. The candidate packet records the checks run on the frozen Library file. Browser compatibility, live timing and permission to use this request profile still require review.
+
+## v0.14.11 refresh regression checks
+
+Use a previously populated ranking in the same village-count mode. Simulate a short or empty final page, a missing category entry for a player who remains listed and a complete removal. Check recovered and conflicting final pages, an explicit zero and the single recheck limit. Confirm that an incomplete ranking leaves the previous complete records intact and any eligible Quick fallback uses the original hourly start.
+
+Fail the initial local lookup and attempt a full collection. Verify recovery on a successful reread and no hourly start if the lookup fails again. While the browser can still cancel a pending hourly start, simulate an offline browser or a visible verification prompt. Check that the deadline stays unchanged. After the start commits, an interruption must preserve the new deadline.
+
+The submission packet identifies the exact Library file and its offline results. These checks do not establish live compatibility or approval.

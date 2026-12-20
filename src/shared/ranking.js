@@ -15,7 +15,15 @@
         if(signal?.aborted) cancel();
         let requests=0, overallPages=0, lastStartedAt=null, lastPreviewAt=null, lastPreviewPages=0,cooldownUntil=0;
         const markStart=()=>{lastStartedAt=clock();};
-        const states=TYPES.filter(type=>includeVillages || type!=='loot_vil').map(type=>({type,total:null,pageSize:null,shortPageRechecked:false,previewRows:new Map(),done:false,pages:0}));
+        // Counts flag short endings. Player IDs catch gaps even at equal counts.
+        const states=TYPES.filter(type=>includeVillages||type!=='loot_vil').map(type=>{
+            const field=RECORD_FIELDS[type];
+            const previousCount=options.previousRows
+                ?options.previousRows.reduce((n,row)=>n+(row[field]>0?1:0),0)
+                :options.previousCounts?.[type]??0;
+            return {type,field,previousCount,players:new Set(),total:null,pageSize:null,
+                shortPageRechecked:false,previewRows:new Map(),done:false,pages:0};
+        });
         const overallTotal=()=>states.every(state=>state.total !== null) ? states.reduce((sum,state)=>sum+state.total,0) : null;
         const emit=(state,players)=>onProgress({
             phase:'load',type:state.type,pages:state.pages,totalPages:state.total,overallPages,
@@ -146,7 +154,7 @@
             if(offset===0){
                 // An entire populated category disappearing has no adjacent
                 // offset to trust. Use this category's one recheck at the start.
-                if(parsed.empty&&options.previousCounts?.[state.type]>0){
+                if(parsed.empty&&state.previousCount>0){
                     if(state.shortPageRechecked)throw incompleteRanking('Incomplete ranking [category='+state.type+'; first page still empty on recheck].');
                     state.shortPageRechecked=true;
                     return request(state,0,{recheck:true});
@@ -174,7 +182,9 @@
         }
         function confirmedReplacement(original,fresh,requirePositions=false){
             const ranks=new Map(fresh.rows.map(row=>[row.id,row.sourceRank]));
-            if(fresh.next!==original.next||ranks.size!==fresh.rows.length)return false;
+            // Empty tables retain only the offset of a mechanical Next link.
+            const following=page=>page.next?Number(new URL(page.next).searchParams.get('offset')):page.followingOffset??null;
+            if(following(fresh)!==following(original)||ranks.size!==fresh.rows.length)return false;
             return original.rows.every(row=>{
                 if(requirePositions&&(row.sourceRank===null||ranks.get(row.id)!==row.sourceRank))return false;
                 return ranks.delete(row.id);
@@ -183,11 +193,34 @@
         function shortPageMessage(state,offset,count,nextOffset){
             return 'Incomplete source page [category='+state.type+'; offset='+offset+'; rows='+count+'/'+state.pageSize+'; next offset='+nextOffset+']. ';
         }
-        async function recheckShortPage(state,offset,original,nextOffset,previous) {
+        async function recheckEnd(state,offset,original){
+            const incomplete=reason=>incompleteRanking('Incomplete final page [category='+state.type+'; offset='+offset+']. '+reason);
+            if(state.shortPageRechecked)throw incomplete('Another short page was already rechecked in this ranking');
+            state.shortPageRechecked=true;
+            const fresh=await request(state,offset,{recheck:true});
+            if(fresh.rows.length>state.pageSize||!confirmedReplacement(original,fresh,true)){
+                throw incomplete('The recheck could not confirm the same players, positions and navigation');
+            }
+            // An empty page's forward link was already checked as a boundary.
+            // Restored rows must not cause another read at that offset.
+            return original.empty&&fresh.next?{...fresh,next:null}:fresh;
+        }
+        async function checkBoundary(state,offset,parsed,players){
+            const following=offset+state.pageSize;
+            if(state.pages+1>=MAX_PAGES_PER_CATEGORY||parsed.followingOffset!=null&&parsed.followingOffset!==following){
+                throw incompleteRanking('Incomplete ranking at an unexpected boundary.');
+            }
+            const boundary=await request(state,following);
+            // Without a native first Next link a repeat cannot prove the page size.
+            if(!state.pages&&!boundary.empty||boundary.rows.some(row=>!players.has(row.id)&&!parsed.rows.some(known=>known.id===row.id))){
+                throw incompleteRanking('Incomplete ranking [category='+state.type+'; end offset='+offset+'; later records at offset='+following+'].');
+            }
+        }
+        async function recheckShortPage(state,offset,original,nextOffset,previous,suspectEnd) {
             // A short final page may still have a mechanical Next link. Consume its
             // successor once and keep it only for the next traversal step.
             const successor=state.successor=await request(state,nextOffset);
-            if(successor.empty)return original;
+            if(successor.empty)return suspectEnd?recheckEnd(state,offset,original):original;
             const incomplete=reason=>incompleteRanking(shortPageMessage(state,offset,original.rows.length,nextOffset)+reason);
             if(state.shortPageRechecked)throw incomplete('Another short page was already rechecked in this ranking');
             state.shortPageRechecked=true;
@@ -254,17 +287,28 @@
             }
             const lists=new Map();
             await phase(async state=>{
-                const rows=[],players=new Set();
+                const rows=[],{players,previousCount}=state;
                 let next=pageURL(state.type,0),lastRank=null;
                 while(next){
                     aborted(runSignal);
                     const offset=Number(new URL(next).searchParams.get('offset'));
+                    const emptySuccessor=state.successor?.empty;
                     let parsed=state.successor??await request(state,offset);
                     state.successor=null;
+                    const suspectEnd=offset>0&&!state.gap&&!emptySuccessor&&parsed.rows.length<state.pageSize&&offset+parsed.rows.length<previousCount;
+                    let boundaryChecked=false;
                     if(parsed.next){
                         if(state.pages+1>=MAX_PAGES_PER_CATEGORY)throw new Error('Excessive ranking pages.');
                         const nextOffset=Number(new URL(parsed.next).searchParams.get('offset'));
-                        if(parsed.rows.length<state.pageSize)parsed=await recheckShortPage(state,offset,parsed,nextOffset,rows.at(-1));
+                        if(parsed.rows.length<state.pageSize)parsed=await recheckShortPage(state,offset,parsed,nextOffset,rows.at(-1),suspectEnd);
+                    }else if(suspectEnd){
+                        // Check an empty page's forward link or a previously
+                        // longer listing before spending the only recheck.
+                        if(parsed.followingOffset!=null||previousCount>offset+state.pageSize){
+                            await checkBoundary(state,offset,parsed,players);
+                            boundaryChecked=true;
+                        }
+                        parsed=await recheckEnd(state,offset,parsed);
                     }
                     // A dense ranking can trail the row index after a tie, even on a page of distinct ranks.
                     const previousRank=rows.at(-1)?.sourceRank,firstRank=parsed.rows[0]?.sourceRank;
@@ -286,21 +330,10 @@
                     }
                     next=parsed.next;
                     if(!next){
-                        // Check a contradictory end once, in order. A previous
-                        // count can flag an early stop, never supply missing rows.
-                        const shorter=rows.length+(state.gap?.missing||0)<options.previousCounts?.[state.type];
-                        const linked=parsed.empty&&parsed.followingOffset!=null;
-                        if(linked||shorter){
-                            const following=offset+state.pageSize;
-                            if(state.pages+1>=MAX_PAGES_PER_CATEGORY||linked&&parsed.followingOffset!==following){
-                                throw incompleteRanking('Incomplete ranking at an unexpected boundary.');
-                            }
-                            const boundary=await request(state,following);
-                            // Without a native first Next link the first unseen
-                            // offset is only a check. A repeat cannot prove its size.
-                            if(!state.pages&&!boundary.empty||boundary.rows.some(row=>!players.has(row.id))){
-                                throw incompleteRanking('Incomplete ranking [category='+state.type+'; end offset='+offset+'; later records at offset='+following+'].');
-                            }
+                        // A mechanical empty successor already verifies the end
+                        // unless it offers Next or the prior list extended past it.
+                        if(!boundaryChecked&&(parsed.followingOffset!=null||offset+parsed.rows.length<previousCount)){
+                            await checkBoundary(state,offset,parsed,players);
                         }
                         state.done=true;
                     }
@@ -320,6 +353,14 @@
                 const error=incompleteRanking(message+'One record is missing in each affected category. Totals may be incomplete.');
                 error.partial={...previewSnapshot(),gaps:affected.map(state=>state.gap)};
                 throw error;
+            }
+            // Detect a player who moved across an already-read boundary.
+            // Check membership before combine turns omissions into zero. A
+            // listed zero or a player gone from every source is unambiguous.
+            for(const prior of options.previousRows||[]){
+                if(!states.some(state=>state.players.has(prior.id)))continue;
+                const missing=states.find(state=>prior[state.field]>0&&!state.players.has(prior.id));
+                if(missing)throw incompleteRanking('A previously listed '+CATEGORY_NAMES[missing.type]+' record is missing for a player still in the rankings.');
             }
             return combine(...TYPES.map(type=>lists.get(type) || []));
         } catch(error) {
