@@ -408,6 +408,10 @@ async function main(){
  assert.equal(profile.worldCollectionIntervalMs,3600000);
  assert.equal(profile.maximumCountProbesPerCategory,0);
  assert.equal(profile.firstPageRecheck,true);
+ assert.equal(profile.maximumAdjacentEndChecksPerCategory,1);
+ assert.equal(profile.maximumActiveCollectionsPerOrigin,1);
+ assert.equal(profile.unexpectedEmptyFirstPageUsesCategoryRecheck,true);
+ assert.equal(profile.interiorReplacementRequiresStableRanks,true);
  assert.equal(profile.shortPageRechecksPerCategory,1);
  assert.equal(profile.attemptsPerRecheck,1);
  assert.equal(profile.maximumAttemptsPerExport,2);
@@ -427,6 +431,67 @@ async function main(){
  });
  const parserDOM=new JSDOM(''),parser=new parserDOM.window.DOMParser();const parseHTML=text=>parser.parseFromString(text,'text/html');let rows;
  try {
+ await check('Library blocks a competing refresh across tabs before hourly admission',async()=>{
+  const db=new IDBFactory(),tabs=[];
+  const open=async()=>{
+   const {window:w}=new JSDOM('<div id="content_value"></div>',{url:base});
+   const action=name=>w.document.querySelector('[data-action="'+name+'"]');
+   const tab={w,action,requests:0};tabs.push(tab);
+   w.indexedDB=db;w.confirm=()=>true;w.game_data={player:{id:1}};
+   w.fetch=async (url,{signal})=>{
+    tab.requests++;
+    return {ok:true,status:200,url,text:()=>new Promise((resolve,reject)=>{
+     signal.throwIfAborted();
+     signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
+    })};
+   };
+   source.mount(w);
+   await until(()=>!action('load').disabled);
+   return tab;
+  };
+  try{
+   const first=await open(),second=await open(),gate=source.createWorldRefreshGate(second.w);
+   const reading=first.action('refresh-today').onclick();
+   await until(()=>first.requests===1);
+   // Any accidental competing request must fail the check promptly.
+   second.w.fetch=async()=>{second.requests++;return {ok:false,status:403};};
+   await second.action('load').onclick();
+   assert.equal(second.requests,0);
+   assert.match(second.w.document.querySelector('[data-role=status-copy]').textContent,/another tab/i);
+   assert.equal((await gate.read()).nextAllowedAt,0);
+   first.action('cancel').click();await reading;
+   await second.action('refresh-today').onclick();
+   assert.equal(second.requests,1);
+   assert.equal((await gate.read()).nextAllowedAt,0);
+   return {competingRequests:0,worldStartUsed:false,personalReadAllowedAfterCancel:true};
+  }finally{for(const {w,action} of tabs){action('close')?.click();w.close();}}
+ });
+ await check('Library rejects early endings and a moved replacement beside an older successor',async()=>{
+  const observed={};
+  for(const [issue,expected] of [['empty',[0,0]],['missingNext',[0,3]],['shortEnd',[0,3,6]],['moved',[0,3,6,3]]]){
+   const sim=scheduler(),offsets=[];
+   const job=source.loadRankings({url:base,allowPartial:true,previousCounts:{scavenge:9},includeVillages:false,
+    clock:sim.clock,wait:sim.wait,parseHTML,fetch:async url=>{
+     const params=new URL(url).searchParams,type=params.get('type'),offset=Number(params.get('offset'));
+     if(type!=='scavenge')return singlePlayerResponse(url);
+     offsets.push(offset);
+     let page=smallRanking(type,offset,3,offset<6?offset+3:null);
+     if(issue==='empty')page=smallRanking(type,0,0,null);
+     if(issue==='missingNext'&&offset===0)page=smallRanking(type,0,3,null);
+     if(issue==='shortEnd'&&offset===3)page=smallRanking(type,3,2,null);
+     if(issue==='moved'&&offset===3){
+      // Missing #6 moves onto the already-read successor when #10 enters at #5.
+      page=offsets.length===2?smallRanking(type,3,2,6):page.replace('id=6','id=5').replace('Player 6','Player 5')
+       .replace('id=5','id=10').replace('Player 5','Player 10');
+     }
+     return {ok:true,status:200,url,text:async()=>page};
+    }});
+   await assert.rejects(sim.drive(job),error=>error.code==='INCOMPLETE_RANKING'&&!error.partial);
+   assert.deepEqual(offsets,expected);
+   observed[issue]=offsets;
+  }
+  return {rejectedOffsets:observed};
+ });
  await check('Library scores, favorites, gains, player comparison, shared hourly collection and local restore',()=>checkPlayerScores(source,candidate.requestProfile.worldExports));
  await check('Map-only retry clears a failed Full map warning in the open panel',async()=>{
   const {window:w}=new JSDOM('<div id="content_value"></div>',{url:base});

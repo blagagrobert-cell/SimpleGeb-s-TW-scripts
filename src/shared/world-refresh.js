@@ -103,3 +103,96 @@
         }
         return {read,claim:({signal,serverPause}={})=>transact(true,signal,undefined,serverPause)};
     }
+
+    // Hold one collection across both editions, including response bodies and
+    // the Full -> Quick handoff. Acquire before committing the hourly start.
+    function createCollectionLock(window) {
+        const name='sg-combined-records:collection:v1';
+        const busy=()=>new Error('Another tab is refreshing. Try again when it finishes.');
+        const unavailable=()=>Object.assign(new Error('Could not coordinate refreshes across tabs. Try again.'),{code:'COLLECTION_LOCK_LOST'});
+        let locks;
+        try{locks=window.navigator?.locks;}catch{/* Try IndexedDB if the browser blocks this API. */}
+        if(locks?.request){
+            // The browser also releases this lock if the owning tab disappears.
+            return signal=>new Promise((resolve,reject)=>{
+                const done=locks.request(name,{ifAvailable:true},lock=>{
+                    aborted(signal);
+                    if(!lock)throw busy();
+                    return new Promise(finish=>resolve({release(){finish();return done;}}));
+                });
+                done.catch(reject);
+            });
+        }
+
+        // Older browsers can use a short renewable IndexedDB lease instead.
+        // Without either API the world gate already blocks world collections.
+        let storage;
+        try{storage=window.indexedDB;}catch{return null;}
+        if(!storage)return null;
+        const key=window.location.origin,lifetime=90000;
+        const change=operation=>new Promise((resolve,reject)=>{
+            let db,tx,settled=false,result;
+            function finish(error){
+                if(settled)return;
+                settled=true;clearTimeout(timer);db?.close();
+                if(error)reject(error);else resolve(result);
+            }
+            const fail=()=>finish(unavailable());
+            const timer=setTimeout(()=>{
+                try{tx?.abort();}catch{/* The lease also expires after a lost commit event. */}
+                fail();
+            },3000);
+            let open;
+            try{open=storage.open(name,1);}catch{fail();return;}
+            open.onerror=open.onblocked=fail;
+            open.onupgradeneeded=()=>open.result.createObjectStore('active');
+            open.onsuccess=()=>{
+                db=open.result;
+                if(settled){db.close();return;}
+                try{
+                    tx=db.transaction('active','readwrite');
+                    tx.onabort=tx.onerror=fail;
+                    tx.oncomplete=()=>finish();
+                    const store=tx.objectStore('active'),read=store.get(key);
+                    read.onsuccess=()=>{
+                        if(settled)return;
+                        try{result=operation(store,read.result,Date.now());}
+                        catch(error){finish(error);}
+                    };
+                }catch{fail();}
+            };
+        });
+        return async signal=>{
+            const owner=window.crypto.getRandomValues(new Uint32Array(4)).join('-');
+            const claim=(store,now)=>{
+                const until=now+lifetime;
+                store.put({owner,until},key);
+                return until;
+            };
+            let expires=await change((store,current,now)=>{
+                aborted(signal);
+                if(current?.until>now&&current.until<=now+lifetime)throw busy();
+                return claim(store,now);
+            });
+            // Never let an expired owner restart requests or delete a newer lease.
+            const timer=window.setInterval(async()=>{
+                try{
+                    expires=await change((store,current,now)=>{
+                        if(current?.owner!==owner||current.until<=now)throw busy();
+                        return claim(store,now);
+                    });
+                }catch{expires=0;window.clearInterval(timer);}
+            },30000);
+            return {
+                check(){
+                    const remaining=expires-Date.now();
+                    if(remaining<=REQUEST_TIMEOUT_MS+EDITION.minimumDelay||remaining>lifetime)throw unavailable();
+                },
+                async release(){
+                    window.clearInterval(timer);
+                    try{await change((store,current)=>{if(current?.owner===owner)store.delete(key);});}
+                    catch{/* A lost lease expires on its own. */}
+                }
+            };
+        };
+    }

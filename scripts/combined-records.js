@@ -1,4 +1,4 @@
-/* Simple Geb — Tribal Chronicle v0.14.9
+/* Simple Geb — Tribal Chronicle v0.14.10
  * Development build. The optional hosted entry resolves a public GitHub release and loads it through jsDelivr.
  * Same-origin game reads cover rankings, personal scores and public map exports.
  * At least 300 ms between starts, up to 3 concurrent requests. Limits pending review.
@@ -8,7 +8,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.14.9';
+    const VERSION='0.14.10';
     const EDITION=Object.freeze({"maximumConcurrency":3,"minimumDelay":300,"settingsNamespace":"sg-combined-records:settings:v1","worldRefreshInterval":3600000});
     // Source: src/development/bootstrap.js
     const UPDATE_LAUNCH_KEY='__sgCombinedRecordsUpdateV1';
@@ -498,7 +498,7 @@
     // An optional score may be missing, but access failures and server
     // pauses must end the collection before the next request or save.
     function stopsCollection(error) {
-        return error.code==='RATE_LIMITED'||error.code==='ACCESS_DENIED';
+        return error.code==='RATE_LIMITED'||error.code==='ACCESS_DENIED'||error.code==='COLLECTION_LOCK_LOST';
     }
     function responseFailure(response,label) {
         const error=new Error(`${label} request failed (${response.status}).`);
@@ -657,14 +657,21 @@
                 throw error;
             }
             if(offset===0){
-                const step=parsed.next?Number(new URL(parsed.next).searchParams.get('offset')):parsed.rows.length;
+                // An entire populated category disappearing has no adjacent
+                // offset to trust. Use this category's one recheck at the start.
+                if(parsed.empty&&options.previousCounts?.[state.type]>0){
+                    if(state.shortPageRechecked)throw incompleteRanking('Incomplete ranking [category='+state.type+'; first page still empty on recheck].');
+                    state.shortPageRechecked=true;
+                    return request(state,0,{recheck:true});
+                }
                 if(original){
                     if(parsed.rows.length!==state.pageSize||!confirmedReplacement(original,parsed)){
                         throw incompleteRanking(shortPageMessage(state,0,original.rows.length,state.pageSize)+'First page could not be confirmed.');
                     }
                 }else{
-                    state.pageSize=step;
-                    if(parsed.rows.length<step){
+                    state.pageSize=parsed.next?Number(new URL(parsed.next).searchParams.get('offset')):parsed.followingOffset??parsed.rows.length;
+                    if(!parsed.empty&&parsed.rows.length<state.pageSize){
+                        if(state.shortPageRechecked)throw incompleteRanking('Incomplete ranking [category='+state.type+'; short first page on recheck].');
                         // There is no preceding page to verify the start. Only a
                         // full replacement can establish the size and first IDs.
                         state.shortPageRechecked=true;
@@ -678,9 +685,13 @@
             }
             return parsed;
         }
-        function confirmedReplacement(original,fresh){
-            const ids=new Set(fresh.rows.map(row=>row.id));
-            return fresh.next===original.next&&ids.size===fresh.rows.length&&original.rows.every(row=>ids.delete(row.id));
+        function confirmedReplacement(original,fresh,requirePositions=false){
+            const ranks=new Map(fresh.rows.map(row=>[row.id,row.sourceRank]));
+            if(fresh.next!==original.next||ranks.size!==fresh.rows.length)return false;
+            return original.rows.every(row=>{
+                if(requirePositions&&(row.sourceRank===null||ranks.get(row.id)!==row.sourceRank))return false;
+                return ranks.delete(row.id);
+            });
         }
         function shortPageMessage(state,offset,count,nextOffset){
             return 'Incomplete source page [category='+state.type+'; offset='+offset+'; rows='+count+'/'+state.pageSize+'; next offset='+nextOffset+']. ';
@@ -698,7 +709,9 @@
             const fresh=await request(state,offset,{recheck:true});
             if(fresh.next!==original.next)throw incomplete('The next page changed on recheck');
             if(fresh.rows.length===state.pageSize){
-                if(!confirmedReplacement(original,fresh))throw incomplete('The recheck could not confirm the same players');
+                // The successor predates this replacement. A new entrant can
+                // displace a player onto it without duplicating any observed ID.
+                if(!confirmedReplacement(original,fresh,true))throw incomplete('The recheck could not confirm the same players and positions');
                 return fresh;
             }
             const following=successor.rows[0];
@@ -790,13 +803,15 @@
                         // count can flag an early stop, never supply missing rows.
                         const shorter=rows.length+(state.gap?.missing||0)<options.previousCounts?.[state.type];
                         const linked=parsed.empty&&parsed.followingOffset!=null;
-                        if(state.pages>0&&(linked||shorter&&(parsed.empty||parsed.rows.length===state.pageSize))){
+                        if(linked||shorter){
                             const following=offset+state.pageSize;
                             if(state.pages+1>=MAX_PAGES_PER_CATEGORY||linked&&parsed.followingOffset!==following){
                                 throw incompleteRanking('Incomplete ranking at an unexpected boundary.');
                             }
                             const boundary=await request(state,following);
-                            if(boundary.rows.some(row=>!players.has(row.id))){
+                            // Without a native first Next link the first unseen
+                            // offset is only a check. A repeat cannot prove its size.
+                            if(!state.pages&&!boundary.empty||boundary.rows.some(row=>!players.has(row.id))){
                                 throw incompleteRanking('Incomplete ranking [category='+state.type+'; end offset='+offset+'; later records at offset='+following+'].');
                             }
                         }
@@ -3185,6 +3200,99 @@
         }
         return {read,claim:({signal,serverPause}={})=>transact(true,signal,undefined,serverPause)};
     }
+
+    // Hold one collection across both editions, including response bodies and
+    // the Full -> Quick handoff. Acquire before committing the hourly start.
+    function createCollectionLock(window) {
+        const name='sg-combined-records:collection:v1';
+        const busy=()=>new Error('Another tab is refreshing. Try again when it finishes.');
+        const unavailable=()=>Object.assign(new Error('Could not coordinate refreshes across tabs. Try again.'),{code:'COLLECTION_LOCK_LOST'});
+        let locks;
+        try{locks=window.navigator?.locks;}catch{/* Try IndexedDB if the browser blocks this API. */}
+        if(locks?.request){
+            // The browser also releases this lock if the owning tab disappears.
+            return signal=>new Promise((resolve,reject)=>{
+                const done=locks.request(name,{ifAvailable:true},lock=>{
+                    aborted(signal);
+                    if(!lock)throw busy();
+                    return new Promise(finish=>resolve({release(){finish();return done;}}));
+                });
+                done.catch(reject);
+            });
+        }
+
+        // Older browsers can use a short renewable IndexedDB lease instead.
+        // Without either API the world gate already blocks world collections.
+        let storage;
+        try{storage=window.indexedDB;}catch{return null;}
+        if(!storage)return null;
+        const key=window.location.origin,lifetime=90000;
+        const change=operation=>new Promise((resolve,reject)=>{
+            let db,tx,settled=false,result;
+            function finish(error){
+                if(settled)return;
+                settled=true;clearTimeout(timer);db?.close();
+                if(error)reject(error);else resolve(result);
+            }
+            const fail=()=>finish(unavailable());
+            const timer=setTimeout(()=>{
+                try{tx?.abort();}catch{/* The lease also expires after a lost commit event. */}
+                fail();
+            },3000);
+            let open;
+            try{open=storage.open(name,1);}catch{fail();return;}
+            open.onerror=open.onblocked=fail;
+            open.onupgradeneeded=()=>open.result.createObjectStore('active');
+            open.onsuccess=()=>{
+                db=open.result;
+                if(settled){db.close();return;}
+                try{
+                    tx=db.transaction('active','readwrite');
+                    tx.onabort=tx.onerror=fail;
+                    tx.oncomplete=()=>finish();
+                    const store=tx.objectStore('active'),read=store.get(key);
+                    read.onsuccess=()=>{
+                        if(settled)return;
+                        try{result=operation(store,read.result,Date.now());}
+                        catch(error){finish(error);}
+                    };
+                }catch{fail();}
+            };
+        });
+        return async signal=>{
+            const owner=window.crypto.getRandomValues(new Uint32Array(4)).join('-');
+            const claim=(store,now)=>{
+                const until=now+lifetime;
+                store.put({owner,until},key);
+                return until;
+            };
+            let expires=await change((store,current,now)=>{
+                aborted(signal);
+                if(current?.until>now&&current.until<=now+lifetime)throw busy();
+                return claim(store,now);
+            });
+            // Never let an expired owner restart requests or delete a newer lease.
+            const timer=window.setInterval(async()=>{
+                try{
+                    expires=await change((store,current,now)=>{
+                        if(current?.owner!==owner||current.until<=now)throw busy();
+                        return claim(store,now);
+                    });
+                }catch{expires=0;window.clearInterval(timer);}
+            },30000);
+            return {
+                check(){
+                    const remaining=expires-Date.now();
+                    if(remaining<=REQUEST_TIMEOUT_MS+EDITION.minimumDelay||remaining>lifetime)throw unavailable();
+                },
+                async release(){
+                    window.clearInterval(timer);
+                    try{await change((store,current)=>{if(current?.owner===owner)store.delete(key);});}
+                    catch{/* A lost lease expires on its own. */}
+                }
+            };
+        };
+    }
     // Source: src/shared/diagnostics.js
     // The local summary never initiates a game request. Inspect stored history
     // only when the user expands Record information or Settings.
@@ -5455,10 +5563,30 @@ ${scope} [data-sign=loss] { color:#982d21; }
         const serverPause=createServerPause(window,()=>{
             if(panel.isConnected){updateActions();scheduleWorldAvailability();}
         });
+        const acquireCollection=createCollectionLock(window);
+        let collection=null,collectionStart=null;
+        const enterCollection=async signal=>{
+            collection=await acquireCollection(signal);
+            collectionStart=lastFetchStartedAt;
+            aborted(signal);
+            collection.check?.();
+        };
+        const leaveCollection=async()=>{
+            if(!collection)return;
+            // Keep the final start interval even when the next job is in another tab.
+            const owner=collection;
+            collection=null;
+            if(lastFetchStartedAt!==collectionStart){
+                const remaining=requestDelay-(window.performance.now()-lastFetchStartedAt);
+                if(remaining>0)await pause(Math.ceil(remaining));
+            }
+            await owner.release();
+        };
         const sharedFetch=async (url,options,markStart)=>{
             if(!panel.isConnected){dispose();throw new Error('Panel closed.');}
             if(serverPause.blocked())throw Object.assign(new Error('The server requested a pause.'),{code:'RATE_LIMITED'});
             checkActiveGameAccess(document);
+            collection?.check?.();
             // The storage check can block. Measure pacing from the actual
             // network start in both the panel and the caller's request pool.
             lastFetchStartedAt=window.performance.now();
@@ -5672,10 +5800,11 @@ ${scope} [data-sign=loss] { color:#982d21; }
         };
         const claimWorldRefresh=async (signal,action)=>{
             aborted(signal);
+            if(acquireCollection)await enterCollection(signal);
+            worldPage(signal);
             if(serverPause.blocked()||worldGatePending||worldGateError||Date.now()<worldNextAllowedAt)throw new Error(worldGateError||'World refresh is not available yet.');
             const requestedAt=Date.now();
             try{
-                checkActiveGameAccess(document);
                 const state=await worldGate.claim({signal,serverPause});
                 worldNextAllowedAt=state.nextAllowedAt;worldGateError='';
                 const startedAt=state.nextAllowedAt-EDITION.worldRefreshInterval;
@@ -6348,6 +6477,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
             notice('');updateActions();
             try{await refreshSavedPlayers(run,++epoch,false);}
             finally{
+                if(collection)await leaveCollection();
                 if(controller===run)controller=null;
                 if(panel.isConnected)updateActions();
             }
@@ -6389,6 +6519,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
                 progress('saved statistics');refreshReport.stage('saving');
                 const ranking=prepare(rows,{complete:true,cached:source.cached,loadedAt:source.loadedAt,saved:false,includeVillages:source.includeVillages,
                     previous:source.previous,fullRows:source.fullRows,statsLoadedAt:loadedAt,tribeSnapshot:{roster:tribeRoster,loadedAt}});
+                collection?.check?.();
                 try{await saveRanking('quick',ranking,signal);}
                 catch(error){
                     if(error.code!=='STALE_RANKING_SNAPSHOT')retainSave(signal,ranking,{primary:'quick',map:{index,loadedAt}});
@@ -6430,6 +6561,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
             }catch(error){
                 if(panel.isConnected){continentError=error.message;syncMapStatus();}
             }finally{
+                if(collection)await leaveCollection();
                 if(continentController===runController)continentController=null;
                 if(panel.isConnected)updateActions();
             }
@@ -6441,6 +6573,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
             try{
                 if(needsPanelPace())await waitForPanelPace(runController.signal);
                 aborted(runController.signal);
+                if(acquireCollection)await enterCollection(runController.signal);
                 if(!checkTodayContext())return;
                 const data=await todayLoader({url:window.location.href,delay:requestDelay,fetch:fetchToday,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,clock:()=>window.performance.now()});
                 if(current())setToday('ready',data);
@@ -6448,7 +6581,11 @@ ${scope} [data-sign=loss] { color:#982d21; }
                 // Cancel already settled the display and replayed the pending page score.
                 if(current())setToday('unavailable',null,error.message);
             }
-            finally{if(todayController===runController)todayController=null;if(panel.isConnected&&epoch===runEpoch&&todayEpoch===token)updateActions();}
+            finally{
+                if(collection)await leaveCollection();
+                if(todayController===runController)todayController=null;
+                if(panel.isConnected&&epoch===runEpoch&&todayEpoch===token)updateActions();
+            }
         };
         todayRefresh.onclick=startToday;
         const startLoad=async()=>{
@@ -6456,7 +6593,6 @@ ${scope} [data-sign=loss] { color:#982d21; }
             if(model?.partial&&lastComplete)install(lastComplete);
             const runEpoch=++epoch,runIncludeVillages=includeVillages.checked;notice(lastComplete?.saveNotice||'');refreshing=Boolean(lastComplete);
             const todayToken=++todayEpoch,todayValues=new Map();let todayFailed=false;setToday('loading');
-            if(!lastComplete){model=null;render();snapshotInfo.hidden=true;}
             controller=new AbortController();const runController=controller,startedAt=window.performance.now();updateActions();updateSnapshotInfo();
             const elapsed=()=>formatDuration(window.performance.now()-startedAt);let progressText=refreshing?'Refreshing rankings; displaying the previous complete snapshot.':'Starting ranking load.';
             const active=()=>panel.isConnected&&epoch===runEpoch&&controller===runController&&!runController.signal.aborted;
@@ -6467,6 +6603,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
                 if(needsPanelPace())await waitForPanelPace(signal);
                 const url=worldPage(signal);
                 if(EDITION.worldRefreshInterval)await claimWorldRefresh(signal,'full');
+                if(!lastComplete){model=null;render();snapshotInfo.hidden=true;}
                 const previousCounts={scavenge:0,loot_res:0,loot_vil:0};
                 if(lastComplete?.includeVillages===runIncludeVillages){
                     for(const row of lastComplete.fullRows){
@@ -6516,6 +6653,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
                 const loadedAt=Date.now(),prepared=prepare(rows,{complete:true,cached:false,loadedAt,saved:false,includeVillages:runIncludeVillages,previous:baseline,
                     tribeSnapshot:scores.tribeRoster?{loadedAt,roster:scores.tribeRoster}:null});
                 checkActiveGameAccess(document);
+                collection?.check?.();
                 refreshReport.stage('saving');progressText='Saving complete ranking snapshot.';updateStatus();
                 try {
                     await saveRanking('full',prepared,runController.signal);
@@ -6570,7 +6708,13 @@ ${scope} [data-sign=loss] { color:#982d21; }
                 }
                 refreshReport.finish(error);
                 if(panel.isConnected&&epoch===runEpoch){if(model&&!model.complete)model.stopped=true;updateSnapshotInfo();const retained=lastComplete?' Previous complete snapshot remains displayed.':model?' Incomplete preview remains displayed; no complete snapshot was saved.':' No ranking produced.';status.textContent=runController.signal.aborted?`Cancelled after ${elapsed()}.${retained}`:`No ranking produced after ${elapsed()}: ${error.message}.${retained}`;}
-            } finally {clearTicker();if(panel.isConnected&&epoch===runEpoch&&todayEpoch===todayToken&&todayPhase==='loading')setToday('unavailable',null,'All current-day scores were not available from this load.');if(controller===runController)controller=null;updateActions();}
+            } finally {
+                clearTicker();
+                if(collection)await leaveCollection();
+                if(panel.isConnected&&epoch===runEpoch&&todayEpoch===todayToken&&todayPhase==='loading')setToday('unavailable',null,'All current-day scores were not available from this load.');
+                if(controller===runController)controller=null;
+                updateActions();
+            }
         };
         load.onclick=startLoad;refresh.onclick=startLoad;
         (document.getElementById('content_value')||document.body).prepend(panel);

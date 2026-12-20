@@ -111,7 +111,7 @@
     // An optional score may be missing, but access failures and server
     // pauses must end the collection before the next request or save.
     function stopsCollection(error) {
-        return error.code==='RATE_LIMITED'||error.code==='ACCESS_DENIED';
+        return error.code==='RATE_LIMITED'||error.code==='ACCESS_DENIED'||error.code==='COLLECTION_LOCK_LOST';
     }
     function responseFailure(response,label) {
         const error=new Error(`${label} request failed (${response.status}).`);

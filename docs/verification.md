@@ -528,3 +528,11 @@ Both standalone builds passed syntax and freshness checks. Mounted tests verify 
 Offline replays used the same synthetic change in both editions. A player entered at rank 90 or moved up from 101 as offset 75 was requested. In v0.14.8 an earlier read of offset 100 could turn an unchanged score of 1,800 into zero or produce a duplicate. In v0.14.9 the pages arrived in native order and the score remained 1,800 in both scenarios. The game can still change between consecutive requests.
 
 The first-page checks covered a transient 24/25 response, a persistent gap, conflicting IDs, a changed next link and a second gap in the same category. A linked empty page could not hide later records. Separate checks covered a visible prompt before each world action, hidden controls, HTML or mislabeled login data returned by an export, verification during the last map read and going offline before Quick fallback. The original hourly deadline stayed intact after an admitted start. Both standalone files passed freshness and syntax checks. No live game session was used.
+
+## v0.14.10 ranking and cross-tab regression checks
+
+The offline ranking fixtures cover an interior replacement that moves a player after the successor was read, an unexpectedly empty first page, and earlier endings on first and short pages. The key check is whether the last complete ranking survives when the new result cannot be verified. For the first page without a Next link, an empty adjacent response can confirm a shorter ranking. A repeated first page cannot.
+
+The two-tab fixtures share one synthetic game origin across the development and Library editions. They hold response bodies open during Full and Today, try a competing action in each direction and attempt two simultaneous Today reads. A refused action must leave the request count and hourly allowance unchanged. After the first collection ends, a manual Today read must work during the world cooldown.
+
+These are offline cases. The candidate packet records the checks run on the frozen Library file. Browser compatibility, live timing and permission to use this request profile still require review.

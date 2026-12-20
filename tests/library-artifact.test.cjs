@@ -22,9 +22,9 @@ test('Library opening is local-only, ignores development preferences and retains
   assert.equal(panel.querySelector('[data-field="include-villages"]').checked,true);
   assert.equal(panel.querySelector('[data-field="request-interval"],[data-field="maximum-requests"]'),null);
   assert.equal(panel.querySelector('[data-role="settings"] [data-role="request-limits"]').textContent,'300 ms between requests · 3 simultaneous requests max.');
-  panel.querySelector('[data-action="refresh-today"]').click();await tick();assert.equal(todayCalls,1);
+  await panel.querySelector('[data-action="refresh-today"]').onclick();assert.equal(todayCalls,1);
   for(let i=0;i<30&&panel.querySelector('[data-action="load"]').disabled;i++)await tick();
-  panel.querySelector('[data-action="load"]').click();for(let i=0;i<30&&!worldCalls;i++)await tick();assert.equal(worldCalls,1);assert.equal(captured.delay,300);assert.equal(captured.concurrency,3);
+  await panel.querySelector('[data-action="load"]').onclick();assert.equal(worldCalls,1);assert.equal(captured.delay,300);assert.equal(captured.concurrency,3);
  }finally{dom.window.close();}
 });
 test('actual Library Today reader clamps direct fast callers to 300 ms and reads same-origin pages',async()=>{

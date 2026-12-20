@@ -144,14 +144,21 @@
                 throw error;
             }
             if(offset===0){
-                const step=parsed.next?Number(new URL(parsed.next).searchParams.get('offset')):parsed.rows.length;
+                // An entire populated category disappearing has no adjacent
+                // offset to trust. Use this category's one recheck at the start.
+                if(parsed.empty&&options.previousCounts?.[state.type]>0){
+                    if(state.shortPageRechecked)throw incompleteRanking('Incomplete ranking [category='+state.type+'; first page still empty on recheck].');
+                    state.shortPageRechecked=true;
+                    return request(state,0,{recheck:true});
+                }
                 if(original){
                     if(parsed.rows.length!==state.pageSize||!confirmedReplacement(original,parsed)){
                         throw incompleteRanking(shortPageMessage(state,0,original.rows.length,state.pageSize)+'First page could not be confirmed.');
                     }
                 }else{
-                    state.pageSize=step;
-                    if(parsed.rows.length<step){
+                    state.pageSize=parsed.next?Number(new URL(parsed.next).searchParams.get('offset')):parsed.followingOffset??parsed.rows.length;
+                    if(!parsed.empty&&parsed.rows.length<state.pageSize){
+                        if(state.shortPageRechecked)throw incompleteRanking('Incomplete ranking [category='+state.type+'; short first page on recheck].');
                         // There is no preceding page to verify the start. Only a
                         // full replacement can establish the size and first IDs.
                         state.shortPageRechecked=true;
@@ -165,9 +172,13 @@
             }
             return parsed;
         }
-        function confirmedReplacement(original,fresh){
-            const ids=new Set(fresh.rows.map(row=>row.id));
-            return fresh.next===original.next&&ids.size===fresh.rows.length&&original.rows.every(row=>ids.delete(row.id));
+        function confirmedReplacement(original,fresh,requirePositions=false){
+            const ranks=new Map(fresh.rows.map(row=>[row.id,row.sourceRank]));
+            if(fresh.next!==original.next||ranks.size!==fresh.rows.length)return false;
+            return original.rows.every(row=>{
+                if(requirePositions&&(row.sourceRank===null||ranks.get(row.id)!==row.sourceRank))return false;
+                return ranks.delete(row.id);
+            });
         }
         function shortPageMessage(state,offset,count,nextOffset){
             return 'Incomplete source page [category='+state.type+'; offset='+offset+'; rows='+count+'/'+state.pageSize+'; next offset='+nextOffset+']. ';
@@ -185,7 +196,9 @@
             const fresh=await request(state,offset,{recheck:true});
             if(fresh.next!==original.next)throw incomplete('The next page changed on recheck');
             if(fresh.rows.length===state.pageSize){
-                if(!confirmedReplacement(original,fresh))throw incomplete('The recheck could not confirm the same players');
+                // The successor predates this replacement. A new entrant can
+                // displace a player onto it without duplicating any observed ID.
+                if(!confirmedReplacement(original,fresh,true))throw incomplete('The recheck could not confirm the same players and positions');
                 return fresh;
             }
             const following=successor.rows[0];
@@ -277,13 +290,15 @@
                         // count can flag an early stop, never supply missing rows.
                         const shorter=rows.length+(state.gap?.missing||0)<options.previousCounts?.[state.type];
                         const linked=parsed.empty&&parsed.followingOffset!=null;
-                        if(state.pages>0&&(linked||shorter&&(parsed.empty||parsed.rows.length===state.pageSize))){
+                        if(linked||shorter){
                             const following=offset+state.pageSize;
                             if(state.pages+1>=MAX_PAGES_PER_CATEGORY||linked&&parsed.followingOffset!==following){
                                 throw incompleteRanking('Incomplete ranking at an unexpected boundary.');
                             }
                             const boundary=await request(state,following);
-                            if(boundary.rows.some(row=>!players.has(row.id))){
+                            // Without a native first Next link the first unseen
+                            // offset is only a check. A repeat cannot prove its size.
+                            if(!state.pages&&!boundary.empty||boundary.rows.some(row=>!players.has(row.id))){
                                 throw incompleteRanking('Incomplete ranking [category='+state.type+'; end offset='+offset+'; later records at offset='+following+'].');
                             }
                         }

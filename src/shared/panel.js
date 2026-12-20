@@ -430,10 +430,30 @@
         const serverPause=createServerPause(window,()=>{
             if(panel.isConnected){updateActions();scheduleWorldAvailability();}
         });
+        const acquireCollection=createCollectionLock(window);
+        let collection=null,collectionStart=null;
+        const enterCollection=async signal=>{
+            collection=await acquireCollection(signal);
+            collectionStart=lastFetchStartedAt;
+            aborted(signal);
+            collection.check?.();
+        };
+        const leaveCollection=async()=>{
+            if(!collection)return;
+            // Keep the final start interval even when the next job is in another tab.
+            const owner=collection;
+            collection=null;
+            if(lastFetchStartedAt!==collectionStart){
+                const remaining=requestDelay-(window.performance.now()-lastFetchStartedAt);
+                if(remaining>0)await pause(Math.ceil(remaining));
+            }
+            await owner.release();
+        };
         const sharedFetch=async (url,options,markStart)=>{
             if(!panel.isConnected){dispose();throw new Error('Panel closed.');}
             if(serverPause.blocked())throw Object.assign(new Error('The server requested a pause.'),{code:'RATE_LIMITED'});
             checkActiveGameAccess(document);
+            collection?.check?.();
             // The storage check can block. Measure pacing from the actual
             // network start in both the panel and the caller's request pool.
             lastFetchStartedAt=window.performance.now();
@@ -647,10 +667,11 @@
         };
         const claimWorldRefresh=async (signal,action)=>{
             aborted(signal);
+            if(acquireCollection)await enterCollection(signal);
+            worldPage(signal);
             if(serverPause.blocked()||worldGatePending||worldGateError||Date.now()<worldNextAllowedAt)throw new Error(worldGateError||'World refresh is not available yet.');
             const requestedAt=Date.now();
             try{
-                checkActiveGameAccess(document);
                 const state=await worldGate.claim({signal,serverPause});
                 worldNextAllowedAt=state.nextAllowedAt;worldGateError='';
                 const startedAt=state.nextAllowedAt-EDITION.worldRefreshInterval;
@@ -1323,6 +1344,7 @@
             notice('');updateActions();
             try{await refreshSavedPlayers(run,++epoch,false);}
             finally{
+                if(collection)await leaveCollection();
                 if(controller===run)controller=null;
                 if(panel.isConnected)updateActions();
             }
@@ -1364,6 +1386,7 @@
                 progress('saved statistics');refreshReport.stage('saving');
                 const ranking=prepare(rows,{complete:true,cached:source.cached,loadedAt:source.loadedAt,saved:false,includeVillages:source.includeVillages,
                     previous:source.previous,fullRows:source.fullRows,statsLoadedAt:loadedAt,tribeSnapshot:{roster:tribeRoster,loadedAt}});
+                collection?.check?.();
                 try{await saveRanking('quick',ranking,signal);}
                 catch(error){
                     if(error.code!=='STALE_RANKING_SNAPSHOT')retainSave(signal,ranking,{primary:'quick',map:{index,loadedAt}});
@@ -1405,6 +1428,7 @@
             }catch(error){
                 if(panel.isConnected){continentError=error.message;syncMapStatus();}
             }finally{
+                if(collection)await leaveCollection();
                 if(continentController===runController)continentController=null;
                 if(panel.isConnected)updateActions();
             }
@@ -1416,6 +1440,7 @@
             try{
                 if(needsPanelPace())await waitForPanelPace(runController.signal);
                 aborted(runController.signal);
+                if(acquireCollection)await enterCollection(runController.signal);
                 if(!checkTodayContext())return;
                 const data=await todayLoader({url:window.location.href,delay:requestDelay,fetch:fetchToday,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,clock:()=>window.performance.now()});
                 if(current())setToday('ready',data);
@@ -1423,7 +1448,11 @@
                 // Cancel already settled the display and replayed the pending page score.
                 if(current())setToday('unavailable',null,error.message);
             }
-            finally{if(todayController===runController)todayController=null;if(panel.isConnected&&epoch===runEpoch&&todayEpoch===token)updateActions();}
+            finally{
+                if(collection)await leaveCollection();
+                if(todayController===runController)todayController=null;
+                if(panel.isConnected&&epoch===runEpoch&&todayEpoch===token)updateActions();
+            }
         };
         todayRefresh.onclick=startToday;
         const startLoad=async()=>{
@@ -1431,7 +1460,6 @@
             if(model?.partial&&lastComplete)install(lastComplete);
             const runEpoch=++epoch,runIncludeVillages=includeVillages.checked;notice(lastComplete?.saveNotice||'');refreshing=Boolean(lastComplete);
             const todayToken=++todayEpoch,todayValues=new Map();let todayFailed=false;setToday('loading');
-            if(!lastComplete){model=null;render();snapshotInfo.hidden=true;}
             controller=new AbortController();const runController=controller,startedAt=window.performance.now();updateActions();updateSnapshotInfo();
             const elapsed=()=>formatDuration(window.performance.now()-startedAt);let progressText=refreshing?'Refreshing rankings; displaying the previous complete snapshot.':'Starting ranking load.';
             const active=()=>panel.isConnected&&epoch===runEpoch&&controller===runController&&!runController.signal.aborted;
@@ -1442,6 +1470,7 @@
                 if(needsPanelPace())await waitForPanelPace(signal);
                 const url=worldPage(signal);
                 if(EDITION.worldRefreshInterval)await claimWorldRefresh(signal,'full');
+                if(!lastComplete){model=null;render();snapshotInfo.hidden=true;}
                 const previousCounts={scavenge:0,loot_res:0,loot_vil:0};
                 if(lastComplete?.includeVillages===runIncludeVillages){
                     for(const row of lastComplete.fullRows){
@@ -1491,6 +1520,7 @@
                 const loadedAt=Date.now(),prepared=prepare(rows,{complete:true,cached:false,loadedAt,saved:false,includeVillages:runIncludeVillages,previous:baseline,
                     tribeSnapshot:scores.tribeRoster?{loadedAt,roster:scores.tribeRoster}:null});
                 checkActiveGameAccess(document);
+                collection?.check?.();
                 refreshReport.stage('saving');progressText='Saving complete ranking snapshot.';updateStatus();
                 try {
                     await saveRanking('full',prepared,runController.signal);
@@ -1545,7 +1575,13 @@
                 }
                 refreshReport.finish(error);
                 if(panel.isConnected&&epoch===runEpoch){if(model&&!model.complete)model.stopped=true;updateSnapshotInfo();const retained=lastComplete?' Previous complete snapshot remains displayed.':model?' Incomplete preview remains displayed; no complete snapshot was saved.':' No ranking produced.';status.textContent=runController.signal.aborted?`Cancelled after ${elapsed()}.${retained}`:`No ranking produced after ${elapsed()}: ${error.message}.${retained}`;}
-            } finally {clearTicker();if(panel.isConnected&&epoch===runEpoch&&todayEpoch===todayToken&&todayPhase==='loading')setToday('unavailable',null,'All current-day scores were not available from this load.');if(controller===runController)controller=null;updateActions();}
+            } finally {
+                clearTicker();
+                if(collection)await leaveCollection();
+                if(panel.isConnected&&epoch===runEpoch&&todayEpoch===todayToken&&todayPhase==='loading')setToday('unavailable',null,'All current-day scores were not available from this load.');
+                if(controller===runController)controller=null;
+                updateActions();
+            }
         };
         load.onclick=startLoad;refresh.onclick=startLoad;
         (document.getElementById('content_value')||document.body).prepend(panel);

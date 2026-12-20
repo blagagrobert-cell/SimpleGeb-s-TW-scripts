@@ -12,10 +12,10 @@ const hour=3600000,now=Date.UTC(2026,11,14,15);
 const saved={id:'9',name:'Saved player',scavenge:10,loot:10,total:20,villages:1,points:30,
     lootDate:'yesterday',scavengeDate:'yesterday',villagesDate:'yesterday'};
 
-function ranking(type,offset,firstGap){
+function ranking(type,offset,firstGap,emptyFirst){
     // The missing rank stays absent on recheck, either rank 3 on page one or rank 4 on page two.
     const pages=firstGap?{0:[1,2],3:[4,5]}:{0:[1,2],2:[3],4:[5]};
-    const ids=type==='scavenge'?pages[offset]:type==='loot_res'?[1,4]:[1];
+    const ids=type==='scavenge'?(emptyFirst&&!offset?[]:pages[offset]):type==='loot_res'?[1,4]:[1];
     const rows=ids.map((id,i)=>`<tr><td>${type==='scavenge'?id:i+1}</td><td><a href="?screen=info_player&id=${id}">New player ${id}</a></td>
         <td></td><td>${100-id}</td><td>yesterday</td></tr>`).join('');
     const nextOffset=offset+(firstGap?3:2);
@@ -34,7 +34,7 @@ const files={
     '/map/kill_sup.txt':'1,9,0','/map/kill_all.txt':'1,9,199',
     '/map/village.txt':'1,Forest,503,504,9,152,1'
 };
-async function setup(t,source,{seed=true,fail,loader,firstGap=false}={}){
+async function setup(t,source,{seed=true,fail,loader,firstGap=false,emptyFirst=false}={}){
     t.mock.method(Date,'now',()=>now);
     const {window:w}=new JSDOM('<div id="content_value"></div><span id="serverDate">14/12/2026</span>',{url});
     w.indexedDB=new IDBFactory();
@@ -53,7 +53,7 @@ async function setup(t,source,{seed=true,fail,loader,firstGap=false}={}){
         calls.push(pathname==='/game.php'?type+':'+offset:pathname);
         const error=fail?.(pathname,action);
         if(error)return {ok:false,status:error,url:target,headers:new Headers({'Retry-After':'120'})};
-        return {ok:true,status:200,url:target,text:async()=>files[pathname]??ranking(type,offset,firstGap)};
+        return {ok:true,status:200,url:target,text:async()=>files[pathname]??ranking(type,offset,firstGap,emptyFirst)};
     };
     const cache=source.createRankingCache(w),gate=source.createWorldRefreshGate(w);
     if(seed)await cache.write(url,[saved],now-2*hour,{complete:true});
@@ -72,6 +72,16 @@ async function setup(t,source,{seed=true,fail,loader,firstGap=false}={}){
 }
 
 for(const [edition,source] of [['development',development],['Library',library]]){
+    test(edition+' repeated blank first page preserves the saved Full and falls back to Quick',async t=>{
+        const {button,action,calls,cache,before,gate}=await setup(t,source,{emptyFirst:true});
+        await button.onclick();
+        assert.deepEqual(calls.filter(call=>call.startsWith('scavenge:')),['scavenge:0','scavenge:0']);
+        const {quick,...full}=await cache.read(url);
+        assert.deepEqual(full,before);
+        assert.equal(quick.rows[0].points,152);
+        assert.equal(action('show-partial').hidden,true);
+        assert.equal((await gate.read()).nextAllowedAt,now+hour);
+    });
     test(edition+' keeps the saved Full, offers a separate partial view and runs Quick on the same admission',async t=>{
         const {action,role,calls,cache,gate,write,before,button,confirmations,w}=await setup(t,source);
         assert.match(role('ranking-table').textContent,/Saved player/);

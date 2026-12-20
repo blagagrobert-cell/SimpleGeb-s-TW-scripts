@@ -195,6 +195,72 @@ for(const [name,edition] of [['Development',development],['Library',library]]){
 }
 
 const strictFailure=error=>error.code==='INCOMPLETE_RANKING'&&!error.partial;
+for(const [name,edition] of [['Development',development],['Library',library]]){
+ for(const [problem,terminal,offsets] of [
+  ['a lost first Next link',offset=>offset===0?{next:null}:undefined,[0,3]],
+  ['an early short ending',offset=>offset===3?{ids:[4,5],next:null}:undefined,[0,3,6]],
+  ['an empty first page with no link',()=>({ids:[],next:null}),[0,0]],
+  ['an empty first page with Next',()=>({ids:[],next:3}),[0,0]]
+ ]){
+  test(name+' protects a saved ranking after '+problem,async t=>{
+   const s=fixture(t,edition,terminal);
+   await assert.rejects(s.load({allowPartial:true,previousCounts:{scavenge:15}}),strictFailure);
+   assert.deepEqual(s.offsets,offsets);
+  });
+ }
+ test(name+' rejects a stale successor when a player enters during a 24/25 recheck',async t=>{
+  // The missing #50 still has a plunder record. A new #40 pushes them
+  // onto the already-read next page, silently turning their scavenging into 0.
+  const roster=Array.from({length:75},(_,i)=>i+1);
+  const s=fixture(t,edition,(offset,visit)=>{
+   if(offset===25&&visit===2)roster.splice(39,0,76);
+   const ids=roster.slice(offset,offset+25);
+   if(offset===25&&visit===1)ids.pop();
+   return {ids,next:offset+25<roster.length?offset+25:null,scores:ids.map(id=>id===76?1921:2000-2*id)};
+  },()=>({ids:[50],next:null}));
+  await assert.rejects(s.load({allowPartial:true,previousCounts:{scavenge:75}}),strictFailure);
+  assert.deepEqual(s.offsets,[0,25,50,25]);
+ });
+}
+
+test('a first-load empty page with a forward link cannot conceal later records',async t=>{
+ const s=fixture(t,library,offset=>offset===0?{ids:[]}:undefined);
+ await assert.rejects(s.load({allowPartial:true}),strictFailure);
+ assert.deepEqual(s.offsets,[0,3]);
+});
+
+test('one empty first page can recover before Today and does not permit a second recheck',async t=>{
+ const first=[];
+ const s=fixture(t,development,(offset,visit)=>{
+  if(offset===0&&visit===1)return {ids:[],next:null};
+  if(offset===3)return {ids:[4,5]};
+ });
+ await assert.rejects(s.load({allowPartial:true,previousCounts:{scavenge:15},onFirstPage:({type,document})=>{
+  if(type==='scavenge')first.push(document.querySelectorAll('#in_a_day_ranking_table tr').length-1);
+ }}),strictFailure);
+ assert.deepEqual(first,[3]);
+ assert.deepEqual(s.offsets,[0,0,3,6]);
+});
+
+test('a shorter single page cannot use a repeated first page to prove its unknown boundary',async t=>{
+ const s=fixture(t,library,()=>({ids:[1,2],ranks:[1,2],next:null}));
+ await assert.rejects(s.load({previousCounts:{scavenge:15}}),strictFailure);
+ assert.deepEqual(s.offsets,[0,2]);
+});
+
+test('a shorter single page and an empty native successor still form a complete listing',async t=>{
+ const s=fixture(t,development,offset=>({ids:offset?[]:[1,2],next:null}));
+ const rows=await s.load({previousCounts:{scavenge:3}});
+ assert.deepEqual(rows.map(row=>row.id),['1','2']);
+ assert.deepEqual(s.offsets,[0,2]);
+});
+
+test('a full interior replacement with unknown original positions cannot prove the cached successor',async t=>{
+ const s=fixture(t,library,(offset,visit)=>offset===3&&visit===1?{ids:[4,5],unknown:true}:undefined);
+ await assert.rejects(s.load({allowPartial:true}),strictFailure);
+ assert.deepEqual(s.offsets,[0,3,6,3]);
+});
+
 for(const [problem,second] of [
  ['a different ID at a shared position',{ids:[11,99],ranks:[11,12]}],
  ['a player at two positions',{ids:[10,12],ranks:[11,12]}],

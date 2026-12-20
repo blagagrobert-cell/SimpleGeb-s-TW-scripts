@@ -14,6 +14,14 @@ const details=p=>p.querySelector('[data-role=today-comparison-info]').textConten
 const values=p=>Array.from(p.querySelectorAll('[data-role=personal-today] tbody td')).slice(1).map(cell=>cell.firstChild.textContent);
 const native=(type='scavenge',value=5)=>'<select><option selected value="'+type+'"></option></select><p>My score today: <b>'+value+'</b></p>'+
  '<table id="in_a_day_ranking_table"><tr>'+'<th>x</th>'.repeat(5)+'</tr></table><span id="serverDate">15/12/2026</span><span id="serverTime">09:17:00</span>';
+// A simulated failure must be delivered to an active reader, after the
+// asynchronous cross-tab check has finished and the reader owns its promise.
+async function pendingToday(f,panel){
+ const before=f.calls.length,loading=act(panel,'refresh-today').onclick();
+ for(let i=0;i<100&&f.calls.length===before;i++)await tick();
+ assert.equal(f.calls[before],'today');
+ return {loading};
+}
 function fixture(t,source,options={}){
  const dom=new JSDOM('<div id="content_value">'+native()+'</div>',{url:base});
  const w=dom.window,calls=[];
@@ -290,7 +298,7 @@ test('a pending read retains the latest native change in each category for a com
   if(outcome==='failure'||outcome==='cancel')await act(p,'refresh-today').onclick();
   let resolve,reject;
   options.result=new Promise((yes,no)=>{resolve=yes;reject=no;});
-  const loading=act(p,'refresh-today').onclick();
+  const {loading}=await pendingToday(f,p);
   const select=f.w.document.querySelector('#content_value > select');
   select.add(new f.w.Option('Loot','loot_res'));select.add(new f.w.Option('Villages','loot_vil'));
   for(const [type,score,second] of [['scavenge',48,4],['loot_res',120,5],['loot_vil',2,6],['scavenge',51,7]]){
@@ -394,7 +402,7 @@ test('cancel and failure retain the last same-day native score without saving it
   let reject;
   const options={result:new Promise((_,no)=>{reject=no;})};
   const f=fixture(t,library,options),p=f.mount();
-  const loading=act(p,'refresh-today').onclick();
+  const {loading}=await pendingToday(f,p);
   f.w.document.getElementById('serverTime').textContent='10:00:00';
   if(cancel)act(p,'cancel').click();
   reject(Error('Offline'));await loading;
@@ -443,7 +451,7 @@ test('a failed personal reread compares earlier native changes with each newly s
  }
  let reject;
  options.result=new Promise((_,no)=>{reject=no;});
- const loading=act(p,'refresh-today').onclick();
+ const {loading}=await pendingToday(f,p);
  const other=fixture(t,development,{result:await timedReading(52,'09:17:05','09:17:04','09:17:07')});
  const store=f.w.localStorage,key=store.key(0);
  Object.defineProperty(other.w,'localStorage',{value:store});
@@ -472,7 +480,7 @@ for(const outcome of ['failure','cancel'])test('a standalone change survives '+o
  time.textContent='09:17:00';
  f.w.document.querySelector('#content_value > p b').textContent='80';await tick();
  assert.deepEqual(values(p),['—','—','—','80']);
- const loading=act(p,'refresh-today').onclick();
+ const {loading}=await pendingToday(f,p);
  if(reject){act(p,'cancel').click();reject(Error('Cancelled'));}
  await loading;
  assert.deepEqual(values(p),['190','110','0','80']);
@@ -524,7 +532,7 @@ test('a failed personal reread keeps an unsaved complete reading with its origin
 test('a cancelled read cannot bring back a native reading from another server day',async t=>{
  let reject;
  const f=fixture(t,library,{result:new Promise((_,no)=>{reject=no;})}),p=f.mount();
- const loading=act(p,'refresh-today').onclick();
+ const {loading}=await pendingToday(f,p);
  f.w.document.getElementById('serverDate').textContent='16/12/2026';
  act(p,'cancel').click();reject(Error('Cancelled'));await loading;
  assert.deepEqual(values(p),['—','—','—','—']);
@@ -546,7 +554,7 @@ test('a rejected abort after Cancel does not clear a newer queued native score',
  let reject;
  const options={result:new Promise((_,no)=>{reject=no;})};
  const f=fixture(t,library,options),p=f.mount();
- const loading=act(p,'refresh-today').onclick();
+ const {loading}=await pendingToday(f,p);
  f.w.document.querySelector('#content_value > p b').textContent='43';await tick();
  act(p,'cancel').click();
  assert.equal(values(p)[3],'43');
@@ -658,7 +666,7 @@ test('only newer same-day native changes during Refresh today overlay the comple
   if(outcome==='failure')await act(p,'refresh-today').onclick();
   let resolve,reject;
   options.result=new Promise((yes,no)=>{resolve=yes;reject=no;});
-  const loading=act(p,'refresh-today').onclick();
+  const {loading}=await pendingToday(f,p);
   f.w.document.getElementById('serverTime').textContent='09:17:02';
   f.w.document.querySelector('#content_value > p b').textContent='48';
   await tick();
