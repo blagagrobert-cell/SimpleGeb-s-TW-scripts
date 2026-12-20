@@ -3203,7 +3203,7 @@
 
     // Hold one collection across both editions, including response bodies and
     // the Full -> Quick handoff. Acquire before committing the hourly start.
-    function createCollectionLock(window) {
+    function createCollectionLock(window,onLost) {
         const name='sg-combined-records:collection:v1';
         const busy=()=>new Error('Another tab is refreshing. Try again when it finishes.');
         const unavailable=()=>Object.assign(new Error('Could not coordinate refreshes across tabs. Try again.'),{code:'COLLECTION_LOCK_LOST'});
@@ -3283,7 +3283,10 @@
             return {
                 check(){
                     const remaining=expires-Date.now();
-                    if(remaining<=REQUEST_TIMEOUT_MS+EDITION.minimumDelay||remaining>lifetime)throw unavailable();
+                    if(remaining<=REQUEST_TIMEOUT_MS+EDITION.minimumDelay||remaining>lifetime){
+                        onLost();
+                        throw unavailable();
+                    }
                 },
                 async release(){
                     window.clearInterval(timer);
@@ -5563,7 +5566,13 @@ ${scope} [data-sign=loss] { color:#982d21; }
         const serverPause=createServerPause(window,()=>{
             if(panel.isConnected){updateActions();scheduleWorldAvailability();}
         });
-        const acquireCollection=createCollectionLock(window);
+        const acquireCollection=createCollectionLock(window,()=>{
+            // A suspended tab may have missed both notifications and the
+            // stale-write check. Reconcile from local storage when idle.
+            pendingSync.add('scores');
+            pendingSync.add('map');
+            readWorldAvailability();
+        });
         let collection=null,collectionStart=null;
         const enterCollection=async signal=>{
             collection=await acquireCollection(signal);

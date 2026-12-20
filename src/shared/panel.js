@@ -430,7 +430,13 @@
         const serverPause=createServerPause(window,()=>{
             if(panel.isConnected){updateActions();scheduleWorldAvailability();}
         });
-        const acquireCollection=createCollectionLock(window);
+        const acquireCollection=createCollectionLock(window,()=>{
+            // A suspended tab may have missed both notifications and the
+            // stale-write check. Reconcile from local storage when idle.
+            pendingSync.add('scores');
+            pendingSync.add('map');
+            readWorldAvailability();
+        });
         let collection=null,collectionStart=null;
         const enterCollection=async signal=>{
             collection=await acquireCollection(signal);

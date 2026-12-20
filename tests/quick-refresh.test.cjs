@@ -471,7 +471,8 @@ test('a late Full Refresh cannot hide a newer full snapshot from a different tab
  assert.equal(saved.rows[0].total,190);
  assert.equal(saved.previous.loadedAt,stamp);
  await until(()=>read(first,'total-change')==='+80');
- assert.equal(a.calls.includes('/map/village.txt'),false);
+ assert.deepEqual(a.calls,[],'the expired owner synchronizes locally without starting any exports');
+ assert.equal(action(first,'refresh').disabled,true,'the other tab’s hourly start remains active');
 });
 test('Quick, full and map writes use committed starts even when completion order differs',async t=>{
  const {cache,w}=open(t,library);
