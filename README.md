@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.14.5 submission packet](docs/submissions/tribal-chronicle-v0.14.5/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
+The [v0.14.6 submission packet](docs/submissions/tribal-chronicle-v0.14.6/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
 
 ## Tribal Chronicle
 
@@ -48,7 +48,7 @@ javascript:(async function(){if(document.getElementById('sg-combined-records')){
 
 Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
 
-This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.14.5, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.14.6, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
 
 ### Quickbar installation and use
 
@@ -72,7 +72,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel header shows **Made by Simple Geb** beside the running version, for example **Tribal Chronicle v0.14.5**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
+The panel header shows **Made by Simple Geb** beside the running version, for example **Tribal Chronicle v0.14.6**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
 
 Use **Update** in the header to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -139,7 +139,9 @@ Where supported, tabs share update notices through BroadcastChannel. An older co
 
 Returning to a tab rechecks the local hourly allowance. World collection needs working IndexedDB. Personal Today readings stay separate from public history and tab notifications. Clearing site data or browser storage eviction may remove the history.
 
-The last complete ranking stays visible during a refresh. Ranking and Today reads reject partial HTTP responses, hidden digits, mixed thousands separators and numbers split across lines. The game’s usual separator spans still work. Missing players seen in page-count checks, malformed offsets, impossible ranks or unfamiliar status rows stop a ranking load. An empty ranking table must have a closing tag in the response. A page listing players also needs a complete navigation table. A download cut off at the header or inside pagination cannot replace the last complete ranking. Properly closed header-only tables and recognized English empty-list messages still work.
+The last complete ranking stays visible during a refresh. If a short page links to another page containing players, the panel reads the short page again once. This can happen once per ranking category within the same hourly collection. The replacement must have the expected number of rows, include every player already seen on that page and lead to the same next page. If the gap persists, the message identifies both offsets and the row count. The previous complete ranking stays available.
+
+Ranking and Today reads reject partial HTTP responses, hidden digits, mixed thousands separators and numbers split across lines. The game’s usual separator spans still work. Missing players seen in page-count checks, malformed offsets, impossible ranks or unfamiliar status rows stop a ranking load. An empty ranking table must have a closing tag in the response. A page listing players also needs a complete navigation table. A download cut off at the header or inside pagination cannot replace the last complete ranking. Properly closed header-only tables and recognized English empty-list messages still work.
 
 **Quick Refresh** needs a saved, nonempty player list for the selected **Villages** setting. It checks that the saved ranking is still current before using the hour. If the selection has no matching data, switch back to the saved mode or use **Full Refresh** when eligible. A failed download or a set of exports without a single score for the listed players leaves the saved statistics intact. If the browser saves statistics but cannot store the map, the panel reports the map failure separately.
 
@@ -360,7 +362,7 @@ Switching **Villages** checks local storage without making requests. Quick Refre
 
 ### Loading progress
 
-Ranking and Today reads can retry temporary network errors, timeouts and HTTP 429/502/503/504 responses twice, after one and two seconds. Each attempt has 20 seconds, including cleanup of rejected responses. If cleanup stalls until the deadline, the panel reports the original error and stops the load. Cancel interrupts cleanup and retry waits. The same fixed request limits apply to retries. A server **Retry-After** delay over 60 seconds stops recovery.
+The extra check of a short page has one attempt. Other ranking and Today reads can retry temporary network errors, timeouts and HTTP 429/502/503/504 responses twice, after one and two seconds. Each attempt has 20 seconds, including cleanup of rejected responses. If cleanup stalls until the deadline, the panel reports the original error and stops the load. Cancel interrupts cleanup and retry waits. The same fixed request limits apply to retries. A server **Retry-After** delay over 60 seconds stops recovery.
 
 A login or verification page stops the collection, including on the extra personal village page when **Villages** is off. HTTP 401 and 403 also stop the collection, even on an optional score export. Check the game before retrying. An hourly refresh that already started still counts. Unexpected ranking response origins and malformed rankings stop the load. The last complete ranking stays available. Public exports have no automatic retries. A 429 response or **Retry-After** header stops further downloads for that collection. Even an empty **Content-Range** header invalidates an export.
 
@@ -403,4 +405,4 @@ The Players and Favorites views group the view, tribe, continent and distance co
 
 Both editions enforce the same hourly world collection limit described under [Saved world rankings and Refresh](#saved-world-rankings-and-refresh). This reflects the Script Library Rules observed on Beta zz1 on 3 December 2026. Passing offline checks does not grant game approval.
 
-Each ranking attempt has a 20-second timeout. A run stops at 10,000 pages per category, or sooner at the end of each ranking. Count discovery permits up to 30 probes per category. Cancellation, category mismatches, malformed records, repeated players, pagination gaps and request failures prevent publishing partial results. The table defaults to 25 players per output page, with 50, 100 and 250 also available. Page changes use the loaded results and do not request rankings again. These limits are implementation choices pending team review.
+Each ranking attempt has a 20-second timeout. A run stops at 10,000 pages per category, or sooner at the end of each ranking. Each category permits up to 30 count probes and one additional short-page check. Cancellation, category mismatches, malformed records, repeated players, pagination gaps and request failures prevent publishing partial results. The table defaults to 25 players per output page, with 50, 100 and 250 also available. Page changes use the loaded results and do not request rankings again. These limits are implementation choices pending team review.

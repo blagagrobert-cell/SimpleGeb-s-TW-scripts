@@ -1,4 +1,4 @@
-/* Simple Geb — Tribal Chronicle v0.14.5
+/* Simple Geb — Tribal Chronicle v0.14.6
  * UNAPPROVED Script Library acceptance candidate.
  * Same-origin game reads cover rankings, personal scores and public map exports.
  * At least 300 ms between starts, up to 3 concurrent requests. Limits pending review.
@@ -8,7 +8,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.14.5';
+    const VERSION='0.14.6';
     const EDITION=Object.freeze({"maximumConcurrency":3,"minimumDelay":300,"settingsNamespace":"sg-combined-records:library-settings:v1","worldRefreshInterval":3600000});
     // Source: src/library/panel-controls.js
     function prepareExistingPanel(window,existing){existing.scrollIntoView?.();return false;}
@@ -356,7 +356,7 @@
         if(signal?.aborted) cancel();
         let requests=0, overallPages=0, lastStartedAt=null, lastPreviewAt=null, lastPreviewPages=0,cooldownUntil=0;
         const markStart=()=>{lastStartedAt=clock();};
-        const states=TYPES.filter(type=>includeVillages || type!=='loot_vil').map(type=>({type,cache:new Map(),pending:new Map(),total:null,probes:0,probePlayers:new Map(),pageSize:null,regular:false,discoveryReason:null,previewRows:new Map(),done:false,pages:0}));
+        const states=TYPES.filter(type=>includeVillages || type!=='loot_vil').map(type=>({type,cache:new Map(),pending:new Map(),total:null,probes:0,probePlayers:new Map(),pageSize:null,regular:false,shortPageRechecked:false,discoveryReason:null,previewRows:new Map(),done:false,pages:0}));
         const overallTotal=()=>states.every(state=>state.total !== null) ? states.reduce((sum,state)=>sum+state.total,0) : null;
         const emit=(state,phase,pages=0,players=0)=>onProgress({phase,type:state.type,pages,totalPages:state.total,overallPages,overallTotalPages:overallTotal(),players,requests,discoveryReason:state.discoveryReason,categoryProgress:states.map(item=>({type:item.type,pages:item.pages,total:item.total,done:item.done})),unknownReasons:states.filter(item=>item.total === null && item.discoveryReason).map(item=>({type:item.type,...item.discoveryReason}))});
         // Preview rows are separate from traversal duplicate checks and are never definitive results.
@@ -411,12 +411,12 @@
             if(failure) throw failure;
         }
         // Every probe and collection request shares the same spacing, timeout and cancellation.
-        function request(state,offset,probe=false,lookahead=false) {
+        function request(state,offset,{probe=false,lookahead=false,recheck=false}={}) {
             aborted(runSignal);
-            if(state.cache.has(offset)) return Promise.resolve(state.cache.get(offset));
+            if(!recheck && state.cache.has(offset)) return Promise.resolve(state.cache.get(offset));
             const previous=state.pending.get(offset);
             if(previous){if(!lookahead)previous.ticket.required=true;return previous.promise;}
-            const ticket={required:!lookahead},promise=fetchRequest(state,offset,probe,ticket);
+            const ticket={required:!lookahead,recheck},promise=fetchRequest(state,offset,probe,ticket);
             state.pending.set(offset,{ticket,promise});outstanding.add(promise);
             const settled=()=>{state.pending.delete(offset);outstanding.delete(promise);};
             promise.then(settled,error=>{settled();stop(error);});
@@ -445,7 +445,7 @@
                 if(response.url){let origin;try{origin=new URL(response.url).origin;}catch{throw new Error('Unexpected ranking redirect.');}if(origin!==new URL(url).origin)throw new Error('Unexpected ranking redirect.');}
                 html=await response.text();
             } catch(error) {
-                retry=runSignal.aborted?null:recoveryDelay(error,attempt,request?.timedOut);
+                retry=(runSignal.aborted||ticket.recheck)?null:recoveryDelay(error,attempt,request?.timedOut);
                 if(retry===null)stop(error);
                 else {
                     ticket.notBefore=clock()+retry;
@@ -488,6 +488,24 @@
             if(!probe || parsed.empty || parsed.ordinal && parsed.actualOffset === offset) state.cache.set(offset,parsed);
             return parsed;
         }
+        async function recheckShortPage(state,offset,original,nextOffset) {
+            // A short final page may still have a mechanical Next link. Consume its
+            // successor from the normal queue and leave it cached for traversal.
+            const successor=await request(state,nextOffset);
+            if(successor.empty)return original;
+            const incomplete=reason=>new Error('Incomplete source page [category='+state.type+
+                '; offset='+offset+'; rows='+original.rows.length+'/'+state.pageSize+'; next offset='+nextOffset+']. '+reason);
+            if(state.shortPageRechecked)throw incomplete('Another short page was already rechecked in this ranking');
+            state.shortPageRechecked=true;
+            // Spend at most one extra network attempt per category. Do not append
+            // either version to the result until the whole page is accounted for.
+            const fresh=await request(state,offset,{recheck:true});
+            if(fresh.rows.length!==state.pageSize)throw incomplete('Recheck found '+fresh.rows.length+' of '+state.pageSize+' rows');
+            if(fresh.next!==original.next)throw incomplete('The next page changed on recheck');
+            const ids=new Set(fresh.rows.map(row=>row.id));
+            if(original.rows.some(row=>!ids.delete(row.id)))throw incomplete('The recheck could not confirm the same players');
+            return fresh;
+        }
         async function discover(state) {
             emit(state,'discover');
             const first=await request(state,0);
@@ -504,7 +522,7 @@
                 const offset=page*size;
                 if(state.probes>=MAX_DISCOVERY_PROBES) return unknown('probe-limit',offset);
                 state.probes++;emit(state,'discover');
-                const parsed=await request(state,offset,true);
+                const parsed=await request(state,offset,{probe:true});
                 if(parsed.unsupported) return unknown(parsed.reason === 'UNSUPPORTED_RANKING_PAGINATION' ? 'unsupported-pagination' : 'unsupported-layout',offset);
                 if(parsed.empty) return {empty:true};
                 if(!parsed.ordinal) return unknown('non-ordinal-ranks',offset);
@@ -518,7 +536,7 @@
                 if(parsed.actualOffset<offset && parsed.actualOffset%size===0 && !parsed.next) {
                     if(state.probes>=MAX_DISCOVERY_PROBES) return unknown('probe-limit',offset);
                     state.probes++;
-                    const verified=await request(state,parsed.actualOffset,true);
+                    const verified=await request(state,parsed.actualOffset,{probe:true});
                     if(!verified.unsupported && verified.ordinal && verified.actualOffset===parsed.actualOffset && !verified.next && verified.rows.length===parsed.rows.length && verified.rows.every((row,i)=>row.id===parsed.rows[i].id)) return {terminal:parsed.actualOffset/size+1};
                 }
                 return unknown('unverified-offset',offset);
@@ -555,10 +573,10 @@
                 // A ready category can collect while another is still discovering its count.
                 await discover(state);
                 const rows=[],players=new Set(),visited=new Set();
-                let next=pageURL(state.type,0),pages=0,previousShort=false,lastRank=null;
+                let next=pageURL(state.type,0),pages=0,lastRank=null;
                 while(next) {
                     aborted(runSignal);
-                    if(visited.has(next) || visited.size>=MAX_PAGES_PER_CATEGORY) throw new Error('Repeated or excessive ranking pages.');
+                    if(visited.has(next)) throw new Error('Repeated or excessive ranking pages.');
                     visited.add(next);
                     const offset=Number(new URL(next).searchParams.get('offset'));
                     const required=request(state,offset);
@@ -568,16 +586,22 @@
                         for(let ahead=1;ahead<limit;ahead++) {
                             const page=offset/state.pageSize+ahead;
                             if(page>=state.total || page>=MAX_PAGES_PER_CATEGORY)break;
-                            request(state,page*state.pageSize,false,true);
+                            request(state,page*state.pageSize,{lookahead:true});
                         }
                     }
-                    const parsed=await required;
+                    let parsed=await required;
+                    if(parsed.next) {
+                        if(visited.size>=MAX_PAGES_PER_CATEGORY)throw new Error('Repeated or excessive ranking pages.');
+                        // A newer native link can contradict an earlier empty count probe.
+                        const nextOffset=Number(new URL(parsed.next).searchParams.get('offset'));
+                        if(state.cache.get(nextOffset)?.empty)state.cache.delete(nextOffset);
+                        if(parsed.rows.length<state.pageSize)parsed=await recheckShortPage(state,offset,parsed,nextOffset);
+                    }
                     // A dense ranking can trail the row index after a tie, even on a page of distinct ranks.
                     const previousRank=rows.at(-1)?.sourceRank,firstRank=parsed.rows[0]?.sourceRank;
                     const followsTie=previousRank!=null && firstRank!=null && !players.has(parsed.rows[0].id) &&
                         (firstRank===previousRank || previousRank<rows.length && firstRank===previousRank+1);
                     if(parsed.ordinal && parsed.actualOffset!==offset && !followsTie)throw new Error(`Ranking returned a different page position [category=${state.type}; requested offset=${offset}; returned offset=${parsed.actualOffset}]; no complete ranking can be produced.`);
-                    if(previousShort && !parsed.empty) throw new Error(`Incomplete source page followed by records [category=${state.type}; phase=ranking-page; offset=${offset}]; no complete ranking can be produced.`);
                     for(const row of parsed.rows) {
                         if(players.has(row.id)) throw new Error('Repeated player across ranking pages; reload once the rankings settle.');
                         // Unknown labels are allowed. A known rank cannot decrease or exceed its row number,
@@ -610,10 +634,6 @@
                     if(parsed.empty && pages>0) {state.total=pages;state.discoveryReason=null;state.done=true;emit(state,'load',pages,rows.length);emitPreview(true);break;}
                     if(!parsed.rows.length && parsed.next) throw new Error('Empty page with more ranking pages.');
                     next=parsed.next;
-                    // A newer positive next link may contradict an earlier empty discovery probe.
-                    // Recheck that boundary instead of silently truncating a growing ranking.
-                    if(next && state.cache.get(Number(new URL(next).searchParams.get('offset')))?.empty)state.cache.delete(Number(new URL(next).searchParams.get('offset')));
-                    previousShort=Boolean(next && state.pageSize !== null && parsed.rows.length<state.pageSize);
                     pages++;state.pages=pages;overallPages++;
                     // Follow native navigation even when the discovered boundary has changed.
                     if(!next) {state.total=pages;state.discoveryReason=null;state.done=true;}

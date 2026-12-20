@@ -502,3 +502,9 @@ Offline Chrome used 3,996 synthetic players. The development panel measured 1,00
 Both generated scripts passed freshness and syntax checks. Offline tests cover old saved settings, response-body limits, request starts after storage checks, cancellation, retries, ranking and map handoffs, and Today. The synthetic timing benchmark compared the fixed settings with callers requesting 25 ms and 64 slots at five body latencies. Timings and complete results matched for all 405 ranking requests and all three personal reads in each pair.
 
 Refresh today remains independent of the hourly world allowance pending guidance. Server pauses apply to both. No game session was used.
+
+## v0.14.6 short ranking pages
+
+The reported v0.14.5 message named the populated successor at scavenging offset 2300. An offline reproduction used 25 rows per page with 24 at 2275 and a populated 2300. It reproduced the failure. The original game response was unavailable, so the cause of the short page remains unknown.
+
+Both rebuilt editions passed freshness and syntax checks. The 67 focused checks covered ordinary traversal, short pages from discovery and normal reads, pacing, cancellation, lost IDs, changed links, persistent gaps, the single-attempt limit and a legitimate short final page. Mounted development and Library panels kept the previous ranking, the original one-hour deadline and access to Refresh today after a persistent gap.
