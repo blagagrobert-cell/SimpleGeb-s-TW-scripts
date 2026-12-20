@@ -61,6 +61,12 @@ function smallRanking(type,offset,count,next,defect){
  const link=next?`<a href="?screen=ranking&mode=in_a_day&type=${type}&offset=${next}${defect==='invalid offset'?'x':''}">Next</a>`:'';
  return `<select><option selected value="${type}"></option></select><table id="in_a_day_ranking_table"><tr>${'<th>x</th>'.repeat(5)}</tr>${rows}</table><table><tr><td>${link}</td></tr></table>`;
 }
+function singlePlayerResponse(url){
+ const {pathname,searchParams}=new URL(url);
+ const body=pathname==='/game.php'?smallRanking(searchParams.get('type'),0,1,null):
+  pathname==='/map/village.txt'?'1,Town,503,504,1,152,1':pathname==='/map/player.txt'?'1,One,0,1,152,1':'1,1,20';
+ return {ok:true,status:200,url,text:async()=>body};
+}
 async function checkPlayerScores(source,worldExports){
  const database=new IDBFactory(),requests=[];
  const exportsByPath={
@@ -402,6 +408,8 @@ async function main(){
  assert.equal(profile.worldCollectionIntervalMs,3600000);
  assert.equal(profile.shortPageRechecksPerCategory,1);
  assert.equal(profile.attemptsPerRecheck,1);
+ assert.equal(profile.maximumAttemptsPerExport,2);
+ assert.equal(profile.localSaveRetryRequests,0);
  assert.ok(artifact.startsWith('/* Simple Geb — Tribal Chronicle v'+version+'\n'));
  await check('frozen artifact identity and external updater exclusion',async()=>{assert.match(artifact,/UNAPPROVED/);assert.doesNotMatch(artifact,/api\.github|cdn\.jsdelivr|UPDATE_LAUNCH|LATEST_LAUNCH|updateLaunch|createElement\(['"]script/);return {sha256:expected,externalHostAndUpdaterSignaturesAbsent:true};});
  await check('actual Library hourly world admission persists and serializes tabs',async()=>{
@@ -424,12 +432,10 @@ async function main(){
    w.game_data={player:{id:1},village:{x:500,y:500}};
    let failMap=true;
    w.fetch=async url=>{
-    const {pathname,searchParams}=new URL(url);
+    const {pathname}=new URL(url);
     paths.push(pathname);
     if(pathname===mapPath&&failMap)return {url,status:503,ok:false};
-    const body=pathname==='/game.php'?smallRanking(searchParams.get('type'),0,1,null):
-     pathname===mapPath?'1,Town,503,504,1,152,1':pathname==='/map/player.txt'?'1,One,0,1,152,1':'1,1,20';
-    return {ok:true,status:200,url,text:async()=>body};
+    return singlePlayerResponse(url);
    };
    const cache=source.createRankingCache(w),gate=source.createWorldRefreshGate(w);
    source.mount(w,cache);
@@ -459,6 +465,59 @@ async function main(){
    assert.equal(panel.querySelector('[data-role="distance"]').textContent,'5.00');
    return {retryRequests:paths.slice(before),staleWarningCleared:true,rankingUnchanged:true,hourlyLimitPreserved:true,distanceFields:5};
   }finally{Date.now=realNow;w.close();}
+ });
+ await check('Library Retry save persists a failed Full Refresh locally without further requests or cooldown changes',async()=>{
+  const {window:w}=new JSDOM('<div id="content_value"></div>',{url:base});
+  const requests=[],writes=[],oldTime=Date.now()-7200000;
+  try{
+   w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={player:{id:1}};
+   w.fetch=async url=>{
+    const route=new URL(url);
+    assert.equal(route.origin,new URL(base).origin);
+    requests.push(route.searchParams.get('type')||route.pathname);
+    return singlePlayerResponse(url);
+   };
+   const cache=source.createRankingCache(w),gate=source.createWorldRefreshGate(w);
+   await cache.write(base,[{id:'1',name:'Player 1',scavenge:10,loot:10,total:20,villages:1,points:100,
+    scavengeDate:'yesterday',lootDate:'yesterday',villagesDate:'yesterday'}],oldTime,{complete:true});
+   const original=await cache.read(base),write=cache.write;
+   let committed=false;
+   cache.write=async(url,data,loadedAt,options)=>{
+    writes.push({loadedAt,startedAt:options.startedAt});
+    if(writes.length===1)throw new w.DOMException('Storage quota reached','QuotaExceededError');
+    const result=await write(url,data,loadedAt,options);
+    committed=true;
+    return result;
+   };
+   source.mount(w,cache);
+   const find=selector=>w.document.querySelector('#sg-combined-records '+selector);
+   const refresh=find('[data-action="refresh"]'),retry=()=>find('[data-action="retry-save"]');
+   await until(()=>!refresh.hidden&&!refresh.disabled);
+   await refresh.onclick();
+   assert.equal(writes.length,1);
+   assert.deepEqual(await cache.read(base),original,'a failed write must leave the saved Full intact');
+   assert.deepEqual(requests.slice(0,3).sort(),[...types].sort());
+   assert.deepEqual(requests.slice(3),profile.worldExports);
+   const before=requests.length,deadline=await gate.read();
+   assert.ok(deadline.nextAllowedAt>Date.now());
+   assert.equal(writes[0].startedAt,deadline.nextAllowedAt-profile.worldCollectionIntervalMs);
+   assert.ok(retry(),'an unsaved Full must offer a local retry');
+   assert.equal(retry().closest('[hidden]'),null);
+   assert.equal(retry().disabled,false);
+   retry().click();
+   await until(()=>committed&&(!retry()||retry().closest('[hidden]')));
+   const saved=await cache.read(base);
+   assert.equal(writes.length,2);
+   assert.deepEqual(writes[1],writes[0],'retry must use the original collection and observation times');
+   assert.equal(saved.loadedAt,writes[0].loadedAt);
+   assert.deepEqual(saved.previous,original);
+   assert.deepEqual(saved.rows.map(row=>[row.id,row.total,row.points]),[['1',198,152]]);
+   assert.deepEqual(await gate.read(),deadline);
+   assert.ok(refresh.disabled);
+   assert.equal(requests.length,before);
+   return {primaryWriteAttempts:writes.length,previousSnapshotPreserved:true,originalTimesPreserved:true,
+    recoveredTotal:saved.rows[0].total,retryRequests:requests.length-before,worldDeadlineUnchanged:true};
+  }finally{w.close();}
  });
  await check('Full Refresh stops at a verification page with village counts off',async()=>{
   const dom=new JSDOM('<div id="content_value"></div>',{url:base});

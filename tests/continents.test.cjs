@@ -41,23 +41,59 @@ test('missing map positions or invalid active coordinates never imply a zero dis
 test('rejects malformed, duplicate, empty, HTML and invalid full exports',()=>{
  for(const bad of ['', '<html>login</html>',data+'\n',data+row(1,1,1,1),row(1,1000,1,1),row(1,-1,1,1),row(0,1,1,1),row(1,1,1,'__proto__'),row(1,1,1,1)+',9','1,Town,1,1,1,113','1,Town,1.5,1,1,113,21','1,Town,1,1,01,113,21','1,<html>,1,1,1,113,21','1,Town,1,1,1,no,21']) assert.throws(()=>api.parseContinentVillages(bad));
 });
-test('load performs exactly one public request without context or retries',async()=>{
+test('successful map reads make one public request and invalid responses never retry',async()=>{
  let calls=0;
  const index=await api.loadContinents({url,fetch:async(target,options)=>{
   calls++;assert.equal(target,url);assert.equal(options.credentials,'same-origin');assert.equal(options.cache,'no-store');assert.equal(options.redirect,'error');return response();
  }});
  assert.equal(calls,1);assert.deepEqual(plain(index),expected);
- for(const bad of [response(data,{ok:false,status:500}),response(data,{redirected:true}),response(data,{url:'https://other.invalid/map/village.txt'}),response('<html>login</html>'),response(data,{headers:{get:()=> 'text/html'}})]) await assert.rejects(api.loadContinents({url,fetch:async()=>bad}));
+ for(const bad of [response(data,{ok:false,status:500}),response(data,{redirected:true}),response(data,{url:'https://other.invalid/map/village.txt'}),response('<html>login</html>'),response(data,{headers:new Headers({'Content-Type':'text/html'})}),response(data,{headers:new Headers({'Retry-After':'60'})})]){
+  let attempts=0;
+  await assert.rejects(api.loadContinents({url,fetch:async()=>{attempts++;return bad;}}));
+  assert.equal(attempts,1);
+ }
  for(const bad of [url+'?village=1','https://en159.tribalwars.net/game.php','https://user:pass@en159.tribalwars.net/map/village.txt']) await assert.rejects(api.loadContinents({url:bad,fetch:async()=>{throw Error('must not fetch');}}));
 });
 test('load deadline and cancellation cover stalled body and ignore late data',async()=>{
  const controller=new AbortController();
  const stalled=()=>response('',{text:()=>new Promise(()=>{})});
- await assert.rejects(api.loadContinents({url,fetch:async()=>stalled(),timeoutMs:10}),/time/i);
+ let attempts=0;
+ await assert.rejects(api.loadContinents({url,pace:async()=>{},fetch:async()=>{attempts++;return stalled();},timeoutMs:10}),/time/i);
+ assert.equal(attempts,2);
  const loading=api.loadContinents({url,fetch:async()=>stalled(),signal:controller.signal});
  controller.abort();await assert.rejects(loading,/cancel|abort/i);
  const already=new AbortController();already.abort();
  let calls=0;await assert.rejects(api.loadContinents({url,signal:already.signal,fetch:async()=>{calls++;return response();}}));assert.equal(calls,0);
+});
+test('a failed fetch retries only once, behind the same start gate',async()=>{
+ const events=[];
+ await assert.rejects(api.loadContinents({url,pace:async()=>events.push('pace'),fetch:async()=>{
+  events.push('fetch');throw new TypeError('network failure');
+ }}),/network failure/);
+ assert.deepEqual(events,['fetch','pace','fetch']);
+});
+test('interrupted body reads can recover, invalid UTF-8 cannot',async()=>{
+ for(const broken of [true,false]){
+  let calls=0;
+  const reader={read:async()=>{
+   if(broken)throw new TypeError('network interrupted');
+   return {done:false,value:new Uint8Array([0xff])};
+  },cancel:async()=>{},releaseLock(){}};
+  const loading=api.loadContinents({url,pace:async()=>{},fetch:async()=>{
+   return ++calls===1?response('',{body:{getReader:()=>reader}}):response();
+  }});
+  if(broken)assert.deepEqual(plain(await loading),expected);
+  else await assert.rejects(loading,{name:'TypeError'});
+  assert.equal(calls,broken?2:1);
+ }
+});
+test('cancellation during export retry pacing prevents the second fetch',async()=>{
+ const controller=new AbortController();
+ let calls=0;
+ await assert.rejects(api.loadContinents({url,signal:controller.signal,pace:async()=>controller.abort(),fetch:async()=>{
+  calls++;throw new TypeError('network failure');
+ }}),/cancel/i);
+ assert.equal(calls,1);
 });
 test('streamed body rejects oversized data and is cancelled',async()=>{
  let cancelled=false;
@@ -123,11 +159,19 @@ test('cache fails closed for unavailable storage and corrupt saved snapshots',as
  assert.equal(await cache.read(url),null);
 });
 
-test('stream timeout cancels its reader and network failures are not retried',async()=>{
+test('a stream timeout aborts the first attempt before retrying and unrelated errors never retry',async()=>{
  let cancelled=false,calls=0;
  const reader={read:()=>new Promise(()=>{}),cancel:async()=>{cancelled=true;},releaseLock(){}};
- await assert.rejects(api.loadContinents({url,fetch:async()=>response('',{body:{getReader:()=>reader}}),timeoutMs:10}),/time/i);
- assert.equal(cancelled,true);
+ const signals=[];
+ const result=await api.loadContinents({url,timeoutMs:10,pace:async()=>{
+  assert.equal(cancelled,true);assert.equal(signals[0].aborted,true);
+ },fetch:async(_,options)=>{
+  signals.push(options.signal);
+  return signals.length===1?response('',{body:{getReader:()=>reader}}):response();
+ }});
+ assert.deepEqual(plain(result),expected);
+ assert.equal(signals.length,2);
+ assert.equal(signals[1].aborted,false);
  await assert.rejects(api.loadContinents({url,fetch:async()=>{calls++;throw Error('offline');}}),/offline/);
  assert.equal(calls,1);
 });

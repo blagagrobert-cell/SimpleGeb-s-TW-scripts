@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.14.6 submission packet](docs/submissions/tribal-chronicle-v0.14.6/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
+The [v0.14.7 submission packet](docs/submissions/tribal-chronicle-v0.14.7/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
 
 ## Tribal Chronicle
 
@@ -48,7 +48,7 @@ javascript:(async function(){if(document.getElementById('sg-combined-records')){
 
 Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
 
-This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.14.6, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.14.7, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
 
 ### Quickbar installation and use
 
@@ -72,7 +72,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel header shows **Made by Simple Geb** beside the running version, for example **Tribal Chronicle v0.14.6**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
+The panel header shows **Made by Simple Geb** beside the running version, for example **Tribal Chronicle v0.14.7**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
 
 Use **Update** in the header to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -120,6 +120,10 @@ Choose the refresh that answers your question. A full collection is needed befor
 | **Refresh today** | Up to three personal category pages | Updates your personal Today row independently of world collection. |
 
 **One world collection per hour.** The panel asks you to confirm what it will read. Declining, cancelling before the browser records the start, or timing out before that point leaves the hour available. Once the browser records the start, the wait survives cancellation, failure and reload. Both editions, all tabs and both village-count settings share the same limit for this world.
+
+The panel waits for the previous request interval to end before it records a world start. If you cancel during that wait, or your browser reports that it is offline, you can try again immediately. Installing a new version keeps the existing deadline.
+
+**Retry save** appears if the browser cannot store a completed ranking, statistics update or map. Free some browser storage if necessary, then use the button while the panel is still open. It saves the original reading locally, even during a cooldown or server pause. It sends no requests. Closing the panel or starting another world collection discards the pending retry.
 
 The hourly countdown shows when you can start another collection. On upgrade, the script checks older saved rankings and the map once, including if you closed a previous version while its map was loading. If the browser cannot verify the last refresh, switch back to the tab or reopen the panel to retry the local check. Reaching zero never starts a request. **Refresh today** uses no world allowance. The proposed treatment of personal reads, request volume and batching still needs reviewer confirmation.
 
@@ -322,7 +326,7 @@ Use **Load continents** to add the filter to an existing cached ranking. The act
 
 Once membership is available, **Map** holds its timestamp, refresh action and explanation. If your selected continent disappears from the new map, the filter returns to **All continents**. The panel reports the filter change separately from the map save result. Loading failures, cancellation and unsaved-data notices stay visible without opening that disclosure.
 
-If a map update fails or you cancel it, you can retry with **Load continents** or **Refresh continents** once the hourly wait ends. A successful map save clears the old map warning in the open panel. The ranking details and any missing-statistics notices stay visible. A newer map saved in another tab also clears the warning when this panel loads it.
+If a map download fails or you cancel it, you can retry with **Load continents** or **Refresh continents** once the hourly wait ends. A successful map save clears the old map warning in the open panel. The ranking details and any missing-statistics notices stay visible. A newer map saved in another tab also clears the warning when this panel loads it.
 
 Continent presence describes the public village export at download time, which can lag changes in the game. It does not identify where historical resources were earned. Players spanning continents can appear in several filters; their records are never split or added twice within one selection.
 
@@ -364,7 +368,7 @@ Switching **Villages** checks local storage without making requests. Quick Refre
 
 The extra check of a short page has one attempt. Other ranking and Today reads can retry temporary network errors, timeouts and HTTP 429/502/503/504 responses twice, after one and two seconds. Each attempt has 20 seconds, including cleanup of rejected responses. If cleanup stalls until the deadline, the panel reports the original error and stops the load. Cancel interrupts cleanup and retry waits. The same fixed request limits apply to retries. A server **Retry-After** delay over 60 seconds stops recovery.
 
-A login or verification page stops the collection, including on the extra personal village page when **Villages** is off. HTTP 401 and 403 also stop the collection, even on an optional score export. Check the game before retrying. An hourly refresh that already started still counts. Unexpected ranking response origins and malformed rankings stop the load. The last complete ranking stays available. Public exports have no automatic retries. A 429 response or **Retry-After** header stops further downloads for that collection. Even an empty **Content-Range** header invalidates an export.
+A login or verification page stops the collection, including on the extra personal village page when **Villages** is off. HTTP 401 and 403 also stop the collection, even on an optional score export. Check the game before retrying. An hourly refresh that already started still counts. Unexpected ranking response origins and malformed rankings stop the load. The last complete ranking stays available. If a public export loses its connection or times out, the panel can retry that file once during the same collection. It skips retries for HTTP errors and invalid data. A 429 response or **Retry-After** header stops further downloads for that collection. Even an empty **Content-Range** header invalidates an export.
 
 The script first attempts to discover how many source pages each category contains using bounded, sequential page probes. Pagination is read only from the native navigation table, so unrelated action links cannot become false next pages. Out-of-range requests clamped to the last page are verified at their actual returned position. It parses localized ranks (including thousands separators) and finds the boundary between the last occupied page and a validated empty page, even when the game retains a mechanical next link. It reuses valid probed pages when collecting the rankings. Once counts are known, progress shows loaded pages out of total pages, both for the current category and overall. Discovery requests are separate from collected-page progress.
 

@@ -52,7 +52,7 @@ async function fixture(t,source,options={}){
     await cache.write(base,[saved],options.seedAt??old,{complete:true});
     const open=async()=>{
         w.document.querySelector('[data-action=close]')?.click();
-        source.mount(w,cache);
+        source.mount(w,cache,undefined,options.todayLoader);
         const panel=w.document.getElementById('sg-combined-records');
         await until(()=>role(panel,'player-points')&&/Refresh (ready|in)/.test(role(panel,'world-refresh').textContent));
         return panel;
@@ -80,6 +80,55 @@ function report(p){
 }
 
 for(const [name,source] of [['development',development],['Library',library]]){
+    test(name+' checks connectivity before starting any world collection',async t=>{
+        const {w,gate,calls,open}=await fixture(t,source);
+        const p=await open();
+        let online=false;
+        Object.defineProperty(w.navigator,'onLine',{get:()=>online});
+        for(const mode of ['refresh','quick-refresh','refresh-continents']){
+            await action(p,mode).onclick();
+            assert.deepEqual(calls,[]);
+            assert.equal((await gate.read()).nextAllowedAt,0);
+            assert.equal(w.localStorage.getItem(key),null);
+            assert.equal(action(p,mode).disabled,false);
+        }
+        online=true;
+        await action(p,'refresh-continents').onclick();
+        assert.deepEqual(calls,['/map/village.txt']);
+        assert.equal((await gate.read()).nextAllowedAt,stamp+hour);
+    });
+    for(const mode of ['refresh','quick-refresh','refresh-continents']){
+        test(name+' cancelling '+mode+' during the wait after Today keeps the hourly allowance',async t=>{
+            let elapsed=0;
+            const {w,gate,calls,open}=await fixture(t,source,{
+                todayLoader:options=>source.loadPersonalToday({...options,wait:ms=>{elapsed+=ms;}})
+            });
+            w.performance.now=()=>elapsed;
+            const p=await open();
+            await action(p,'refresh-today').onclick();
+            assert.deepEqual(calls,Array(3).fill('/game.php'));
+            elapsed+=100;
+            const timer=w.setTimeout.bind(w);
+            let waited=false;
+            w.setTimeout=(fn,ms,...args)=>{
+                if(ms===200){
+                    waited=true;
+                    queueMicrotask(()=>action(p,'cancel').click());
+                }
+                return timer(fn,ms,...args);
+            };
+            await action(p,mode).onclick();
+            assert.equal(waited,true);
+            assert.equal(calls.length,3);
+            assert.equal((await gate.read()).nextAllowedAt,0);
+            assert.equal(w.localStorage.getItem(key),null);
+            assert.equal(action(p,mode).disabled,false);
+            elapsed+=200;
+            await action(p,'refresh-continents').onclick();
+            assert.equal(calls.at(-1),'/map/village.txt');
+            assert.equal((await gate.read()).nextAllowedAt,stamp+hour);
+        });
+    }
     test(name+' retains a 429 warning and the saved ranking until a successful Full Refresh',async t=>{
         const options={fail:()=>429};
         const {w,cache,gate,calls,open,nextHour}=await fixture(t,source,options);

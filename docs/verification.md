@@ -508,3 +508,11 @@ Refresh today remains independent of the hourly world allowance pending guidance
 The reported v0.14.5 message named the populated successor at scavenging offset 2300. An offline reproduction used 25 rows per page with 24 at 2275 and a populated 2300. It reproduced the failure. The original game response was unavailable, so the cause of the short page remains unknown.
 
 Both rebuilt editions passed freshness and syntax checks. The 67 focused checks covered ordinary traversal, short pages from discovery and normal reads, pacing, cancellation, lost IDs, changed links, persistent gaps, the single-attempt limit and a legitimate short final page. Mounted development and Library panels kept the previous ranking, the original one-hour deadline and access to Refresh today after a persistent gap.
+
+## v0.14.7 refresh recovery
+
+The v0.14.6 reproduction started Quick or Map 100 ms after the final Today read and cancelled during the remaining 200 ms. Both editions recorded an hour with zero world requests. The v0.14.7 mounted tests stop all three world actions during that wait or when offline. An immediate map start then succeeds. A committed hourly start still survives failure, cancellation, reloads and competing tabs.
+
+Offline checks covered an interrupted fetch, a stream failure and a stalled response. Only the affected file can repeat, once, at the existing pace. Tests also covered invalid UTF-8, HTTP errors, cancellation, server pauses and the existing short-page bound.
+
+Both editions passed mounted Full, Quick and map-only save recovery checks with synthetic game responses and IndexedDB. They preserved original times, previous records, tribe positions and the hourly deadline with zero retry requests. Separate cases covered repeated storage failures, a newer save in another tab and a failed map download during a server pause. The generated builds passed freshness, syntax and Library isolation checks. No live game session was used.

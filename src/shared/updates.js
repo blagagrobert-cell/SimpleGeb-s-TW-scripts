@@ -112,7 +112,7 @@
             await pace();
             aborted(signal);
             const path=field==='points'?'/map/player.txt':DEFEATED_PATHS[field];
-            const request={field,url:new URL(path,url).href,fetch,signal};
+            const request={field,url:new URL(path,url).href,fetch,signal,pace};
             let scores;
             try{
                 if(field==='points'){

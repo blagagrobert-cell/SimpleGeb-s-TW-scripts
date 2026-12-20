@@ -142,6 +142,19 @@
                 if(data.result==='cancelled')current=null;
                 record(data);
             },
+            updateSave(at,part){
+                // Repair only the receipt for this attempt. A separate map
+                // download failure, missing statistics or a newer report stands.
+                if(!latestReport||latestReport.at!==at||current)return;
+                const data={...latestReport};
+                if(part==='primary')data.primary='saved';
+                else if(part==='stale'){data.primary='none';data.result='stale';}
+                else{
+                    if(data.action==='quick')data.primary='saved';
+                    data.result=part==='map'?'saved':part;
+                }
+                record(data);
+            },
             finish,cancel,
             close(){
                 closed=true;

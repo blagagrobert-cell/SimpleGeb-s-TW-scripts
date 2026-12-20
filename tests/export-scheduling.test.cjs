@@ -80,3 +80,24 @@ test('ordinary rejected exports release their bodies before the next read and do
  assert.equal(saved.rows[0].total,60);
  assert.equal(saved.rows[0].points,null);
 });
+
+for(const [mode,file] of [['refresh','kill_att.txt'],['quick-refresh','village.txt']]){
+ test(mode+' retries only the interrupted '+file+' and saves within the original hourly collection',async t=>{
+  const calls=[];
+  const ui=await fixture(t,async url=>{
+   const name=new URL(url).pathname.split('/').pop();
+   calls.push(name);
+   if(name===file&&calls.filter(path=>path===file).length===1)throw new TypeError('Network interrupted');
+   const data=name==='player.txt'?'1,A,0,1,200,1':name==='village.txt'?'1,Town,500,500,1,200,1':'1,1,8';
+   return {url,status:200,ok:true,text:async()=>data};
+  });
+  await ui.action(mode).onclick();
+  const files=['player.txt','kill_att.txt','kill_def.txt','kill_sup.txt','kill_all.txt','village.txt'];
+  assert.deepEqual(calls,files.flatMap(path=>path===file?[path,path]:[path]));
+  assert.deepEqual(ui.starts,calls.map((_,i)=>i*300));
+  const saved=await ui.cache.read(base),updated=mode==='refresh'?saved:saved.quick;
+  assert.equal(updated.rows[0].points,200);
+  assert.equal(updated.rows[0].oda,8);
+  assert.equal(ui.action('refresh').disabled,true);
+ });
+}

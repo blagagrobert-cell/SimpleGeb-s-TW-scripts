@@ -66,11 +66,21 @@
     function loadContinents(options) {
         return loadMapExport(options,'/map/village.txt',parseContinentVillages);
     }
-    async function loadMapExport({url,fetch,signal,timeoutMs=20000},expectedPath,parse) {
+    async function loadMapExport({url,fetch,signal,timeoutMs=20000,pace},expectedPath,parse) {
         const target=new URL(url);
         continentWorld(url);
         if(target.pathname!==expectedPath || target.search || target.hash || typeof fetch!=='function' ||
             !Number.isSafeInteger(timeoutMs) || timeoutMs<=0) throw new Error('Invalid map request.');
+        const attempt=()=>readMapExportAttempt(target,fetch,signal,timeoutMs,parse);
+        try{return await attempt();}
+        catch(error){
+            if(signal?.aborted||error?.code!=='EXPORT_NETWORK')throw error;
+            // Retry this file once in the same collection, through the same start gate.
+            if(pace)await pace();else await pause(1000,signal);
+            return attempt();
+        }
+    }
+    async function readMapExportAttempt(target,fetch,signal,timeoutMs,parse) {
         continentAborted(signal);
         const controller=new AbortController();
         let timer,reader,stopped=false,rejectStopped,rejected;
@@ -86,9 +96,20 @@
         };
         const cancel=()=>stop(new Error('Map operation cancelled.'));
         signal?.addEventListener('abort',cancel,{once:true});
-        timer=setTimeout(()=>stop(new Error('Map request timed out.')),timeoutMs);
+        timer=setTimeout(()=>stop(Object.assign(new Error('Map request timed out.'),{code:'EXPORT_NETWORK'})),timeoutMs);
+        // Fetch and stream interruptions are recoverable. Keep decoding and
+        // validation outside this catch because invalid UTF-8 also throws TypeError.
+        const receive=async operation=>{
+            try{return await operation();}
+            catch(error){
+                if(error?.name==='TypeError'&&!controller.signal.aborted&&!stopsCollection(error)){
+                    throw Object.assign(new TypeError(error.message,{cause:error}),{code:'EXPORT_NETWORK'});
+                }
+                throw error;
+            }
+        };
         const read=async()=>{
-            const response=await fetch(target.href,{credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal});
+            const response=await receive(()=>fetch(target.href,{credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal}));
             let text='';
             try{
                 continentAborted(controller.signal);
@@ -103,7 +124,7 @@
                     let size=0;
                     while(true) {
                         continentAborted(controller.signal);
-                        const chunk=await reader.read();
+                        const chunk=await receive(()=>reader.read());
                         continentAborted(controller.signal);
                         if(chunk.done)break;
                         size+=chunk.value.byteLength;
@@ -111,7 +132,7 @@
                         text+=decoder.decode(chunk.value,{stream:true});
                     }
                     text+=decoder.decode();
-                }else text=await response.text();
+                }else text=await receive(()=>response.text());
             }catch(error){
                 // Release rejected bodies before granting the next slot. A stalled cancellation
                 // remains subject to the deadline but must not hide a server's rate limit.
