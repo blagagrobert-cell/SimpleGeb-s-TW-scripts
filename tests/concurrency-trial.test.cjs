@@ -36,16 +36,16 @@ test('a legacy request for eighteen slots holds three bodies and preserves nativ
  }finally{controller.abort();await loading.catch(()=>{});}
 });
 
-test('a lone remaining source can only look two pages ahead even with a legacy cap',async()=>{
+test('a lone remaining source waits for the native next link even with a legacy cap',async()=>{
  const s=server({scavenge:17,loot_res:1,loot_vil:1}),controller=new AbortController();
  const loading=loadRankings({url:base,concurrency:18,delay:100,fetch:s.fetch,parseHTML,signal:controller.signal,clock:s.clock,wait:s.wait});loading.catch(()=>{});
  try{
-  await until(()=>s.pending.length>=3);await tick();
-  assert.deepEqual(s.pending.map(p=>p.offset).sort((a,b)=>a-b),[9,10,11],'at most two pages ahead of the blocked native page can be requested');
-  s.pending.find(p=>p.offset===11).finish();await tick();
-  assert.ok(!s.pending.some(p=>p.offset===12),'an early response cannot advance the native window');
-  s.pending.find(p=>p.offset===9).finish();await until(()=>s.pending.some(p=>p.offset===12));await tick();
-  assert.deepEqual(s.pending.map(p=>p.offset).sort((a,b)=>a-b),[10,12]);assert.equal(s.maximum(),3);
+  await until(()=>s.pending.length===1);await tick();
+  assert.deepEqual(s.pending.map(p=>p.offset),[9]);
+  assert.equal(s.calls.filter(c=>c.type==='scavenge').at(-1).offset,9);
+  s.pending[0].finish();
+  await until(()=>s.pending.length===1);
+  assert.equal(s.pending[0].offset,10);
   s.release();assert.equal((await loading).length,17);assert.equal(s.active(),0);
  }finally{controller.abort();await loading.catch(()=>{});}
 });

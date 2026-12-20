@@ -72,10 +72,10 @@
             throw error;
         }
     }
-    function parsePage(document, base, type, probe = false, pageSize = null, onProbeRows) {
+    function parsePage(document, base, type, probe = false, pageSize = null, allowShortFirst = false) {
         checkGameAccess(document);
         const select = [...document.querySelectorAll('select')].find(el => el.querySelector('option[value="scavenge"], option[value="loot_res"], option[value="loot_vil"]'));
-        // Observable category failures must stay fatal even when a probe has no table.
+        // Check the category before accepting even an empty ranking.
         if (select && !select.querySelector(`option[value="${type}"]`)) throw new Error(`${CATEGORY_NAMES[type]} ranking is unavailable on this world.`);
         if (select && select.value !== type) throw new Error('Ranking response displays a different category.');
         const table = document.querySelector('#in_a_day_ranking_table');
@@ -99,11 +99,9 @@
             if(hiddenScoreText(cells[0],visible)||hiddenScoreText(cells[3],visible))throw new Error('Hidden or ambiguous ranking position or score.');
             const rankText=cells[0].textContent.trim();
             let sourceRank=null;
-            try {sourceRank=parseScore(rankText);} catch (_) { /* Invalid ordinal evidence leaves count discovery unknown. */ }
+            try {sourceRank=parseScore(rankText);} catch (_) { /* Non-numeric positions cannot establish ordinal evidence. */ }
             rows.push({...player, tribe, score: parseScore(cells[3].textContent), date, sourceRank});
         }
-        // Valid player rows remain evidence even if the probe's navigation is unsupported.
-        if(probe)onProbeRows?.(rows);
         const offset = Number(new URL(base).searchParams.get('offset') || 0);
         const ordinal = rows.length > 0 && rows.every((row,i)=>row.sourceRank !== null && row.sourceRank === rows[0].sourceRank+i) && rows[0].sourceRank > 0;
         const actualOffset = ordinal ? rows[0].sourceRank-1 : null;
@@ -128,11 +126,14 @@
             }
             if (target !== offset && target > navigationOffset) candidates.push(target);
         }
-        // A validated empty category table is a boundary even with mechanical next links.
-        if(!rows.length) return {rows,ordinal:false,actualOffset:null,next:null,empty:true};
         const nextOffset = candidates.length ? Math.min(...candidates) : null;
+        // Never follow a chain of empty pages. The loader may check one
+        // mechanical link to distinguish an empty boundary from a hole.
+        if(!rows.length)return {rows,ordinal:false,actualOffset:null,next:null,empty:true,followingOffset:nextOffset};
         const step=pageSize === null ? rows.length : pageSize;
-        if (nextOffset !== null && (rows.length>step || nextOffset !== navigationOffset + step)) {
+        // Only the loader may request a fresh first page to prove a one-row gap.
+        const shortFirst=allowShortFirst&&offset===0&&pageSize===null&&nextOffset===rows.length+1;
+        if (!shortFirst && nextOffset !== null && (rows.length>step || nextOffset !== navigationOffset + step)) {
             const error=new Error(`Unsupported pagination gap [category=${type}; phase=${probe ? 'count-probe' : 'ranking-page'}; requested offset=${offset}; returned offset=${actualOffset === null ? 'unknown' : actualOffset}; rows=${rows.length}; next offset=${nextOffset}]; no complete ranking can be produced.`);
             error.code='UNSUPPORTED_RANKING_PAGINATION';throw error;
         }

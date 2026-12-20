@@ -14,8 +14,7 @@ function server(){
   return {ok:true,url,text:()=>new Promise((resolve,reject)=>{
    const entry={type,offset,finish(error){if(!pending.includes(entry))return;pending.splice(pending.indexOf(entry),1);signal.removeEventListener('abort',abort);active--;if(error)reject(error);else resolve(page(type,offset));}};
    const abort=()=>entry.finish(Error('body cancelled'));signal.addEventListener('abort',abort,{once:true});pending.push(entry);
-   // Discovery caches powers of two. Hold beyond its last occupied probe so
-   // cached pages cannot make a full logical window look like spare capacity.
+   // Hold late native pages to exercise the shared limit after sustained traversal.
    if(!hold||!collecting.has(type)||offset<65||offset>=96)entry.finish();
   })};
  };
@@ -39,7 +38,7 @@ for(const [concurrency,delay] of [[32,50],[2,450],[999,0]])test(`${concurrency} 
   const count=s.calls.length;await tick();assert.equal(s.calls.length,count,'unread bodies retain every slot');
   for(const type of types){
    const held=s.pending.filter(p=>p.type===type).map(p=>p.offset);
-   if(held.length)assert.ok(Math.max(...held)-Math.min(...held)<cap,'source prefetch window stays bounded');
+   assert.ok(held.length<=1,'only one page per category can be in flight');
   }
   s.release();const rows=await loading;assert.deepEqual(rows,await expected());assert.equal(rows.length,97);assert.equal(s.active(),0);assert.equal(s.pending.length,0);assert.equal(s.maximum(),cap);
   assert.ok(s.calls.slice(1).every((c,i)=>c.time-s.calls[i].time>=Math.max(300,delay)));assert.equal(new Set(s.calls.map(c=>c.type+':'+c.offset)).size,s.calls.length);

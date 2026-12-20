@@ -54,7 +54,7 @@ function sortRanking(panel,key,direction){
 const recordDates={scavenge:'01.12.2026',loot_res:'02.12.2026',loot_vil:'03.12.2026'};
 function smallRanking(type,offset,count,next,defect){
  const records=Array.from({length:count},(_,i)=>{
-  const id=offset+i+1,rank=defect==='tied probe'?offset+1:defect==='rank gap'&&i===1?id+1:id;
+  const id=offset+i+1,rank=defect==='tied successor'?offset+1:defect==='rank gap'&&i===1?id+1:id;
   return `<tr><td>${rank}</td><td><a href="?screen=info_player&id=${id}">Player ${id}</a></td><td></td><td>${100-id}</td><td>${recordDates[type]}</td></tr>`;
  }).join('');
  const rows=defect==='notice'?'<tr><td colspan="5">Temporarily unavailable</td></tr>':defect==='empty'?'':records;
@@ -406,6 +406,8 @@ async function main(){
  assert.equal(profile.minimumStartIntervalMs,intervalMs);
  assert.equal(profile.maximumConcurrentRequests,requestCap);
  assert.equal(profile.worldCollectionIntervalMs,3600000);
+ assert.equal(profile.maximumCountProbesPerCategory,0);
+ assert.equal(profile.firstPageRecheck,true);
  assert.equal(profile.shortPageRechecksPerCategory,1);
  assert.equal(profile.attemptsPerRecheck,1);
  assert.equal(profile.maximumAttemptsPerExport,2);
@@ -552,8 +554,47 @@ async function main(){
    return {requests,requestsAfterVerification:0,previousSnapshotPreserved:true,committedCooldownRetained:true};
   }finally{w.close();}
  });
+ await check('Library stops for verification before a world start and during a public export',async()=>{
+  const {window:w}=new JSDOM('<div id="content_value"></div>',{url:base});
+  const requests=[];
+  const prompt='<div id="bot_check">Verification required</div>';
+  try{
+   w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={player:{id:1}};
+   w.fetch=async url=>{
+    const route=new URL(url);
+    requests.push(route.searchParams.get('type')||route.pathname);
+    if(route.pathname==='/map/player.txt'){
+     return {ok:true,status:200,url,headers:new Headers({'Content-Type':'text/html'}),text:async()=>prompt};
+    }
+    return singlePlayerResponse(url);
+   };
+   const cache=source.createRankingCache(w),gate=source.createWorldRefreshGate(w);
+   await cache.write(base,[{id:'1',name:'Player 1',scavenge:10,loot:10,total:20,villages:1,points:100,
+    scavengeDate:'yesterday',lootDate:'yesterday',villagesDate:'yesterday'}],Date.now()-7200000,{complete:true});
+   const previous=await cache.read(base);
+   source.mount(w,cache);
+   const panel=w.document.getElementById('sg-combined-records'),refresh=panel.querySelector('[data-action="refresh"]');
+   await until(()=>!refresh.hidden&&!refresh.disabled);
+   w.document.body.insertAdjacentHTML('beforeend',prompt);
+   await refresh.onclick();
+   assert.deepEqual(requests,[],'an active verification prompt must prevent collection');
+   assert.equal((await gate.read()).nextAllowedAt,0);
+   assert.deepEqual(await cache.read(base),previous);
+
+   w.document.getElementById('bot_check').remove();
+   await until(()=>!refresh.disabled);
+   await refresh.onclick();
+   assert.deepEqual(requests.slice(0,3).sort(),[...types].sort());
+   assert.deepEqual(requests.slice(3),['/map/player.txt'],'verification during a public export must stop all remaining downloads');
+   assert.deepEqual(await cache.read(base),previous);
+   assert.ok((await gate.read()).nextAllowedAt>Date.now());
+   assert.match(panel.querySelector('[data-role="refresh-warning"]').textContent,/verification|access/i);
+   return {preflightRequests:0,preflightUsedHour:false,exportRequests:requests.slice(3),
+    requestsAfterVerification:0,previousSnapshotPreserved:true,committedCooldownRetained:true};
+  }finally{w.close();}
+ });
  await check('Library rejects interrupted rankings before publishing totals',async()=>{
-  const defects={notice:/Unsupported ranking row/i,empty:/Incomplete ranking/i,'tied probe':/Incomplete ranking.*probe offset=8/i,'invalid offset':/Invalid ranking navigation offset/i,'rank gap':/ranking.*(gap|position)/i};
+  const defects={notice:/Unsupported ranking row/i,empty:{code:'INCOMPLETE_RANKING'},'tied successor':{code:'INCOMPLETE_RANKING'},'invalid offset':/Invalid ranking navigation offset/i,'rank gap':/ranking.*(gap|position)/i};
   for(const [defect,message] of Object.entries(defects)){
    const sim=scheduler(),offsets=[];
    const job=source.loadRankings({url:base,includeVillages:false,clock:sim.clock,wait:sim.wait,parseHTML,fetch:async url=>{
@@ -561,14 +602,16 @@ async function main(){
     if(type==='scavenge')offsets.push(offset);
     let issue=null;
     if(type==='scavenge'){
-     if(offset===6)issue=defect==='tied probe'?'empty':defect;
-     if(offset===8&&defect==='tied probe')issue=defect;
+     if(offset===6)issue=defect==='tied successor'?'empty':defect;
+     if(offset===8&&defect==='tied successor')issue=defect;
     }
     const html=smallRanking(type,offset,2,offset<8?offset+2:null,issue);
     return {ok:true,url,text:async()=>html};
    }});
    await assert.rejects(sim.drive(job),message);
-   assert.ok(offsets.includes(8)&&offsets.indexOf(8)<offsets.indexOf(6),'discovery already saw the later occupied page');
+   if(defect==='empty'||defect==='tied successor'){
+    assert.deepEqual(offsets,[0,2,4,6,8],'verify the populated successor of a linked empty page in native order');
+   }
   }
   for(const partial of [{status:206},{status:200,headers:new Headers({'Content-Range':'bytes 0-127/1024'})}]){
    const sim=scheduler();
@@ -594,25 +637,48 @@ async function main(){
    assert.throws(()=>source.parsePage(parseHTML(ambiguous),base,'scavenge'),/score|number/i);
   }
   assert.equal(source.parseScore('1,234,567'),1234567);
-  return {rejected:Object.keys(defects),occupiedPageBeyondFailure:true,partial206Rejected:true,truncated200Rejected:true,truncatedPaginationRejected:true,contentRangeRejected:true,hiddenDigitsRejected:true,ambiguousScoresRejected:true};
+  return {rejected:Object.keys(defects),linkedEmptySuccessorChecked:true,partial206Rejected:true,truncated200Rejected:true,truncatedPaginationRejected:true,contentRangeRejected:true,hiddenDigitsRejected:true,ambiguousScoresRejected:true};
  });
- await check('actual Library full HTML traversal, ID join, ranks and fixed limits despite faster caller options',async()=>{
-  const sim=scheduler(),starts=[],requested=new Map(),progress=[];let active=0,peak=0,firstPages=0;
+ await check('Library follows native ranking order with ID joins, ranks and fixed limits despite faster caller options',async()=>{
+  const sim=scheduler(),starts=[],requested=new Map(types.map(type=>[type,[]])),progress=[];let active=0,peak=0,firstPages=0;
   // Deliberately request the former fastest profile via the direct reader API.
   const delay=25,concurrency=64;
   rows=await sim.drive(source.loadRankings({url:base,concurrency,delay,clock:sim.clock,wait:sim.wait,parseHTML,onProgress:p=>progress.push(p),onFirstPage:()=>firstPages++,fetch:async(url,options)=>{
-   const u=new URL(url);assert.equal(u.origin,new URL(base).origin);assert.equal(options.credentials,'same-origin');const type=u.searchParams.get('type'),offset=Number(u.searchParams.get('offset'));assert.ok(types.includes(type));starts.push(sim.clock());requested.set(type+':'+offset,(requested.get(type+':'+offset)||0)+1);active++;peak=Math.max(peak,active);
+   const u=new URL(url);assert.equal(u.origin,new URL(base).origin);assert.equal(options.credentials,'same-origin');const type=u.searchParams.get('type'),offset=Number(u.searchParams.get('offset'));assert.ok(types.includes(type));starts.push(sim.clock());requested.get(type).push(offset);active++;peak=Math.max(peak,active);
    return {ok:true,url,text:async()=>{await sim.wait(1200,options.signal);active--;return rankingHTML(type,offset);}};
   }}));
   assert.equal(active,0);
   assert.equal(peak,requestCap,'three slots must cover the entire response body');
   const minStartSpacingMs=minimumSpacing(starts);
-  assert.equal(minStartSpacingMs,intervalMs,'all categories and probes share the same 300 ms start gate');
+  assert.equal(minStartSpacingMs,intervalMs,'all categories share the same 300 ms start gate');
   assert.equal(rows.length,players);assert.equal(new Set(rows.map(r=>r.id)).size,players);
   rows.forEach((row,i)=>{const id=i+1;assert.equal(row.id,String(id));assert.equal(row.scavenge,100000-2*id);assert.equal(row.loot,200000+id);assert.equal(row.villages,10000+id);assert.equal(row.total,300000-id);assert.equal(row.rank,id);assert.equal(row.tribe.id,id%2?'5':'9');});
-  for(const type of types)for(let page=0;page<pages;page++)assert.ok(requested.has(type+':'+page*25),'every native record page fetched');
+  const nativeOffsets=Array.from({length:pages},(_,i)=>i*25);
+  for(const type of types)assert.deepEqual(requested.get(type),nativeOffsets,type+' must follow the native page order exactly once');
+  const offsets=[...requested.values()];
+  const distinctRequestedOffsets=offsets.reduce((sum,list)=>sum+new Set(list).size,0);
+  const beyondEndProbeRequests=offsets.flat().filter(offset=>offset>=players).length;
   const last=progress.at(-1);assert.equal(last.overallPages,402);assert.equal(last.overallTotalPages,402);for(const category of last.categoryProgress){assert.equal(category.pages,134);assert.equal(category.total,134);assert.equal(category.done,true);}assert.equal(firstPages,3);
-  return {syntheticWorld:'synthetic-world.invalid',htmlParser:'one jsdom DOMParser for all responses',players:rows.length,recordPages:402,pagesPerCategory:134,rowsPerPage:25,actualRequestAttempts:starts.length,distinctRequestedOffsets:requested.size,beyondEndProbeRequests:[...requested].filter(([key])=>Number(key.split(':')[1])>=players).reduce((sum,[,count])=>sum+count,0),minStartSpacingMs,peakBodyInclusiveRequests:peak,virtualElapsedMs:sim.clock(),bodyLatencyMs:1200,requestedDelayMs:delay,requestedConcurrency:concurrency,fasterOptionsClamped:true,sourceCounts:last.categoryProgress};
+  return {syntheticWorld:'synthetic-world.invalid',htmlParser:'one jsdom DOMParser for all responses',players:rows.length,recordPages:402,pagesPerCategory:134,rowsPerPage:25,actualRequestAttempts:starts.length,distinctRequestedOffsets,nativeOrderPerCategory:true,beyondEndProbeRequests,minStartSpacingMs,peakBodyInclusiveRequests:peak,virtualElapsedMs:sim.clock(),bodyLatencyMs:1200,requestedDelayMs:delay,requestedConcurrency:concurrency,fasterOptionsClamped:true,sourceCounts:last.categoryProgress};
+ });
+ await check('Library recovers a transient 24/25 first page with one paced recheck',async()=>{
+  const sim=scheduler(),starts=[],offsets=[];
+  const recovered=await sim.drive(source.loadRankings({url:base,includeVillages:false,allowPartial:true,
+   clock:sim.clock,wait:sim.wait,parseHTML,fetch:async url=>{
+    const params=new URL(url).searchParams,type=params.get('type'),offset=Number(params.get('offset'));
+    starts.push(sim.clock());
+    if(type!=='scavenge')return singlePlayerResponse(url);
+    offsets.push(offset);
+    const count=offset===0?(offsets.length===1?24:25):1;
+    return {ok:true,status:200,url,text:async()=>smallRanking(type,offset,count,offset===0?25:null)};
+   }}));
+  assert.deepEqual(offsets,[0,0,25]);
+  assert.equal(recovered.length,26);
+  assert.equal(recovered.find(row=>row.id==='25').scavenge,75);
+  assert.equal(recovered.find(row=>row.id==='26').scavenge,74);
+  const minStartSpacingMs=minimumSpacing(starts);
+  assert.ok(minStartSpacingMs>=intervalMs);
+  return {firstPageRequests:offsets,players:recovered.length,recoveredPlayer:'25',minStartSpacingMs};
  });
  async function checkShortPage(persistent){
   const {window:w}=new JSDOM('<div id="content_value"></div>',{url:base});

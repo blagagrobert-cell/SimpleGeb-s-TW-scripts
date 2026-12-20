@@ -1,6 +1,5 @@
     const TYPES = ['scavenge', 'loot_res', 'loot_vil'];
     const CATEGORY_NAMES = {scavenge:'scavenging', loot_res:'plundered resources', loot_vil:'villages plundered'};
-    const MAX_DISCOVERY_PROBES = 30;
     const MAX_PAGES_PER_CATEGORY = 10000;
     const REQUEST_TIMEOUT_MS = 20000;
     const numericIDs=new Intl.Collator('en',{numeric:true});

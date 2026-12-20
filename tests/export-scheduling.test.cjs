@@ -63,7 +63,7 @@ test('ordinary rejected exports release their bodies before the next read and do
  const ui=await fixture(t,async(url,{signal})=>{
   signals.push(signal);peak=Math.max(peak,++active);
   const status=signals.length%2===1?404:200;
-  return {url,status,ok:status===200,headers:new Headers({'Content-Type':'text/html'}),
+  return {url,status,ok:status===200,headers:new Headers(status===404?{'Content-Type':'text/html'}:{'Content-Range':'bytes 0-5/100'}),
    body:{cancel:async()=>{
     // Outlast the simulated start interval to distinguish header-only rejection from release.
     await new Promise(resolve=>setTimeout(resolve,35));active--;cancelled++;

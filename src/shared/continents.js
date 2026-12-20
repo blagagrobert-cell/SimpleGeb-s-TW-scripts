@@ -108,14 +108,17 @@
                 throw error;
             }
         };
+        // A successful HTTP status can conceal a login or verification page.
+        // Stop the whole collection before optional statistics can skip past it.
+        const accessPage=()=>Object.assign(new Error('Received a page instead of game data. Check for login or verification.'),{code:'ACCESS_DENIED'});
         const read=async()=>{
             const response=await receive(()=>fetch(target.href,{credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal}));
             let text='';
             try{
                 continentAborted(controller.signal);
                 if(requestsPaused(response)||response.status>=400)throw responseFailure(response,'Map export');
-                if(!response.ok || response.status!==200 || response.headers?.get('content-range')!=null || response.redirected || !response.url || new URL(response.url).href!==target.href ||
-                    /html/i.test(response.headers?.get('content-type')||'')) throw new Error('Invalid map export response.');
+                if(response.status===200&&/html/i.test(response.headers?.get('content-type')||''))throw accessPage();
+                if(!response.ok || response.status!==200 || response.headers?.get('content-range')!=null || response.redirected || !response.url || new URL(response.url).href!==target.href)throw new Error('Invalid map export response.');
                 const length=response.headers?.get('content-length');
                 if(length && (!/^\d+$/.test(length) || Number(length)>continentMaximumBytes)) throw new Error('Map export is too large.');
                 if(response.body?.getReader) {
@@ -133,6 +136,9 @@
                     }
                     text+=decoder.decode();
                 }else text=await receive(()=>response.text());
+                // Plain-text exports start with digits. Inspect mislabeled markup
+                // without inserting it into a document or loading its resources.
+                if(/^\s*</.test(text))throw accessPage();
             }catch(error){
                 // Release rejected bodies before granting the next slot. A stalled cancellation
                 // remains subject to the deadline but must not hide a server's rate limit.

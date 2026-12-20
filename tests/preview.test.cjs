@@ -13,7 +13,7 @@ function server(data,{size=2,work=120}={}) {
 }
 const parseHTML=html=>new JSDOM(html).window.document;
 const data={scavenge:[['1',100],['2',0],['3',80],['4',70]],loot_res:[['3',30],['4',20],['1',10]],loot_vil:[['9',99],['1',5],['2',2]]};
-test('preview seeds all first pages before discovery, marks unknown components, and preserves definitive results without extra requests',async()=>{
+test('preview seeds all first pages before continuing, marks unknown components, and preserves definitive results without extra requests',async()=>{
  const s=server(data),previews=[];let callsAtFirst;
  const result=await loadRankings({url:base,fetch:s.fetch,parseHTML,clock:s.clock,wait:s.wait,onPreview:snapshot=>{if(!previews.length)callsAtFirst=s.calls.slice();previews.push(snapshot);}});
  assert.deepEqual(callsAtFirst,['scavenge:0','loot_res:0','loot_vil:0']);

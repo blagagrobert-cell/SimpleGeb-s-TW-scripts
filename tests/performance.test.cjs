@@ -17,7 +17,7 @@ for(const work of [100,200,500]) test(`start pacing counts ${work}ms fetch/parse
  assert.deepEqual(waits,work<300?[300-work,300-work]:[]);
  assert.equal(maxActive,1);assert.equal(result[0].total,20);assert.equal(starts.length,3);
 });
-test('cached discovered pages incur no waits or timestamp resets before an uncached page',async()=>{
+test('sequential native pages wait only for the remaining start interval',async()=>{
  let now=0;const starts=[],waits=[];
  await source.loadRankings({url:base,concurrency:1,delay:300,clock:()=>now,wait:async(ms)=>{waits.push(ms);now+=ms;},
  fetch:async(url)=>{starts.push(now);now+=80;const u=new URL(url),type=u.searchParams.get('type');return {ok:true,url,text:async()=>page(type,Number(u.searchParams.get('offset')),type==='scavenge'?5:1)};},

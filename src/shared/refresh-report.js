@@ -19,6 +19,7 @@
             format:'Ranking page could not be verified.',
             stale:'A newer saved ranking was found.',
             staleMap:'A newer saved map was found.',
+            offline:'Offline after the hourly refresh started.',
             network:'Request failed or timed out.',
             export:'The public data was missing or invalid.',
             storage:'Could not save locally.',
@@ -98,6 +99,7 @@
                 if(validHttp(http))data.http=http;
                 const message=error.message||'';
                 if(error.code==='RATE_LIMITED'||http===429)data.result='limited';
+                else if(error.code==='OFFLINE')data.result='offline';
                 else if(error.code==='PARTIAL_RANKING')data.result='partial';
                 else if(error.code==='STALE_RANKING_SNAPSHOT')data.result='stale';
                 else if(error.code==='STALE_MAP_SNAPSHOT')data.result='staleMap';

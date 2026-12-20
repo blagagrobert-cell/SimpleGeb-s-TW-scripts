@@ -60,57 +60,54 @@ test('unknown ranks, competition ties and dense ties spanning pages remain valid
     }
 });
 
-// With two rows per page, discovery reaches offset 8 before native traversal visits 6.
-function probeChain(offset,probe,end) {
-    if(offset===8)return probe;
+// A mechanical link after an empty successor can conceal a gap. Follow it
+// once, never publishing records beyond the hole or guessing a new boundary.
+function boundaryChain(offset,following,end) {
+    if(offset===8)return following;
     if(offset===6)return end;
     return page(offset,[offset+1,offset+2],offset+2);
 }
-test('an unpositioned probe cannot hide players beyond an empty or premature end',async()=>{
-    const missingNavigation=page(8,[9,10]).split('<table><tr><td>')[0];
-    for(const [probe,end] of [
-        [page(8,[9,9]),page(6,[])],
-        [page(8,['?','?']),page(6,[7,8])],
-        [page(8,[8,9]),page(6,[])],
-        [page(8,[9,10],12),page(6,[])],
-        [missingNavigation,page(6,[7,8])]
-    ]){
+test('records after a linked empty page prevent completion even with ambiguous ranks',async()=>{
+    for(const ranks of [[9,9],['?','?'],[8,9],[9,10]]){
         const calls=[];
         await assert.rejects(load(offset=>{
             calls.push(offset);
-            return probeChain(offset,probe,end);
+            return boundaryChain(offset,page(8,ranks),page(6,[],8));
         }),error=>{
             assert.match(error.message,/Incomplete ranking.*category=scavenge.*end offset=6.*offset=8/);
             assert.doesNotMatch(error.message,/Player|village=|https:/);
             return true;
         });
-        assert.deepEqual(calls,[0,2,4,8,6]);
+        assert.deepEqual(calls,[0,2,4,6,8]);
     }
 });
-
-test('probe players must survive a native re-read of the same offset',async()=>{
+test('a linked empty boundary cannot conceal malformed navigation or ranking responses',async()=>{
+    for(const following of [page(8,[9,10],12),page(8,[9,10]).split('<table><tr><td>')[0]]){
+        await assert.rejects(load(offset=>boundaryChain(offset,following,page(6,[],8))),/unsupported/i);
+    }
+});
+test('a tied native page needs only one reading to retain both players',async()=>{
     let visits=0;
-    await assert.rejects(load(offset=>{
+    const rows=await load(offset=>{
         if(!offset)return page(0,[1,2],2);
         return ++visits===1?page(2,[3,3]):page(2,[3]);
-    }),/Incomplete ranking/);
-    assert.equal(visits,2);
+    });
+    assert.equal(visits,1);
+    assert.deepEqual(rows.map(row=>row.id),['1','2','3','4']);
 });
-
-test('ignored and clamped probes succeed when the native chain accounts for every player',async()=>{
+test('a shorter ranking may end at a clamped boundary when every ID is accounted for',async()=>{
     for(const terminal of [[7,8],[7,7],['?','?'],null]){
         const calls=[];
         const end=page(6,terminal||[7,8]);
-        const rows=await load(offset=>{
+        const rows=await loadRankings({url:base,...requestClock(),parseHTML,previousCounts:{scavenge:10},fetch:source(offset=>{
             calls.push(offset);
-            return probeChain(offset,terminal?end:page(0,[1,2],2),end);
-        });
+            return boundaryChain(offset,terminal?end:page(0,[1,2],2),end);
+        })});
         assert.deepEqual(rows.map(row=>row.id),['1','2','3','4','5','6','7','8']);
-        assert.deepEqual(calls,[0,2,4,8,6]);
+        assert.deepEqual(calls,[0,2,4,6,8]);
     }
 });
 
-// Discovery sees occupied pages at 0, 1, 2, 4 and 8 before visiting 3.
 function brokenChain(offset) {
     if(offset===3)return page(3,[],4);
     return page(offset,[offset+1],offset===8?null:offset+1);
@@ -119,15 +116,15 @@ test('an empty intervening page cannot discard verified records further down the
     await assert.rejects(load(brokenChain),/incomplete|contradict/i);
 });
 
-test('a premature terminal page cannot discard occupied pages, including late lookahead',async()=>{
-    let lateStarted=false,lateFinished=false;
-    const run=load(async offset=>{
-        if(offset===3){await tick();return page(3,[4]);}
-        if(offset===5){lateStarted=true;await tick();await tick();lateFinished=true;}
+test('a premature terminal page cannot discard later records when the previous ranking was larger',async()=>{
+    let checked=false;
+    const run=loadRankings({url:base,...requestClock(),parseHTML,previousCounts:{scavenge:9},fetch:source(async offset=>{
+        if(offset===3)return page(3,[4]);
+        if(offset===4){await tick();checked=true;}
         return brokenChain(offset);
-    });
+    })});
     await assert.rejects(run,/incomplete|contradict/i);
-    assert.ok(lateStarted&&lateFinished,'lookahead body was drained before settlement');
+    assert.ok(checked,'the adjacent boundary was checked before settlement');
 });
 
 test('contradictory pagination cannot overwrite the previous complete snapshot',async()=>{
@@ -139,7 +136,7 @@ test('contradictory pagination cannot overwrite the previous complete snapshot',
         mount(dom.window,cache,options=>loadRankings({...options,...requestClock()}));
         await tick();
         const panel=dom.window.document.getElementById('sg-combined-records');
-        for(const chain of [brokenChain,offset=>probeChain(offset,page(8,[9,9]),page(6,[]))]){
+        for(const chain of [brokenChain,offset=>boundaryChain(offset,page(8,[9,9]),page(6,[],8))]){
             dom.window.fetch=source(chain);
             await panel.querySelector('[data-action="refresh"]').onclick();
             assert.match(panel.querySelector('[role="status"]').textContent,/previous complete snapshot/i);
@@ -149,7 +146,7 @@ test('contradictory pagination cannot overwrite the previous complete snapshot',
     } finally {dom.window.close();}
 });
 
-test('partial ranking responses are rejected before reading first pages or count probes',async()=>{
+test('partial ranking responses are rejected before reading first or subsequent pages',async()=>{
     for(const [status,headers,at] of [[206,new Headers(),0],[200,new Headers({'Content-Range':'bytes 0-127/400'}),2]]){
         let attempts=0,reads=0,cancels=0;
         const fetch=async url=>{
@@ -195,7 +192,7 @@ test('a live stylesheet can hide a ranking digit or its ancestor',t=>{
     }
 });
 
-test('partial first pages and hidden digits in probes preserve the previous saved ranking',async t=>{
+test('partial first pages and hidden digits in subsequent pages preserve the previous saved ranking',async t=>{
     const {window}=new JSDOM('<div id="content_value"></div>',{url:base});
     t.after(()=>window.close());
     window.indexedDB=new IDBFactory();

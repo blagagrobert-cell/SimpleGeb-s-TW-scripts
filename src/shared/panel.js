@@ -433,6 +433,7 @@
         const sharedFetch=async (url,options,markStart)=>{
             if(!panel.isConnected){dispose();throw new Error('Panel closed.');}
             if(serverPause.blocked())throw Object.assign(new Error('The server requested a pause.'),{code:'RATE_LIMITED'});
+            checkActiveGameAccess(document);
             // The storage check can block. Measure pacing from the actual
             // network start in both the panel and the caller's request pool.
             lastFetchStartedAt=window.performance.now();
@@ -635,7 +636,11 @@
         const worldPage=signal=>{
             aborted(signal);
             if(!panel.isConnected)throw new Error('Panel closed.');
-            if(window.navigator?.onLine===false)throw new Error('Offline. Reconnect and try again. No hourly refresh used.');
+            checkActiveGameAccess(document);
+            if(window.navigator?.onLine===false){
+                const notice=collectionStarts.has(signal)?'The original hourly cooldown still applies.':'No hourly refresh used.';
+                throw Object.assign(new Error('Offline. Reconnect and try again. '+notice),{code:'OFFLINE'});
+            }
             const current=new URL(window.location.href);
             if(current.pathname!=='/game.php'||current.searchParams.get('screen')!=='ranking'||current.searchParams.get('mode')!=='in_a_day')throw new Error('Open Rankings → In a day before running this script.');
             return current.href;
@@ -645,6 +650,7 @@
             if(serverPause.blocked()||worldGatePending||worldGateError||Date.now()<worldNextAllowedAt)throw new Error(worldGateError||'World refresh is not available yet.');
             const requestedAt=Date.now();
             try{
+                checkActiveGameAccess(document);
                 const state=await worldGate.claim({signal,serverPause});
                 worldNextAllowedAt=state.nextAllowedAt;worldGateError='';
                 const startedAt=state.nextAllowedAt-EDITION.worldRefreshInterval;
@@ -1172,7 +1178,7 @@
         const readMap=async signal=>{
             await waitForPanelPace(signal);aborted(signal);
             const index=await continentLoader({url:new URL('/map/village.txt',currentURL).href,fetch:sharedFetch,signal,pace:()=>waitForPanelPace(signal)});
-            aborted(signal);return index;
+            aborted(signal);checkActiveGameAccess(document);return index;
         };
         // Keep only completed data from the latest collection in this panel.
         // Partial reads, cancelled writes and superseded snapshots are never queued.
@@ -1372,7 +1378,7 @@
                 }
                 const mapSaved=await publishMap(index,loadedAt,signal,ranking);
                 if(panel.isConnected&&epoch===version){
-                    const count=rows.length.toLocaleString()+' players';
+                    const count=rows.length.toLocaleString()+(rows.length===1?' player':' players');
                     if(mapSaved)status.textContent='Updated statistics and map · '+count;
                     else showCollectionResult('Statistics saved.','Map not saved.',' '+count);
                 }
@@ -1436,18 +1442,24 @@
                 if(needsPanelPace())await waitForPanelPace(signal);
                 const url=worldPage(signal);
                 if(EDITION.worldRefreshInterval)await claimWorldRefresh(signal,'full');
-                const options={url,allowPartial:true,includeVillages:runIncludeVillages,delay:requestDelay,concurrency:requestMaximum,fetch:sharedFetch,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,onFirstPage:({type,document:sourceDocument})=>{
+                const previousCounts={scavenge:0,loot_res:0,loot_vil:0};
+                if(lastComplete?.includeVillages===runIncludeVillages){
+                    for(const row of lastComplete.fullRows){
+                        if(row.scavenge>0)previousCounts.scavenge++;
+                        if(row.loot>0)previousCounts.loot_res++;
+                        if(row.villages>0)previousCounts.loot_vil++;
+                    }
+                }
+                const options={url,allowPartial:true,previousCounts,includeVillages:runIncludeVillages,delay:requestDelay,concurrency:requestMaximum,fetch:sharedFetch,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,onFirstPage:({type,document:sourceDocument})=>{
                     if(!active()||todayEpoch!==todayToken||todayFailed||!TYPES.includes(type)||!checkTodayContext())return;
                     try{todayValues.set(type,parsePersonalToday(sourceDocument,type));todayEnabled=true;updateToday();if(todayValues.size===TYPES.length)setToday('ready',pairPersonalToday(todayValues));}
                     catch(error){todayFailed=true;setToday('unavailable',null,error.message);}
                 },onProgress:p=>{
-                    if(p.phase==='discover')progressText=`Discovering page totals: ${CATEGORY_NAMES[p.type]}; ${p.requests} requests made.`;
-                    else {const reason=p.unknownReasons?.length?` Totals unavailable: ${p.unknownReasons.map(item=>`${CATEGORY_NAMES[item.type]} (${item.code} at offset ${item.offset})`).join('; ')}.`:'';progressText=`Loading ${CATEGORY_NAMES[p.type]}: ${p.pages} of ${p.totalPages===null?'unknown':p.totalPages} pages; overall ${p.overallPages} of ${p.overallTotalPages===null?'unknown':p.overallTotalPages} pages; ${p.players} records in this category.${reason}`;}
-                    if(p.categoryProgress?.length){
-                        const counts=p.categoryProgress.map(item=>`${CATEGORY_NAMES[item.type]}: ${item.pages||0} of ${(item.total??item.totalPages)==null?'unknown':(item.total??item.totalPages)} pages${item.done?' (complete)':''}`).join('; ');
-                        progressText=`${p.phase==='discover'?'Discovering page totals':'Loading'} — ${counts}; overall ${p.overallPages||0} of ${p.overallTotalPages==null?'unknown':p.overallTotalPages} pages.${p.phase==='discover'?` ${p.requests} requests made.`:''}`;
-                        if(p.unknownReasons?.length)progressText+=` Totals unavailable: ${p.unknownReasons.map(item=>`${CATEGORY_NAMES[item.type]} (${item.code} at offset ${item.offset})`).join('; ')}.`;
-                    }
+                    const count=(pages,total)=>total==null?pages+(pages===1?' page':' pages'):pages+' of '+total;
+                    const sources=p.categoryProgress??[{type:p.type,pages:p.pages,total:p.totalPages}];
+                    const counts=sources.map(item=>CATEGORY_NAMES[item.type]+': '+count(item.pages||0,item.total??item.totalPages)+
+                        (item.done?' (complete)':'')).join(' · ');
+                    progressText='Loading — '+counts+' · overall '+count(p.overallPages||0,p.overallTotalPages)+'.';
                     updateStatus();
                 }};
                 if(!lastComplete)options.onPreview=snapshot=>{if(active()&&snapshot.complete===false){install(prepare(snapshot.rows,{complete:false,cached:false,loadedAt:null,stopped:false,includeVillages:runIncludeVillages}));}};
@@ -1478,6 +1490,7 @@
                     tribeSnapshot:lastComplete.tribeSnapshot?.loadedAt===lastComplete.loadedAt?lastComplete.tribeSnapshot:lastComplete.fullTribeSnapshot??null}:null;
                 const loadedAt=Date.now(),prepared=prepare(rows,{complete:true,cached:false,loadedAt,saved:false,includeVillages:runIncludeVillages,previous:baseline,
                     tribeSnapshot:scores.tribeRoster?{loadedAt,roster:scores.tribeRoster}:null});
+                checkActiveGameAccess(document);
                 refreshReport.stage('saving');progressText='Saving complete ranking snapshot.';updateStatus();
                 try {
                     await saveRanking('full',prepared,runController.signal);

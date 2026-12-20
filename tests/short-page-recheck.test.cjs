@@ -13,7 +13,6 @@ function page(type,offset,{ids=[offset+1,offset+2,offset+3],next=offset<12?offse
  return '<select><option selected value="'+type+'"></option></select><table id="in_a_day_ranking_table"><tr>'+'<th>x</th>'.repeat(5)+'</tr>'+rows+'</table><table><tr><td>'+link+'</td></tr></table>';
 }
 
-// Discovery visits 0, 3, 6 and 12. Offset 9 is only seen on the native traversal.
 function fixture(t,edition,scavenge,other=()=>({ids:[1],next:null})){
  const dom=new JSDOM(''),parser=new dom.window.DOMParser();
  t.after(()=>dom.window.close());
@@ -33,13 +32,77 @@ function fixture(t,edition,scavenge,other=()=>({ids:[1],next:null})){
  return {load,starts,offsets,visits,controller};
 }
 
+for(const [name,edition] of [['Development',development],['Library',library]]){
+ for(const change of ['entry','promotion']){
+  test(name+' reads neighbouring pages in order when a player changes rank by '+change,async t=>{
+   // As offset 75 is requested, the standings change with an entry at
+   // #90, or #101 promoted to #90. Fetching 100 before 75 loses #100 or
+   // counts #101 twice. #100 also plundered, so a lost record looks like zero.
+   const before=Array.from({length:125},(_,i)=>i+1),after=before.slice();
+   const moved=change==='entry'?126:after.splice(100,1)[0];
+   after.splice(89,0,moved);
+   let changed=false;
+   const s=fixture(t,edition,offset=>{
+    changed ||= offset===75;
+    const roster=changed?after:before;
+    const ids=roster.slice(offset,offset+25);
+    return {ids,next:offset+25<roster.length?offset+25:null,
+        scores:ids.map(id=>id===moved&&changed?1821:2000-2*id)};
+   },()=>({ids:[100],scores:[900],next:null}));
+   const result=await s.load({allowPartial:true});
+   const kept=result.find(row=>row.id==='100');
+   assert.equal(kept.scavenge,1800);
+   assert.equal(kept.total,2700);
+   assert.deepEqual(s.offsets,change==='entry'?[0,25,50,75,100,125]:[0,25,50,75,100]);
+   assert.equal(result.length,change==='entry'?126:125);
+  });
+ }
+ test(name+' recovers a transient 24/25 first page before preview and Today',async t=>{
+  const observed=[],previews=[];
+  const s=fixture(t,edition,(offset,visit)=>{
+   const ids=Array.from({length:25},(_,i)=>offset+i+1);
+   if(!offset&&visit===1)ids.splice(10,1);
+   return {ids,ranks:ids,next:offset===0?25:null};
+  });
+  const result=await s.load({allowPartial:true,onPreview:p=>previews.push(p),onFirstPage:({type,document})=>{
+   if(type==='scavenge')observed.push(document.querySelectorAll('#in_a_day_ranking_table tr').length-1);
+  }});
+  assert.equal(result.length,50);
+  assert.equal(result.find(row=>row.id==='11').scavenge,989);
+  assert.deepEqual(s.offsets,[0,0,25]);
+  assert.deepEqual(observed,[25]);
+  assert.equal(previews[0].rows.length,25);
+  assert.ok(s.starts.slice(1).every((time,i)=>time-s.starts[i]>=300));
+ });
+}
+test('a premature end below the previous record count checks the adjacent page before saving',async t=>{
+ const s=fixture(t,library,offset=>offset===9?{next:null}:undefined);
+ await assert.rejects(s.load({previousCounts:{scavenge:15}}),/Incomplete ranking/i);
+ assert.deepEqual(s.offsets,[0,3,6,9,12]);
+});
+for(const [reason,replacement] of [
+ ['a changed player',{ids:[1,3,99],next:3}],
+ ['a changed link',{ids:[1,2,3],next:null}],
+ ['a second gap',{ids:[1,2],next:3}],
+ ['another short page in the same category',{ids:[1,2,3],next:3}]
+]){
+ test('a short first page cannot be promoted after '+reason,async t=>{
+  const s=fixture(t,development,(offset,visit)=>{
+   if(!offset)return visit===1?{ids:[1,2]}:replacement;
+   if(offset===3)return {ids:[4,5]};
+  });
+  await assert.rejects(s.load({allowPartial:true}),error=>error.code==='INCOMPLETE_RANKING'&&!error.partial);
+  assert.equal(s.visits(0),2);
+  assert.ok(s.visits(3)<=1);
+ });
+}
 for(const [name,edition,short] of [['Development',development,3],['Library',library,9]]){
- test(name+' rechecks a short '+(short===3?'cached probe':'native page')+' once through the same request queue',async t=>{
+ test(name+' rechecks one short native page through the same request queue',async t=>{
   const s=fixture(t,edition,(offset,visit)=>{
    if(visit===1&&offset===short)return {ids:[offset+1,offset+2]};
   });
   const result=await s.load();
-  assert.deepEqual(s.offsets.slice(0,4),[0,3,6,12]);
+  assert.deepEqual(s.offsets,short===3?[0,3,6,3,9,12]:[0,3,6,9,12,9]);
   assert.deepEqual([0,3,6,9,12].map(s.visits),short===3?[1,2,1,1,1]:[1,1,1,2,1]);
   assert.equal(s.starts.length,7,'six scavenge reads and one loot read');
   assert.ok(s.starts.slice(1).every((time,i)=>time-s.starts[i]>=300));
@@ -115,7 +178,7 @@ test('a short final page with a mechanical next link and an empty successor need
  const result=await s.load();
  assert.equal(result.length,11);
  assert.equal(s.visits(9),1);
- assert.equal(s.visits(12),2,'the native link still verifies an empty count probe');
+ assert.equal(s.visits(12),1,'an empty successor needs no second request');
 });
 
 for(const [name,edition] of [['Development',development],['Library',library]]){

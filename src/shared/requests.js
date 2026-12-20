@@ -50,6 +50,23 @@
             close(){window.removeEventListener('storage',storage);}
         };
     }
+    // The active game page can contain dormant login controls and unrelated
+    // error boxes. Only an active prompt should stop a user-initiated read.
+    function checkActiveGameAccess(document) {
+        const markers='#bot_check, #bot_protection, .g-recaptcha, iframe[src*="captcha" i], #login_form, form[action*="login" i] input[type="password"]';
+        const visible=element=>{
+            for(let node=element;node;node=node.parentElement){
+                if(node.hidden||node.getAttribute('aria-hidden')==='true')return false;
+                const style=document.defaultView.getComputedStyle(node);
+                if(style.display==='none'||style.visibility==='hidden'||style.visibility==='collapse'||
+                    style.contentVisibility==='hidden'||Number.parseFloat(style.opacity)===0)return false;
+            }
+            return true;
+        };
+        for(const element of document.querySelectorAll(markers)){
+            if(visible(element))throw Object.assign(new Error('Login or verification required. Check the game before refreshing.'),{code:'ACCESS_DENIED'});
+        }
+    }
     function recoveryDelay(error,attempt,timedOut,now=Date.now()) {
         if(attempt>=2)return null;
         if(!timedOut&&error?.name!=='TypeError'&&!error?.transientResponse)return null;

@@ -12,13 +12,15 @@ const hour=3600000,now=Date.UTC(2026,11,14,15);
 const saved={id:'9',name:'Saved player',scavenge:10,loot:10,total:20,villages:1,points:30,
     lootDate:'yesterday',scavengeDate:'yesterday',villagesDate:'yesterday'};
 
-function ranking(type,offset){
-    // Rank 4 is missing even when offset 2 is requested a second time.
-    const ids=type==='scavenge'?({0:[1,2],2:[3],4:[5]})[offset]:type==='loot_res'?[1,4]:[1];
+function ranking(type,offset,firstGap){
+    // The missing rank stays absent on recheck, either rank 3 on page one or rank 4 on page two.
+    const pages=firstGap?{0:[1,2],3:[4,5]}:{0:[1,2],2:[3],4:[5]};
+    const ids=type==='scavenge'?pages[offset]:type==='loot_res'?[1,4]:[1];
     const rows=ids.map((id,i)=>`<tr><td>${type==='scavenge'?id:i+1}</td><td><a href="?screen=info_player&id=${id}">New player ${id}</a></td>
         <td></td><td>${100-id}</td><td>yesterday</td></tr>`).join('');
-    const next=type==='scavenge'&&offset<4?
-        `<a href="?screen=ranking&mode=in_a_day&type=scavenge&offset=${offset+2}">next</a>`:'';
+    const nextOffset=offset+(firstGap?3:2);
+    const next=type==='scavenge'&&pages[nextOffset]?
+        `<a href="?screen=ranking&mode=in_a_day&type=scavenge&offset=${nextOffset}">next</a>`:'';
     return `<select><option selected value="${type}"></option></select><p>My score today: <b>10</b></p>
         <table id="in_a_day_ranking_table"><tr>${'<th>Heading</th>'.repeat(5)}</tr>${rows}</table>
         <table><tr><td>${next}</td></tr></table>
@@ -51,8 +53,7 @@ async function setup(t,source,{seed=true,fail,loader,firstGap=false}={}){
         calls.push(pathname==='/game.php'?type+':'+offset:pathname);
         const error=fail?.(pathname,action);
         if(error)return {ok:false,status:error,url:target,headers:new Headers({'Retry-After':'120'})};
-        return {ok:true,status:200,url:target,text:async()=>files[pathname]??(firstGap&&type==='scavenge'&&offset===0?
-            ranking(type,offset).replace('offset=2','offset=3'):ranking(type,offset))};
+        return {ok:true,status:200,url:target,text:async()=>files[pathname]??ranking(type,offset,firstGap)};
     };
     const cache=source.createRankingCache(w),gate=source.createWorldRefreshGate(w);
     if(seed)await cache.write(url,[saved],now-2*hour,{complete:true});
@@ -121,6 +122,27 @@ for(const [edition,source] of [['development',development],['Library',library]])
         assert.equal(action('show-partial').hidden,true);
         assert.equal(calls.length,count);
     });
+    test(edition+' going offline before fallback exports preserves the Full cooldown and reports it accurately',async t=>{
+        const {button,cache,before,gate,w,role,calls,status,action}=await setup(t,source);
+        const check=cache.checkQuick;
+        cache.checkQuick=async(...args)=>{
+            await check(...args);
+            Object.defineProperty(w.navigator,'onLine',{value:false});
+        };
+        await button.onclick();
+        assert.equal(action('show-partial').disabled,false);
+        assert.equal(calls.some(path=>path.startsWith('/map/')),false);
+        assert.deepEqual(await cache.read(url),before);
+        assert.equal((await gate.read()).nextAllowedAt,now+hour);
+        assert.match(role('world-refresh').textContent,/Refresh in 01:00:00/);
+        assert.match(status(),/offline.*hourly cooldown/i);
+        assert.doesNotMatch(status(),/no hourly refresh used/i);
+        assert.match(role('last-refresh').textContent,/incomplete.*Quick Refresh.*offline.*hourly/i);
+        action('close').click();
+        source.mount(w,cache);
+        for(let i=0;i<200&&!role('player-points');i++)await new Promise(resolve=>setImmediate(resolve));
+        assert.match(role('refresh-warning').textContent,/incomplete.*Quick Refresh.*offline.*hourly/i);
+    });
     test(edition+' first partial collection cannot create a saved roster or start Quick',async t=>{
         const {button,role,action,cache,calls,gate}=await setup(t,source,{seed:false});
         await button.onclick();
@@ -132,9 +154,10 @@ for(const [edition,source] of [['development',development],['Library',library]])
         assert.equal((await gate.read()).nextAllowedAt,now+hour);
     });
 }
-test('a verified page with a navigation gap allows Quick but cannot offer partial rows',async t=>{
+test('a persistent short first page gets one recheck then falls back to Quick without partial rows',async t=>{
     const {button,action,calls,cache,before}=await setup(t,development,{firstGap:true});
     await button.onclick();
+    assert.deepEqual(calls.filter(call=>call.startsWith('scavenge:')),['scavenge:0','scavenge:0']);
     assert.equal(action('show-partial').hidden,true);
     assert.deepEqual(calls.filter(call=>call.startsWith('/map/')),Object.keys(files));
     const {quick,...full}=await cache.read(url);
