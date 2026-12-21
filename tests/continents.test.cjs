@@ -44,7 +44,7 @@ test('rejects malformed, duplicate, empty, HTML and invalid full exports',()=>{
 test('successful map reads make one public request and invalid responses never retry',async()=>{
  let calls=0;
  const index=await api.loadContinents({url,fetch:async(target,options)=>{
-  calls++;assert.equal(target,url);assert.equal(options.credentials,'same-origin');assert.equal(options.cache,'no-store');assert.equal(options.redirect,'error');return response();
+  calls++;assert.equal(target,url);assert.equal(options.credentials,'same-origin');assert.equal(options.cache,'no-store');assert.equal(options.redirect,'manual');return response();
  }});
  assert.equal(calls,1);assert.deepEqual(plain(index),expected);
  for(const bad of [response(data,{ok:false,status:500}),response(data,{redirected:true}),response(data,{url:'https://other.invalid/map/village.txt'}),response('<html>login</html>'),response(data,{headers:new Headers({'Content-Type':'text/html'})}),response(data,{headers:new Headers({'Retry-After':'60'})})]){

@@ -102,6 +102,15 @@
             }
         };
     }
+    // Manual mode never follows a redirect. Browsers expose an opaque
+    // response, while other Fetch implementations may return the 3xx status.
+    // Treat either as an access stop before optional reads or network retries.
+    function checkGameDestination(response,expected){
+        if(response.type==='opaqueredirect'||response.redirected||response.status>=300&&response.status<400||
+            response.url&&response.url!==expected){
+            throw Object.assign(new Error('Unexpected game redirect. Check for login or verification.'),{code:'ACCESS_DENIED'});
+        }
+    }
     function partialRankingResponse(response) {
         return response.status===206 || response.headers?.get?.('content-range')!=null;
     }

@@ -420,6 +420,8 @@ async function main(){
  assert.equal(profile.checksSharedRecordCoverage,true);
  assert.equal(profile.respectsFallbackBackoff,true);
  assert.equal(profile.marksUnverifiedPartialScores,true);
+ assert.equal(profile.freshestSharedFullCoverage,true);
+ assert.equal(profile.stopsOnRedirect,true);
  assert.equal(profile.shortPageRechecksPerCategory,1);
  assert.equal(profile.attemptsPerRecheck,1);
  assert.equal(profile.maximumAttemptsPerExport,2);
@@ -649,14 +651,18 @@ async function main(){
     recoveredTotal:saved.rows[0].total,retryRequests:requests.length-before,worldDeadlineUnchanged:true};
   }finally{w.close();}
  });
- await check('Full Refresh stops at a verification page with village counts off',async()=>{
+ async function checkPersonalAccess(redirect){
   const dom=new JSDOM('<div id="content_value"></div>',{url:base});
   const w=dom.window,requests=[],mode={includeVillages:false},savedAt=Date.now()-7200000;
   try{
    w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={player:{id:1}};
-   w.fetch=async url=>{
+   w.fetch=async (url,options)=>{
     const route=new URL(url),type=route.searchParams.get('type');
     requests.push(type||route.pathname);
+    if(redirect&&type==='loot_vil'){
+     assert.equal(options.redirect,'manual');
+     return {ok:false,status:0,type:'opaqueredirect',url:''};
+    }
     const body=type==='loot_vil'?'<div id="bot_check"></div>':
      smallRanking(type,0,1,null).replace('<table id=', '<p>My score today: <b>10</b></p><table id=')+
      '<span id="serverDate">03/12/2026</span><span id="serverTime">12:00:00</span>';
@@ -677,19 +683,25 @@ async function main(){
    assert.match(panel.querySelector('[data-role="refresh-warning"]').textContent,/Failed during Today.*verification/i);
    assert.equal((await cache.read(base,mode)).loadedAt,savedAt);
    assert.ok((await source.createWorldRefreshGate(w).read()).nextAllowedAt>Date.now());
-   return {requests,requestsAfterVerification:0,previousSnapshotPreserved:true,committedCooldownRetained:true};
+   return {requests,personalRedirect:redirect,requestsAfterVerification:0,previousSnapshotPreserved:true,committedCooldownRetained:true};
   }finally{w.close();}
- });
- await check('Library stops for verification before a world start and during a public export',async()=>{
+ }
+ await check('Full Refresh stops at a verification page with village counts off',()=>checkPersonalAccess(false));
+ await check('Library stops at a redirect on the personal village page without retrying or reading exports',()=>checkPersonalAccess(true));
+ async function checkExportAccess(redirect){
   const {window:w}=new JSDOM('<div id="content_value"></div>',{url:base});
   const requests=[];
   const prompt='<div id="bot_check">Verification required</div>';
   try{
    w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={player:{id:1}};
-   w.fetch=async url=>{
+   w.fetch=async (url,options)=>{
     const route=new URL(url);
     requests.push(route.searchParams.get('type')||route.pathname);
     if(route.pathname==='/map/player.txt'){
+     if(redirect){
+      assert.equal(options.redirect,'manual');
+      return {ok:false,status:302,url,headers:new Headers({Location:'/login'})};
+     }
      return {ok:true,status:200,url,headers:new Headers({'Content-Type':'text/html'}),text:async()=>prompt};
     }
     return singlePlayerResponse(url);
@@ -715,10 +727,12 @@ async function main(){
    assert.deepEqual(await cache.read(base),previous);
    assert.ok((await gate.read()).nextAllowedAt>Date.now());
    assert.match(panel.querySelector('[data-role="refresh-warning"]').textContent,/verification|access/i);
-   return {preflightRequests:0,preflightUsedHour:false,exportRequests:requests.slice(3),
+   return {preflightRequests:0,preflightUsedHour:false,exportRequests:requests.slice(3),exportRedirect:redirect,
     requestsAfterVerification:0,previousSnapshotPreserved:true,committedCooldownRetained:true};
   }finally{w.close();}
- });
+ }
+ await check('Library stops for verification before a world start and during a public export',()=>checkExportAccess(false));
+ await check('Library rejects an HTTP 302 on the first export without retrying or saving',()=>checkExportAccess(true));
  await check('Library rejects interrupted rankings before publishing totals',async()=>{
   const defects={notice:/Unsupported ranking row/i,empty:{code:'INCOMPLETE_RANKING'},'tied successor':{code:'INCOMPLETE_RANKING'},'invalid offset':/Invalid ranking navigation offset/i,'rank gap':/ranking.*(gap|position)/i};
   for(const [defect,message] of Object.entries(defects)){
@@ -788,6 +802,44 @@ async function main(){
   return {syntheticWorld:'synthetic-world.invalid',htmlParser:'one jsdom DOMParser for all responses',players:rows.length,recordPages:402,pagesPerCategory:134,rowsPerPage:25,actualRequestAttempts:starts.length,distinctRequestedOffsets,nativeOrderPerCategory:true,beyondEndProbeRequests,minStartSpacingMs,peakBodyInclusiveRequests:peak,virtualElapsedMs:sim.clock(),bodyLatencyMs:1200,requestedDelayMs:delay,requestedConcurrency:concurrency,fasterOptionsClamped:true,sourceCounts:last.categoryProgress};
  });
  // Check the interactions on the frozen script with normal panel storage.
+ await check('Library rechecks shared scores against the newest Full despite a later Quick in the selected mode',async()=>{
+  const {window:w}=new JSDOM('<div id="content_value"></div>',{url:base});
+  const action=name=>w.document.querySelector('[data-action="'+name+'"]');
+  try{
+   w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={player:{id:1}};
+   const cache=source.createRankingCache(w),sim=scheduler(),offsets=[];
+   const hour=3600000,selectedAt=Date.now()-5*hour,otherMode={includeVillages:false};
+   const records=Array.from({length:75},(_,i)=>({
+    id:String(i+1),name:'Player '+(i+1),scavenge:99-i,loot:99-i,total:198-2*i,
+    villages:0,scavengeDate:'yesterday',lootDate:'yesterday',villagesDate:'—'
+   }));
+   const selected=records.map(row=>({...row,villages:1,villagesDate:'yesterday'}));
+   Object.assign(selected[74],{scavenge:0,total:25,scavengeDate:'—'});
+   await cache.write(base,selected,selectedAt,{complete:true});
+   await cache.write(base,records,selectedAt+2*hour,{...otherMode,complete:true});
+   const scores=selected.map(({id})=>({id,points:100,oda:null,odd:null,ods:null,odTotal:null}));
+   await cache.writeQuick(base,scores,selectedAt+3*hour,{includeVillages:true,fullLoadedAt:selectedAt});
+   const other=await cache.read(base,otherMode);
+   w.fetch=async url=>{
+    const params=new URL(url).searchParams,type=params.get('type'),offset=Number(params.get('offset'));
+    if(!type)return singlePlayerResponse(url);
+    const short=type==='scavenge'&&offset===50&&!offsets.includes(50);
+    if(type==='scavenge')offsets.push(offset);
+    return {ok:true,status:200,url,text:async()=>smallRanking(type,offset,short?24:25,offset<50?offset+25:null)};
+   };
+   source.mount(w,cache,options=>sim.drive(source.loadRankings({...options,clock:sim.clock,wait:sim.wait,parseHTML})));
+   await until(()=>!action('refresh').hidden&&!action('refresh').disabled);
+   await action('refresh').onclick();
+   assert.deepEqual(offsets,[0,25,50,50]);
+   const saved=await cache.read(base),player=saved.rows.find(row=>row.id==='75');
+   assert.equal(player.scavenge,25);
+   assert.equal(player.total,50);
+   assert.equal(saved.previous.loadedAt,selectedAt);
+   assert.equal(saved.previous.rows.find(row=>row.id==='75').scavenge,0);
+   assert.deepEqual(await cache.read(base,otherMode),other);
+   return {sharedFullOffsets:offsets,recoveredTotal:player.total,selectedHistoryPreserved:true,otherModeUnchanged:true};
+  }finally{action('close')?.click();w.close();}
+ });
  await check('Library checks newer shared records across Villages settings before displaying partial results',async()=>{
   const {window:w}=new JSDOM('<div id="content_value"></div>',{url:base});
   const action=name=>w.document.querySelector('[data-action="'+name+'"]');

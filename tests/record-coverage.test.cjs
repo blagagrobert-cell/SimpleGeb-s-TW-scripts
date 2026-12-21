@@ -18,17 +18,32 @@ function page(type,offset,players,next=null){
         '<th>x</th>'.repeat(5)+'</tr>'+rows+'</table><table><tr><td>'+link+'</td></tr></table>';
 }
 
-async function full(t,source,ranking,{failReads=0,includeVillages=true,seedVillages=includeVillages,missedUpdate=false}={}){
+async function full(t,source,ranking,{
+    failReads=0,includeVillages=true,seedVillages=includeVillages,missedUpdate=false,
+    initialRows,newerOtherMode,quickAfterBoth=false,interruptRead
+}={}){
     const {window:w}=new JSDOM('<div id="content_value"></div>',{url});
     w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={player:{id:6}};
     const cache=source.createRankingCache(w),gate=source.createWorldRefreshGate(w);
     const seed=missedUpdate?ids.slice(0,-1):ids;
-    const initial=seed.map(record);
-    if(!seedVillages)for(const row of initial){row.villages=0;row.villagesDate='—';}
-    await cache.write(url,initial,Date.now()-3*hour,{complete:true,includeVillages:seedVillages});
+    const initial=initialRows??seed.map(record);
+    const seedFull=async(rows,mode,loadedAt)=>{
+        if(!mode)for(const row of rows){row.villages=0;row.villagesDate='—';}
+        await cache.write(url,rows,loadedAt,{complete:true,includeVillages:mode});
+    };
+    const fullLoadedAt=Date.now()-5*hour;
+    await seedFull(initial,seedVillages,fullLoadedAt);
+    if(newerOtherMode)await seedFull(newerOtherMode,!seedVillages,fullLoadedAt+2*hour);
+    if(quickAfterBoth){
+        const scores=initial.map(({id})=>({id,points:123,oda:null,odd:null,ods:null,odTotal:null}));
+        await cache.writeQuick(url,scores,fullLoadedAt+3*hour,{includeVillages:seedVillages,fullLoadedAt});
+    }
     const read=cache.read.bind(cache);
     let reads=0,clock=0;
-    cache.read=(...args)=>++reads<=failReads?Promise.reject(Error('Ranking cache read timed out.')):read(...args);
+    cache.read=(base,options)=>{
+        if(options.includeVillages===seedVillages&&++reads<=failReads)throw Error('Ranking cache read timed out.');
+        return read(base,options);
+    };
     w.performance.now=()=>clock;
     const offsets=[],exports=[];
     w.fetch=async target=>{
@@ -54,7 +69,17 @@ async function full(t,source,ranking,{failReads=0,includeVillages=true,seedVilla
     // A second tab saved a newer Full while this panel missed its notification.
     if(missedUpdate)await source.createRankingCache(w).write(url,ids.map(record),Date.now()-2*hour,{complete:true});
     const before=await read(url,{includeVillages:seedVillages});
+    const other=newerOtherMode&&await read(url,{includeVillages:!seedVillages});
+    if(interruptRead){
+        const normal=cache.read;
+        cache.read=async(base,options)=>{
+            if(interruptRead==='cancel')action('cancel').click();
+            if(interruptRead==='failure'&&!options.includeVillages)throw Error('Local read failed');
+            return normal(base,options);
+        };
+    }
     await button.onclick();
+    if(other)assert.deepEqual(await read(url,{includeVillages:!seedVillages}),other,'the other mode stays untouched');
     const {quick,...saved}=await read(url,{includeVillages})||{};
     const originalMode=await read(url,{includeVillages:seedVillages});
     const status=w.document.querySelector('[data-role=status-copy]').textContent;
@@ -69,6 +94,51 @@ function preserved(result){
     assert.ok(result.deadline>Date.now());
 }
 for(const [name,source] of [['development',development],['Library',library]]){
+    test(name+' stops before claiming the hour if the other mode cannot be checked',async t=>{
+        const result=await full(t,source,type=>page(type,0,ids),{interruptRead:'failure'});
+        assert.deepEqual(result.offsets,[]);
+        assert.deepEqual(result.exports,[]);
+        assert.equal(result.deadline,0);
+        assert.deepEqual(result.saved,result.before);
+        assert.match(result.status,/no hourly refresh used/i);
+    });
+    test(name+' ends the progress message after cancelling the local ranking check',async t=>{
+        const result=await full(t,source,type=>page(type,0,ids),{interruptRead:'cancel'});
+        assert.match(result.status,/cancelled/i);
+        assert.doesNotMatch(result.status,/Checking saved rankings|· Refreshing/);
+        assert.equal(result.deadline,0);
+        assert.deepEqual(result.offsets,[]);
+        assert.deepEqual(result.saved,result.before);
+    });
+    test(name+' rechecks a 24/25 last page against the newer Villages-off Full even after a Villages-on Quick',async t=>{
+        const players=Array.from({length:75},(_,i)=>i+1),initialRows=players.map(record);
+        Object.assign(initialRows[74],{scavenge:0,scavengeDate:'—',total:25});
+        const result=await full(t,source,(type,offset,seen)=>{
+            const short=type==='scavenge'&&offset===50&&seen.length===3;
+            return page(type,offset,players.slice(offset,offset+(short?24:25)),offset<50?offset+25:null);
+        },{initialRows,newerOtherMode:players.map(record),quickAfterBoth:true});
+        assert.deepEqual(result.offsets,[0,25,50,50]);
+        const player=result.saved.rows.find(row=>row.id==='75');
+        assert.equal(player.scavenge,25);
+        assert.equal(player.total,50);
+        assert.equal(result.saved.previous.loadedAt,result.before.loadedAt);
+        assert.equal(result.saved.previous.includeVillages,true);
+        assert.equal(result.saved.previous.rows.find(row=>row.id==='75').scavenge,0);
+    });
+    test(name+' catches a missing plunder ID from the newer Villages-on Full and runs Quick only for Villages off',async t=>{
+        const initialRows=ids.map(record);
+        Object.assign(initialRows[8],{loot:0,lootDate:'—',total:91});
+        const result=await full(t,source,type=>page(type,0,type==='loot_res'?[1,2,3,4,5,6,7,8,10]:ids),
+            {includeVillages:false,initialRows,newerOtherMode:ids.map(record)});
+        preserved(result);
+        assert.equal(result.saved.includeVillages,false);
+    });
+    test(name+' still checks village records from the selected Full when Villages off has newer resources',async t=>{
+        const result=await full(t,source,type=>page(type,0,type==='loot_vil'?[1,2,3,4,5,6,7,8,10]:ids),
+            {newerOtherMode:ids.map(record)});
+        preserved(result);
+        assert.equal(result.saved.rows.find(row=>row.id==='9').villages,91);
+    });
     test(name+' protects a newer Full after a missed tab notification',async t=>{
         const result=await full(t,source,type=>page(type,0,type==='scavenge'?[1,2,3,4,5,6,7,8,10]:ids),{missedUpdate:true});
         preserved(result);

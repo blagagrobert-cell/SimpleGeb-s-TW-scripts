@@ -15,12 +15,13 @@ const verification='<div id="bot_check">Verification</div>';
 const login='<form id="login_form"><input type="password"></form>';
 function page(type){
     return '<select><option selected value="'+type+'"></option></select>'+
-        '<table id="in_a_day_ranking_table"><tr>'+'<th>x</th>'.repeat(5)+'</tr>'+
+        '<p>My score: <b>10</b></p><table id="in_a_day_ranking_table"><tr>'+'<th>x</th>'.repeat(5)+'</tr>'+
         '<tr><td>1</td><td><a href="?screen=info_player&id=1">Player</a></td><td></td>'+
-        '<td>50</td><td>today</td></tr></table><table><tr><td></td></tr></table>';
+        '<td>50</td><td>today</td></tr></table><table><tr><td></td></tr></table>'+
+        '<span id="serverDate">14/12/2026</span><span id="serverTime">15:00:00</span>';
 }
 
-async function setup(t,source,exportResponse){
+async function setup(t,source,inspectResponse){
     const {window:w}=new JSDOM('<div id="content_value"></div>',{url});
     const action=name=>w.document.querySelector('[data-action="'+name+'"]');
     const role=name=>w.document.querySelector('[data-role="'+name+'"]');
@@ -33,16 +34,17 @@ async function setup(t,source,exportResponse){
     const before=await cache.read(url),calls=[];
     let time=0;
     w.performance.now=()=>time;
-    w.fetch=async target=>{
+    w.fetch=async (target,init)=>{
         const {pathname,searchParams}=new URL(target);
         calls.push(pathname);time+=350;
         const text=pathname==='/game.php'?page(searchParams.get('type')):pathname==='/map/player.txt'?'1,P,0,1,152,1':
             pathname==='/map/village.txt'?'1,Town,501,502,1,152,1':'1,1,85';
         const response={ok:true,status:200,url:target,text:async()=>text};
-        if(pathname!=='/game.php')exportResponse?.(response,pathname,w.document);
+        inspectResponse?.(response,pathname,w.document,init);
         return response;
     };
-    source.mount(w,cache,opts=>source.loadRankings({...opts,...requestClock()}));
+    source.mount(w,cache,opts=>source.loadRankings({...opts,...requestClock()}),
+        opts=>source.loadPersonalToday({...opts,...requestClock()}));
     for(let i=0;i<200&&action('quick-refresh').disabled;i++)await new Promise(r=>setImmediate(r));
     assert.equal(action('quick-refresh').disabled,false);
     return {action,role,calls,cache,before,gate,document:w.document};
@@ -93,6 +95,39 @@ for(const [edition,source] of [['development',development],['Library',library]])
             assert.equal(action(which).disabled,false);
             await action(which).onclick();
             assert.ok(calls.length>0);
+            assert.ok((await gate.read()).nextAllowedAt>Date.now());
+        });
+    }
+    for(const [where,redirect] of [
+        ['scavenge',{ok:false,status:302}],
+        ['loot_vil',{ok:false,status:0,type:'opaqueredirect',url:''}],
+        ['/map/player.txt',{ok:false,status:0,type:'opaqueredirect',url:''}],
+        ['/map/kill_att.txt',{redirected:true}],
+        ['/map/kill_def.txt',{url:new URL('/login',url).href}]
+    ]){
+        test(edition+' stops Full on a redirect at '+where+' without continuing to other exports',async t=>{
+            const options=[];
+            const {action,role,calls,cache,before,gate,document}=await setup(t,source,(response,path,_doc,init)=>{
+                const stage=path==='/game.php'?new URL(response.url).searchParams.get('type'):path;
+                if(stage!==where)return;
+                options.push(init.redirect);
+                // Fetch in error mode exposes a redirect as a generic network failure.
+                if(init.redirect==='error'&&redirect.type==='opaqueredirect')throw new TypeError('Fetch failed');
+                Object.assign(response,redirect);
+            });
+            if(where==='loot_vil'){
+                // This is the optional personal page after the two resource rankings.
+                document.querySelector('[data-field=include-villages]').click();
+                for(let i=0;i<200&&action('refresh').disabled;i++)await new Promise(r=>setImmediate(r));
+                assert.equal(action('refresh').disabled,false);
+            }
+            await action('refresh').onclick();
+            const files=['/map/player.txt','/map/kill_att.txt','/map/kill_def.txt'];
+            assert.deepEqual(calls.filter(path=>path!=='/game.php'),files.slice(0,files.indexOf(where)+1));
+            assert.deepEqual(options,['manual']);
+            assert.match(role('refresh-warning').textContent,/login|verification|denied/i);
+            assert.deepEqual(await cache.read(url),before);
+            assert.ok(!await cache.read(url,{includeVillages:false}));
             assert.ok((await gate.read()).nextAllowedAt>Date.now());
         });
     }

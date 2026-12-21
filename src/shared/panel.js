@@ -1468,6 +1468,16 @@
             }
         };
         todayRefresh.onclick=startToday;
+        async function resourceReference(includeVillages,signal){
+            if(!lastComplete||lastComplete.includeVillages!==includeVillages)return lastComplete?.fullRows;
+            // Keep the selected ranking on screen. Only shared resource coverage
+            // can come from the other setting, including a newer unsaved Full.
+            const local=unsavedRankings.get(!includeVillages);
+            const fullAfter=Math.max(lastComplete.loadedAt,local?.loadedAt??0);
+            const other=await cache.read(currentURL,{includeVillages:!includeVillages,fullAfter,signal});
+            if(other?.loadedAt>fullAfter)return other.rows;
+            return local?.loadedAt>lastComplete.loadedAt?local.rows:lastComplete.fullRows;
+        }
         const startLoad=async()=>{
             if(isBusy()||worldBlocked()||!panel.isConnected||!approved('full'))return;
             if(model?.partial&&lastComplete)install(lastComplete);
@@ -1482,23 +1492,25 @@
                 const signal=runController.signal;
                 if(needsPanelPace())await waitForPanelPace(signal);
                 const url=worldPage(signal);
+                let previousResources;
                 // A tab can miss a notification while suspended. Reconcile
                 // with storage before committing the hourly start.
                 if(EDITION.worldRefreshInterval){
                     progressText='Checking saved rankings.';updateStatus();
                     await restoreCached(false,true,null,runController);
+                    aborted(signal);
                     if(!active())return;
                     if(rankingReadError)throw new Error('Could not verify the saved ranking. No hourly refresh used');
+                    try{previousResources=await resourceReference(runIncludeVillages,signal);}
+                    catch(error){throw new Error('Could not verify the saved resource records. No hourly refresh used',{cause:error});}
+                    aborted(signal);
+                    if(!active())return;
                     refreshing=Boolean(lastComplete);
                     await claimWorldRefresh(signal,'full');
                 }
                 if(!lastComplete){model=null;render();snapshotInfo.hidden=true;}
-                // Only the two resource rankings are shared across modes. Use
-                // those observations to detect gaps, never as comparison history.
-                const previousRows=lastComplete&&lastComplete.includeVillages!==runIncludeVillages
-                    ?lastComplete.fullRows.map(({id,scavenge,loot})=>({id,scavenge,loot}))
-                    :lastComplete?.fullRows;
-                const options={url,allowPartial:true,previousRows,includeVillages:runIncludeVillages,delay:requestDelay,concurrency:requestMaximum,fetch:sharedFetch,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,onFirstPage:({type,document:sourceDocument})=>{
+                const previousRows=lastComplete?.includeVillages===runIncludeVillages?lastComplete.fullRows:undefined;
+                const options={url,allowPartial:true,previousRows,previousResources,includeVillages:runIncludeVillages,delay:requestDelay,concurrency:requestMaximum,fetch:sharedFetch,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,onFirstPage:({type,document:sourceDocument})=>{
                     if(!active()||todayEpoch!==todayToken||todayFailed||!TYPES.includes(type)||!checkTodayContext())return;
                     try{todayValues.set(type,parsePersonalToday(sourceDocument,type));todayEnabled=true;updateToday();if(todayValues.size===TYPES.length)setToday('ready',pairPersonalToday(todayValues));}
                     catch(error){todayFailed=true;setToday('unavailable',null,error.message);}
@@ -1662,14 +1674,14 @@
             }
             restoring=true;updateActions();
             try {
-                let saved=await cache.read(currentURL,{includeVillages:requested});
+                let saved=await cache.read(currentURL,{includeVillages:requested,signal:owner?.signal});
                 if(!current())return;
                 // The selected mode can be an empty preference for the next Full
                 // Refresh. Continue synchronizing the ranking still on screen.
                 const fallback=lastComplete?.includeVillages??!requested;
                 if(!cleanup&&(startup||fromTab)&&!saved&&!unsavedRankings.has(requested)&&requested!==fallback){
                     requested=fallback;
-                    saved=await cache.read(currentURL,{includeVillages:requested});
+                    saved=await cache.read(currentURL,{includeVillages:requested,signal:owner?.signal});
                     if(!current())return;
                 }
                 if(rankingReadError&&cacheNotice.textContent===rankingReadError)notice(lastComplete?.saveNotice||'');

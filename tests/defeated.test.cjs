@@ -32,7 +32,7 @@ for(const [name,api] of Object.entries({development,library})){
    const scores=await api.loadDefeated({field,url,fetch:async(target,options)=>{
     calls.push(target);
     assert.equal(target,url);
-    assert.equal(options.credentials,'same-origin');assert.equal(options.cache,'no-store');assert.equal(options.redirect,'error');
+    assert.equal(options.credentials,'same-origin');assert.equal(options.cache,'no-store');assert.equal(options.redirect,'manual');
     return response(target);
    }});
    assert.equal(scores.get('56'),68592);

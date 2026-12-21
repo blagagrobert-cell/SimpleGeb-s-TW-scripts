@@ -1,4 +1,4 @@
-/* Simple Geb — Tribal Chronicle v0.14.12
+/* Simple Geb — Tribal Chronicle v0.14.13
  * UNAPPROVED Script Library acceptance candidate.
  * Same-origin game reads cover rankings, personal scores and public map exports.
  * At least 300 ms between starts, up to 3 concurrent requests. Limits pending review.
@@ -8,7 +8,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.14.12';
+    const VERSION='0.14.13';
     const EDITION=Object.freeze({"maximumConcurrency":3,"minimumDelay":300,"settingsNamespace":"sg-combined-records:library-settings:v1","worldRefreshInterval":3600000});
     // Source: src/library/panel-controls.js
     function prepareExistingPanel(window,existing){existing.scrollIntoView?.();return false;}
@@ -342,6 +342,15 @@
             }
         };
     }
+    // Manual mode never follows a redirect. Browsers expose an opaque
+    // response, while other Fetch implementations may return the 3xx status.
+    // Treat either as an access stop before optional reads or network retries.
+    function checkGameDestination(response,expected){
+        if(response.type==='opaqueredirect'||response.redirected||response.status>=300&&response.status<400||
+            response.url&&response.url!==expected){
+            throw Object.assign(new Error('Unexpected game redirect. Check for login or verification.'),{code:'ACCESS_DENIED'});
+        }
+    }
     function partialRankingResponse(response) {
         return response.status===206 || response.headers?.get?.('content-range')!=null;
     }
@@ -384,10 +393,11 @@
         // Counts flag short endings. Player IDs catch gaps even at equal counts.
         const states=TYPES.filter(type=>includeVillages||type!=='loot_vil').map(type=>{
             const field=RECORD_FIELDS[type];
-            const previousCount=options.previousRows
-                ?options.previousRows.reduce((n,row)=>n+(row[field]>0?1:0),0)
+            const previous=type==='loot_vil'?options.previousRows:options.previousResources??options.previousRows;
+            const previousCount=previous
+                ?previous.reduce((n,row)=>n+(row[field]>0?1:0),0)
                 :options.previousCounts?.[type]??0;
-            return {type,field,previousCount,players:new Set(),total:null,pageSize:null,
+            return {type,field,previous,previousCount,players:new Set(),total:null,pageSize:null,
                 shortPageRechecked:false,previewRows:new Map(),done:false,pages:0};
         });
         const overallTotal=()=>states.every(state=>state.total !== null) ? states.reduce((sum,state)=>sum+state.total,0) : null;
@@ -470,17 +480,17 @@
                     activeRequests++;slot=true;
                     request=rankingAttempt(runSignal,signal);
                     markStart();requests++;
-                    try{responsePromise=Promise.resolve(fetchPage(next,{credentials:'same-origin',signal:request.signal,redirect:'error'},markStart));}catch(error){responsePromise=Promise.reject(error);}
+                    try{responsePromise=Promise.resolve(fetchPage(next,{credentials:'same-origin',signal:request.signal,redirect:'manual'},markStart));}catch(error){responsePromise=Promise.reject(error);}
                     responsePromise.catch(()=>{});
                 });
                 response=await responsePromise;
+                checkGameDestination(response,next);
                 if(!response.ok) throw responseFailure(response,'Ranking');
                 if(partialRankingResponse(response)){
                     const error=new Error(`Incomplete ranking response [category=${state.type}; requested offset=${offset}].`);
                     error.code='PARTIAL_RANKING';error.httpStatus=response.status;
                     throw error;
                 }
-                if(response.url){let origin;try{origin=new URL(response.url).origin;}catch{throw new Error('Unexpected ranking redirect.');}if(origin!==new URL(url).origin)throw new Error('Unexpected ranking redirect.');}
                 html=await response.text();
             } catch(error) {
                 retry=(runSignal.aborted||ticket.recheck)?null:recoveryDelay(error,attempt,request?.timedOut);
@@ -716,10 +726,11 @@
             const affected=states.filter(state=>state.gap);
             // A gap in one category can coincide with a player shifting off a
             // page in another. Record only the affected IDs, never old scores.
-            for(const prior of options.previousRows||[]){
-                if(!states.some(state=>state.players.has(prior.id)))continue;
-                for(const state of states){
-                    if(state.gap||!(prior[state.field]>0)||state.players.has(prior.id))continue;
+            for(const state of states){
+                if(state.gap)continue;
+                for(const prior of state.previous||[]){
+                    if(!(prior[state.field]>0)||state.players.has(prior.id))continue;
+                    if(!states.some(other=>other.players.has(prior.id)))continue;
                     if(!affected.length)throw incompleteRanking('A previously listed '+CATEGORY_NAMES[state.type]+' record is missing for a player still in the rankings.');
                     (state.missingPlayers??=new Set()).add(prior.id);
                 }
@@ -1232,8 +1243,14 @@
                     };
                 });
             },
-            async read(base,{includeVillages=true}={}) {
-                return access(base,includeVillages,'readonly',undefined,({snapshot,world,key,entries,get,done})=>{
+            async read(base,{includeVillages=true,signal,fullAfter}={}) {
+                return access(base,includeVillages,'readonly',signal,({snapshot,world,key,entries,get,done})=>{
+                    // A coverage check only needs a more recent Full. Skip
+                    // profile URLs, comparisons and Quick statistics for it.
+                    if(fullAfter!==undefined){
+                        if(!(snapshot?.loadedAt>fullAfter))return done(null);
+                        return done(normalizedSnapshot(snapshot,null,world,includeVillages)??null);
+                    }
                     const current=normalizedSnapshot(snapshot,base,world,includeVillages);
                     if(!current)return done(null);
                     const previous=normalizedSnapshot(snapshot.previous,base,world,includeVillages);
@@ -1642,6 +1659,7 @@
         const jobs=TYPES.filter(type=>!values.has(type)).map(async type=>{
             let html,notBefore=0;
             try{
+                const next=gameURL(url,{screen:'ranking',mode:'in_a_day',type,offset:0});
                 for(let attempt=0;;attempt++){
                 let request,responsePromise,response,retry=null;
                 const start=startGate.then(async()=>{
@@ -1649,18 +1667,17 @@
                     while(true){const remaining=Math.max(lastStartedAt===null?0:delay-(clock()-lastStartedAt),cooldownUntil-clock(),notBefore-clock());if(remaining<=0)break;await wait(remaining,runSignal);aborted(runSignal);}
                     aborted(runSignal);
                     request=rankingAttempt(runSignal,signal);
-                    const next=gameURL(url,{screen:'ranking',mode:'in_a_day',type,offset:0});
                     markStart();
-                    try{responsePromise=Promise.resolve(fetchPage(next,{credentials:'same-origin',redirect:'error',cache:'no-store',signal:request.signal},markStart));}catch(error){responsePromise=Promise.reject(error);}
+                    try{responsePromise=Promise.resolve(fetchPage(next,{credentials:'same-origin',redirect:'manual',cache:'no-store',signal:request.signal},markStart));}catch(error){responsePromise=Promise.reject(error);}
                     responsePromise.catch(()=>{});
                 });
                 startGate=start;
                 try{
                     await start;
                     response=await responsePromise;
+                    checkGameDestination(response,next);
                     if(!response.ok)throw responseFailure(response,'Today');
                     if(partialRankingResponse(response))throw new Error('Today values unavailable: partial ranking response.');
-                    if(response.url){let origin;try{origin=new URL(response.url).origin;}catch{throw new Error('Unexpected today ranking redirect.');}if(origin!==new URL(url).origin)throw new Error('Unexpected today ranking redirect.');}
                     html=await response.text();
                 }catch(error){
                     retry=runSignal.aborted?null:recoveryDelay(error,attempt,request?.timedOut);
@@ -1799,13 +1816,14 @@
         // Stop the whole collection before optional statistics can skip past it.
         const accessPage=()=>Object.assign(new Error('Received a page instead of game data. Check for login or verification.'),{code:'ACCESS_DENIED'});
         const read=async()=>{
-            const response=await receive(()=>fetch(target.href,{credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal}));
+            const response=await receive(()=>fetch(target.href,{credentials:'same-origin',cache:'no-store',redirect:'manual',signal:controller.signal}));
             let text='';
             try{
                 continentAborted(controller.signal);
+                checkGameDestination(response,target.href);
                 if(requestsPaused(response)||response.status>=400)throw responseFailure(response,'Map export');
                 if(response.status===200&&/html/i.test(response.headers?.get('content-type')||''))throw accessPage();
-                if(!response.ok || response.status!==200 || response.headers?.get('content-range')!=null || response.redirected || !response.url || new URL(response.url).href!==target.href)throw new Error('Invalid map export response.');
+                if(!response.ok || response.status!==200 || response.headers?.get('content-range')!=null || !response.url)throw new Error('Invalid map export response.');
                 const length=response.headers?.get('content-length');
                 if(length && (!/^\d+$/.test(length) || Number(length)>continentMaximumBytes)) throw new Error('Map export is too large.');
                 if(response.body?.getReader) {
@@ -6513,6 +6531,16 @@ ${scope} [data-sign=loss] { color:#982d21; }
             }
         };
         todayRefresh.onclick=startToday;
+        async function resourceReference(includeVillages,signal){
+            if(!lastComplete||lastComplete.includeVillages!==includeVillages)return lastComplete?.fullRows;
+            // Keep the selected ranking on screen. Only shared resource coverage
+            // can come from the other setting, including a newer unsaved Full.
+            const local=unsavedRankings.get(!includeVillages);
+            const fullAfter=Math.max(lastComplete.loadedAt,local?.loadedAt??0);
+            const other=await cache.read(currentURL,{includeVillages:!includeVillages,fullAfter,signal});
+            if(other?.loadedAt>fullAfter)return other.rows;
+            return local?.loadedAt>lastComplete.loadedAt?local.rows:lastComplete.fullRows;
+        }
         const startLoad=async()=>{
             if(isBusy()||worldBlocked()||!panel.isConnected||!approved('full'))return;
             if(model?.partial&&lastComplete)install(lastComplete);
@@ -6527,23 +6555,25 @@ ${scope} [data-sign=loss] { color:#982d21; }
                 const signal=runController.signal;
                 if(needsPanelPace())await waitForPanelPace(signal);
                 const url=worldPage(signal);
+                let previousResources;
                 // A tab can miss a notification while suspended. Reconcile
                 // with storage before committing the hourly start.
                 if(EDITION.worldRefreshInterval){
                     progressText='Checking saved rankings.';updateStatus();
                     await restoreCached(false,true,null,runController);
+                    aborted(signal);
                     if(!active())return;
                     if(rankingReadError)throw new Error('Could not verify the saved ranking. No hourly refresh used');
+                    try{previousResources=await resourceReference(runIncludeVillages,signal);}
+                    catch(error){throw new Error('Could not verify the saved resource records. No hourly refresh used',{cause:error});}
+                    aborted(signal);
+                    if(!active())return;
                     refreshing=Boolean(lastComplete);
                     await claimWorldRefresh(signal,'full');
                 }
                 if(!lastComplete){model=null;render();snapshotInfo.hidden=true;}
-                // Only the two resource rankings are shared across modes. Use
-                // those observations to detect gaps, never as comparison history.
-                const previousRows=lastComplete&&lastComplete.includeVillages!==runIncludeVillages
-                    ?lastComplete.fullRows.map(({id,scavenge,loot})=>({id,scavenge,loot}))
-                    :lastComplete?.fullRows;
-                const options={url,allowPartial:true,previousRows,includeVillages:runIncludeVillages,delay:requestDelay,concurrency:requestMaximum,fetch:sharedFetch,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,onFirstPage:({type,document:sourceDocument})=>{
+                const previousRows=lastComplete?.includeVillages===runIncludeVillages?lastComplete.fullRows:undefined;
+                const options={url,allowPartial:true,previousRows,previousResources,includeVillages:runIncludeVillages,delay:requestDelay,concurrency:requestMaximum,fetch:sharedFetch,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,onFirstPage:({type,document:sourceDocument})=>{
                     if(!active()||todayEpoch!==todayToken||todayFailed||!TYPES.includes(type)||!checkTodayContext())return;
                     try{todayValues.set(type,parsePersonalToday(sourceDocument,type));todayEnabled=true;updateToday();if(todayValues.size===TYPES.length)setToday('ready',pairPersonalToday(todayValues));}
                     catch(error){todayFailed=true;setToday('unavailable',null,error.message);}
@@ -6707,14 +6737,14 @@ ${scope} [data-sign=loss] { color:#982d21; }
             }
             restoring=true;updateActions();
             try {
-                let saved=await cache.read(currentURL,{includeVillages:requested});
+                let saved=await cache.read(currentURL,{includeVillages:requested,signal:owner?.signal});
                 if(!current())return;
                 // The selected mode can be an empty preference for the next Full
                 // Refresh. Continue synchronizing the ranking still on screen.
                 const fallback=lastComplete?.includeVillages??!requested;
                 if(!cleanup&&(startup||fromTab)&&!saved&&!unsavedRankings.has(requested)&&requested!==fallback){
                     requested=fallback;
-                    saved=await cache.read(currentURL,{includeVillages:requested});
+                    saved=await cache.read(currentURL,{includeVillages:requested,signal:owner?.signal});
                     if(!current())return;
                 }
                 if(rankingReadError&&cacheNotice.textContent===rankingReadError)notice(lastComplete?.saveNotice||'');

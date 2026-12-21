@@ -550,3 +550,11 @@ The submission packet identifies the exact Library file and its offline results.
 Use two tabs sharing local storage. Withhold an update notice, then confirm that the next full collection checks the latest saved ranking. Switch village-count settings with only one ranking saved. Check shared resource coverage and verify that comparisons and Quick Refresh stay in the selected mode.
 
 In a partial view, omit a previously positive score from a second category. Verify the missing value and minimum combined total. During an eligible Quick fallback, check the first export against a parallel ranking request’s HTTP 429 retry delay. These are offline checks.
+
+## v0.14.13 refresh regression checks
+
+Cancel while the panel checks the saved ranking. The progress message must clear and the hourly allowance must remain available. A failed lookup of the other setting must also stop the refresh before the first game request.
+
+Seed both **Villages** settings with different Full times. Give the older Full a newer Quick reading. Omit a previously positive resource score from the next collection while keeping the player in another category. Verify the newest Full protects the shared record and the selected setting still controls village coverage, history and Quick eligibility.
+
+Simulate redirects on ranking pages, **Refresh today**, the personal village supplement with **Villages** off and public exports. Check that collection stops without following or retrying the request. Verify the committed hourly deadline and any data already saved. These are offline checks.

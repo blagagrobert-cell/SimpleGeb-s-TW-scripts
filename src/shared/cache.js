@@ -485,8 +485,14 @@
                     };
                 });
             },
-            async read(base,{includeVillages=true}={}) {
-                return access(base,includeVillages,'readonly',undefined,({snapshot,world,key,entries,get,done})=>{
+            async read(base,{includeVillages=true,signal,fullAfter}={}) {
+                return access(base,includeVillages,'readonly',signal,({snapshot,world,key,entries,get,done})=>{
+                    // A coverage check only needs a more recent Full. Skip
+                    // profile URLs, comparisons and Quick statistics for it.
+                    if(fullAfter!==undefined){
+                        if(!(snapshot?.loadedAt>fullAfter))return done(null);
+                        return done(normalizedSnapshot(snapshot,null,world,includeVillages)??null);
+                    }
                     const current=normalizedSnapshot(snapshot,base,world,includeVillages);
                     if(!current)return done(null);
                     const previous=normalizedSnapshot(snapshot.previous,base,world,includeVillages);

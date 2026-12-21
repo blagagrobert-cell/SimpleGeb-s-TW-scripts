@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.14.12 submission packet](docs/submissions/tribal-chronicle-v0.14.12/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
+The [v0.14.13 submission packet](docs/submissions/tribal-chronicle-v0.14.13/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
 
 ## Tribal Chronicle
 
@@ -48,7 +48,7 @@ javascript:(async function(){if(document.getElementById('sg-combined-records')){
 
 Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
 
-This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.14.12, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.14.13, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
 
 ### Quickbar installation and use
 
@@ -72,7 +72,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel header shows **Made by Simple Geb** beside the running version, for example **Tribal Chronicle v0.14.12**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
+The panel header shows **Made by Simple Geb** beside the running version, for example **Tribal Chronicle v0.14.13**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
 
 Use **Update** in the header to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -139,7 +139,7 @@ Both editions share one summary per game origin in `localStorage`. When a full s
 
 The panel gives separate freshness information for **records**, **statistics**, **map** and **Today**. Green means collected less than an hour ago, amber means one hour to under one day, red means at least a day, and grey indicates unavailable data. These ages describe collection times in this browser. A recent Quick Refresh does not mean someone’s resource record or tribe has been checked again. Public exports can lag the game or update at different times. Relative dates such as “yesterday” refer to the full ranking's collection time.
 
-Before every full collection, the panel checks the latest complete ranking in this browser. This protects records even if a tab missed an update from another tab. It keeps separate rankings for each world and **Villages** setting. If only the other setting has a saved ranking, the panel can display it on opening. Your choice for the next Full Refresh stays unchanged. Check **Villages on** or **Villages off** beside the load time to see which ranking is on screen.
+Before every full collection, the panel checks the latest complete rankings in this browser. This protects records even if a tab missed an update from another tab. It keeps separate rankings for each world and **Villages** setting. If only the other setting has a saved ranking, the panel can display it on opening. Your choice for the next Full Refresh stays unchanged. Check **Villages on** or **Villages off** beside the load time to see which ranking is on screen.
 
 Where supported, tabs share update notices through BroadcastChannel. An older collection that finishes late cannot overwrite newer saved rankings, statistics or map data. If a local ranking read fails, returning to the tab retries the lookup without contacting the game. If the panel cannot read the saved rankings before a full collection, it stops before using the hour. A tab can receive updates for the displayed ranking even when the selected setting has no data. If a save fails, the open panel keeps the newer result when you switch settings and return. The save warning follows the result it belongs to. Closing the panel discards unsaved results.
 
@@ -151,7 +151,7 @@ If both readings of an interior page show the same single gap and the surroundin
 
 If a listed player’s previous positive record disappears, the panel keeps the last complete ranking. A zero shown by the game is valid. Players who leave all rankings can drop off the list.
 
-If you switch **Villages** and have no complete ranking for that setting, the panel can check scavenging and plundering against the other setting. Village records, comparisons and Quick Refresh stay separate for each setting.
+To detect missing scavenging and plundering records, the panel uses the newest Full snapshot across both **Villages** settings. A later Quick Refresh only updates statistics and the map. Village records, comparison history and eligibility for Quick Refresh stay separate for each setting.
 
 If the ranking is incomplete, **Full Refresh** can still run **Quick Refresh** for the saved player list in the same **Villages** setting. It uses the original hourly start to update points, OD, tribe performance and the map. Only a verified full ranking can replace the resource records. Cancellation, access failures, server pauses and broken downloads stop collection. Settings shows the outcome even after reopening.
 
@@ -380,7 +380,9 @@ Switching **Villages** checks local storage without making requests. Quick Refre
 
 The extra check of a ranking page has one attempt. Other ranking and Today reads can retry temporary network errors, timeouts and HTTP 429/502/503/504 responses twice, after one and two seconds. Each attempt has 20 seconds, including cleanup of rejected responses. If cleanup stalls until the deadline, the panel reports the original error and stops the load. Cancel interrupts cleanup and retry waits. The same fixed request limits apply to retries. A server **Retry-After** delay over 60 seconds stops recovery.
 
-A login or verification page stops the collection, including on the extra personal village page when **Villages** is off. HTTP 401 and 403 also stop the collection, even on an optional score export. Check the game before retrying. An hourly refresh that already started still counts. Unexpected ranking response origins and malformed rankings stop the load. The last complete ranking stays available. If a public export loses its connection or times out, the panel can retry that file once during the same collection. It skips retries for HTTP errors and invalid data. A public export that returns HTTP 429 or a **Retry-After** header stops further downloads for that collection. Even an empty **Content-Range** header invalidates an export.
+A login or verification page, HTTP 401 or 403, or a redirect stops collection. This includes **Refresh today**, the extra personal village page when **Villages** is off, and public exports. The script never follows or retries a redirected game request. Check the game before retrying. An hourly refresh that already started still counts.
+
+Unexpected ranking response origins and malformed rankings stop the load. The last complete ranking stays available. If a public export loses its connection or times out, the panel can retry that file once during the same collection. It skips retries for HTTP errors and invalid data. A public export that returns HTTP 429 or a **Retry-After** header stops further downloads for that collection. Even an empty **Content-Range** header invalidates an export.
 
 The panel follows the game’s ranking links and ignores unrelated page actions and quickbar links. If a category previously had records and now opens empty, the panel checks the first page once more. A second empty result leaves the saved ranking intact.
 

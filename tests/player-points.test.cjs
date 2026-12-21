@@ -29,7 +29,7 @@ for(const [edition,api] of Object.entries({development,library})){
   let calls=0;
   const points=await api.loadPlayerPoints({url,fetch:async(target,options)=>{
    calls++;assert.equal(target,url);
-   assert.equal(options.credentials,'same-origin');assert.equal(options.cache,'no-store');assert.equal(options.redirect,'error');
+   assert.equal(options.credentials,'same-origin');assert.equal(options.cache,'no-store');assert.equal(options.redirect,'manual');
    return response();
   }});
   assert.equal(calls,1);assert.deepEqual([...points],[['12',45678],['9',0]]);

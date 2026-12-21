@@ -18,10 +18,11 @@
         // Counts flag short endings. Player IDs catch gaps even at equal counts.
         const states=TYPES.filter(type=>includeVillages||type!=='loot_vil').map(type=>{
             const field=RECORD_FIELDS[type];
-            const previousCount=options.previousRows
-                ?options.previousRows.reduce((n,row)=>n+(row[field]>0?1:0),0)
+            const previous=type==='loot_vil'?options.previousRows:options.previousResources??options.previousRows;
+            const previousCount=previous
+                ?previous.reduce((n,row)=>n+(row[field]>0?1:0),0)
                 :options.previousCounts?.[type]??0;
-            return {type,field,previousCount,players:new Set(),total:null,pageSize:null,
+            return {type,field,previous,previousCount,players:new Set(),total:null,pageSize:null,
                 shortPageRechecked:false,previewRows:new Map(),done:false,pages:0};
         });
         const overallTotal=()=>states.every(state=>state.total !== null) ? states.reduce((sum,state)=>sum+state.total,0) : null;
@@ -104,17 +105,17 @@
                     activeRequests++;slot=true;
                     request=rankingAttempt(runSignal,signal);
                     markStart();requests++;
-                    try{responsePromise=Promise.resolve(fetchPage(next,{credentials:'same-origin',signal:request.signal,redirect:'error'},markStart));}catch(error){responsePromise=Promise.reject(error);}
+                    try{responsePromise=Promise.resolve(fetchPage(next,{credentials:'same-origin',signal:request.signal,redirect:'manual'},markStart));}catch(error){responsePromise=Promise.reject(error);}
                     responsePromise.catch(()=>{});
                 });
                 response=await responsePromise;
+                checkGameDestination(response,next);
                 if(!response.ok) throw responseFailure(response,'Ranking');
                 if(partialRankingResponse(response)){
                     const error=new Error(`Incomplete ranking response [category=${state.type}; requested offset=${offset}].`);
                     error.code='PARTIAL_RANKING';error.httpStatus=response.status;
                     throw error;
                 }
-                if(response.url){let origin;try{origin=new URL(response.url).origin;}catch{throw new Error('Unexpected ranking redirect.');}if(origin!==new URL(url).origin)throw new Error('Unexpected ranking redirect.');}
                 html=await response.text();
             } catch(error) {
                 retry=(runSignal.aborted||ticket.recheck)?null:recoveryDelay(error,attempt,request?.timedOut);
@@ -350,10 +351,11 @@
             const affected=states.filter(state=>state.gap);
             // A gap in one category can coincide with a player shifting off a
             // page in another. Record only the affected IDs, never old scores.
-            for(const prior of options.previousRows||[]){
-                if(!states.some(state=>state.players.has(prior.id)))continue;
-                for(const state of states){
-                    if(state.gap||!(prior[state.field]>0)||state.players.has(prior.id))continue;
+            for(const state of states){
+                if(state.gap)continue;
+                for(const prior of state.previous||[]){
+                    if(!(prior[state.field]>0)||state.players.has(prior.id))continue;
+                    if(!states.some(other=>other.players.has(prior.id)))continue;
                     if(!affected.length)throw incompleteRanking('A previously listed '+CATEGORY_NAMES[state.type]+' record is missing for a player still in the rankings.');
                     (state.missingPlayers??=new Set()).add(prior.id);
                 }

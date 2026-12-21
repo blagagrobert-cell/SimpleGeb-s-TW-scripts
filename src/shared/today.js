@@ -248,6 +248,7 @@
         const jobs=TYPES.filter(type=>!values.has(type)).map(async type=>{
             let html,notBefore=0;
             try{
+                const next=gameURL(url,{screen:'ranking',mode:'in_a_day',type,offset:0});
                 for(let attempt=0;;attempt++){
                 let request,responsePromise,response,retry=null;
                 const start=startGate.then(async()=>{
@@ -255,18 +256,17 @@
                     while(true){const remaining=Math.max(lastStartedAt===null?0:delay-(clock()-lastStartedAt),cooldownUntil-clock(),notBefore-clock());if(remaining<=0)break;await wait(remaining,runSignal);aborted(runSignal);}
                     aborted(runSignal);
                     request=rankingAttempt(runSignal,signal);
-                    const next=gameURL(url,{screen:'ranking',mode:'in_a_day',type,offset:0});
                     markStart();
-                    try{responsePromise=Promise.resolve(fetchPage(next,{credentials:'same-origin',redirect:'error',cache:'no-store',signal:request.signal},markStart));}catch(error){responsePromise=Promise.reject(error);}
+                    try{responsePromise=Promise.resolve(fetchPage(next,{credentials:'same-origin',redirect:'manual',cache:'no-store',signal:request.signal},markStart));}catch(error){responsePromise=Promise.reject(error);}
                     responsePromise.catch(()=>{});
                 });
                 startGate=start;
                 try{
                     await start;
                     response=await responsePromise;
+                    checkGameDestination(response,next);
                     if(!response.ok)throw responseFailure(response,'Today');
                     if(partialRankingResponse(response))throw new Error('Today values unavailable: partial ranking response.');
-                    if(response.url){let origin;try{origin=new URL(response.url).origin;}catch{throw new Error('Unexpected today ranking redirect.');}if(origin!==new URL(url).origin)throw new Error('Unexpected today ranking redirect.');}
                     html=await response.text();
                 }catch(error){
                     retry=runSignal.aborted?null:recoveryDelay(error,attempt,request?.timedOut);
