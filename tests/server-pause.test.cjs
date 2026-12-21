@@ -245,3 +245,64 @@ test('server Date preserves short retries when the local clock is behind',async 
         }});
     assert.equal(starts[1],5000);
 });
+
+// A slow category is throttled just before a different category detects a
+// repeated player. The remaining requests belong to the same Full Refresh.
+async function throttleDuringFull(t,source,headers={}){
+    t.mock.method(Date,'now',()=>stamp);
+    let release,limitedAt,exportAt;
+    const pending=new Promise(resolve=>{release=resolve;});
+    const {open,calls,gate}=await fixture(t,source,async target=>{
+        const type=target.searchParams.get('type');
+        if(type==='scavenge'){
+            await pending;
+            limitedAt=performance.now();
+            return {status:429,ok:false,headers:new Headers(headers)};
+        }
+        if(!type){
+            exportAt??=performance.now();
+            return {status:403,ok:false};
+        }
+        let text=occupied(type);
+        if(type==='loot_res'){
+            if(!Number(target.searchParams.get('offset'))){
+                text=text.replace('<td></td></tr></table>','<td><a href="?screen=ranking&mode=in_a_day&type=loot_res&offset=1">Next</a></td></tr></table>');
+            }else{
+                release();
+                await new Promise(resolve=>setImmediate(resolve));
+                text=text.replace('<td>1</td>','<td>2</td>');
+            }
+        }
+        return {ok:true,status:200,url:target.href,text:async()=>text};
+    });
+    const panel=await open();
+    const job=action(panel,'refresh').onclick();
+    await pending;
+    return {panel,job,gate,calls,delay:()=>exportAt-limitedAt};
+}
+
+for(const [name,source] of [['development',development],['Library',library]]){
+    test(name+' Quick fallback honors an in-flight 429 without Retry-After',async t=>{
+        const {job,gate,calls,delay}=await throttleDuringFull(t,source);
+        await job;
+        assert.deepEqual(calls.map(target=>new URL(target).pathname),[...Array(4).fill('/game.php'),'/map/player.txt']);
+        assert.ok(delay()>=999,'Quick started '+Math.round(delay())+' ms after the 429');
+        assert.equal((await gate.read()).nextAllowedAt,stamp+3600000);
+    });
+}
+
+test('cancelling the 429 wait stops the Quick fallback before exports',async t=>{
+    const {panel,job,calls,gate}=await throttleDuringFull(t,development);
+    await until(()=>/Quick Refresh/.test(panel.querySelector('[role=status]').textContent));
+    action(panel,'cancel').click();
+    await job;
+    assert.equal(calls.length,4);
+    assert.equal((await gate.read()).nextAllowedAt,stamp+3600000);
+});
+
+test('a concurrent 429 with Retry-After leaves the server pause in control',async t=>{
+    const {panel,job,calls}=await throttleDuringFull(t,library,{'Retry-After':'5'});
+    await job;
+    assert.equal(calls.length,4);
+    assert.match(role(panel,'server-pause').textContent,/00:00:05/);
+});

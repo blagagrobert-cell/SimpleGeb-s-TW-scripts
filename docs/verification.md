@@ -544,3 +544,9 @@ Use a previously populated ranking in the same village-count mode. Simulate a sh
 Fail the initial local lookup and attempt a full collection. Verify recovery on a successful reread and no hourly start if the lookup fails again. While the browser can still cancel a pending hourly start, simulate an offline browser or a visible verification prompt. Check that the deadline stays unchanged. After the start commits, an interruption must preserve the new deadline.
 
 The submission packet identifies the exact Library file and its offline results. These checks do not establish live compatibility or approval.
+
+## v0.14.12 refresh regression checks
+
+Use two tabs sharing local storage. Withhold an update notice, then confirm that the next full collection checks the latest saved ranking. Switch village-count settings with only one ranking saved. Check shared resource coverage and verify that comparisons and Quick Refresh stay in the selected mode.
+
+In a partial view, omit a previously positive score from a second category. Verify the missing value and minimum combined total. During an eligible Quick fallback, check the first export against a parallel ranking request’s HTTP 429 retry delay. These are offline checks.

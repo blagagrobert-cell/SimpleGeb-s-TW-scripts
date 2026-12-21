@@ -475,7 +475,8 @@ for(const [name,source] of [['development',development],['Library',library]]){
         const read=cache.read;
         cache.read=async(...args)=>{
             const snapshot=await read(...args);
-            await new Promise(resolve=>{release=resolve;});
+            // Delay startup only. Full Refresh verifies the saved roster again.
+            if(!release)await new Promise(resolve=>{release=resolve;});
             return snapshot;
         };
         source.mount(w,cache);

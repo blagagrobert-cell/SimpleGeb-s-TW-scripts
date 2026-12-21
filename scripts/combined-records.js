@@ -1,4 +1,4 @@
-/* Simple Geb — Tribal Chronicle v0.14.11
+/* Simple Geb — Tribal Chronicle v0.14.12
  * Development build. The optional hosted entry resolves a public GitHub release and loads it through jsDelivr.
  * Same-origin game reads cover rankings, personal scores and public map exports.
  * At least 300 ms between starts, up to 3 concurrent requests. Limits pending review.
@@ -8,7 +8,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.14.11';
+    const VERSION='0.14.12';
     const EDITION=Object.freeze({"maximumConcurrency":3,"minimumDelay":300,"settingsNamespace":"sg-combined-records:settings:v1","worldRefreshInterval":3600000});
     // Source: src/development/bootstrap.js
     const UPDATE_LAUNCH_KEY='__sgCombinedRecordsUpdateV1';
@@ -550,15 +550,15 @@
             const complete=state=>Boolean(state?.done&&!state.gap);
             const rows=combine(...sources.map(state=>state?[...state.previewRows.values()]:[]));
             for(const row of rows) {
-                const known=sources.map(state=>complete(state)||state?.previewRows.has(row.id));
+                const known=sources.map(state=>state?.previewRows.has(row.id)||complete(state)&&!state.missingPlayers?.has(row.id));
                 row.pending={scavenge:!known[0],loot:!known[1],villages:!known[2],total:!known[0] || !known[1]};
                 // The total stays a lower bound. Keep missing individual readings explicitly unknown.
                 if(row.pending.scavenge)row.scavenge=null;
                 if(row.pending.loot)row.loot=null;
                 if(includeVillages&&row.pending.villages)row.villages=null;
             }
-            return {rows,complete:false,includeVillages,completedSources:Object.fromEntries(TYPES.map((type,i)=>[type,complete(sources[i])])),
-                loadedPages:overallPages,totalPages:overallTotal()};
+            const completedSources=Object.fromEntries(TYPES.map((type,i)=>[type,complete(sources[i])&&!sources[i].missingPlayers]));
+            return {rows,complete:false,includeVillages,completedSources,loadedPages:overallPages,totalPages:overallTotal()};
         }
         function emitPreview(force=false) {
             if(typeof onPreview !== 'function' || states.every(state=>state.done)) return;
@@ -862,23 +862,30 @@
             if(failure)throw failure;
             aborted(runSignal);
             const affected=states.filter(state=>state.gap);
+            // A gap in one category can coincide with a player shifting off a
+            // page in another. Record only the affected IDs, never old scores.
+            for(const prior of options.previousRows||[]){
+                if(!states.some(state=>state.players.has(prior.id)))continue;
+                for(const state of states){
+                    if(state.gap||!(prior[state.field]>0)||state.players.has(prior.id))continue;
+                    if(!affected.length)throw incompleteRanking('A previously listed '+CATEGORY_NAMES[state.type]+' record is missing for a player still in the rankings.');
+                    (state.missingPlayers??=new Set()).add(prior.id);
+                }
+            }
             if(affected.length){
                 const message=affected.map(state=>shortPageMessage(state,state.gap.offset,state.pageSize-1,state.gap.offset+state.pageSize)).join('');
                 const error=incompleteRanking(message+'One record is missing in each affected category. Totals may be incomplete.');
                 error.partial={...previewSnapshot(),gaps:affected.map(state=>state.gap)};
                 throw error;
             }
-            // Detect a player who moved across an already-read boundary.
-            // Check membership before combine turns omissions into zero. A
-            // listed zero or a player gone from every source is unambiguous.
-            for(const prior of options.previousRows||[]){
-                if(!states.some(state=>state.players.has(prior.id)))continue;
-                const missing=states.find(state=>prior[state.field]>0&&!state.players.has(prior.id));
-                if(missing)throw incompleteRanking('A previously listed '+CATEGORY_NAMES[missing.type]+' record is missing for a player still in the rankings.');
-            }
             return combine(...TYPES.map(type=>lists.get(type) || []));
         } catch(error) {
             stop(error);
+            // Another category can fail integrity while a 429 retry is pending.
+            // Carry only the unspent part of that shared backoff into Quick.
+            if(failure.code==='INCOMPLETE_RANKING'&&cooldownUntil>0){
+                failure.retryIn=Math.max(0,cooldownUntil-clock());
+            }
             throw failure || error;
         } finally {
             if(signal) signal.removeEventListener('abort',cancel);
@@ -6543,7 +6550,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
         };
         // Full can still use its six scheduled exports on the verified saved
         // roster. Share Quick's preflight, strict joins, writes and cancellation.
-        async function refreshSavedPlayers(run,version,fallback){
+        async function refreshSavedPlayers(run,version,fallback,retryIn=0){
             const source=lastComplete,signal=run.signal;
             const active=()=>panel.isConnected&&version===epoch&&controller===run&&!signal.aborted;
             const prefix=fallback?'Ranking incomplete. Quick Refresh · ':'';
@@ -6551,6 +6558,13 @@ ${scope} [data-sign=loss] { color:#982d21; }
             if(fallback){refreshReport.fallback();progress('saved players');}
             let committed=false;
             try{
+                if(retryIn>0){
+                    const until=window.performance.now()+retryIn;
+                    while(retryIn>0){
+                        await pause(Math.ceil(retryIn),signal);
+                        retryIn=until-window.performance.now();
+                    }
+                }
                 if(needsPanelPace())await waitForPanelPace(signal);
                 try{
                     await cache.checkQuick(currentURL,{includeVillages:source.includeVillages,fullLoadedAt:source.loadedAt,signal});
@@ -6661,18 +6675,22 @@ ${scope} [data-sign=loss] { color:#982d21; }
                 const signal=runController.signal;
                 if(needsPanelPace())await waitForPanelPace(signal);
                 const url=worldPage(signal);
-                // A failed read is not proof of an empty cache. Recover the
-                // baseline before committing an hourly refresh or reading the game.
-                if(EDITION.worldRefreshInterval&&rankingReadError){
+                // A tab can miss a notification while suspended. Reconcile
+                // with storage before committing the hourly start.
+                if(EDITION.worldRefreshInterval){
                     progressText='Checking saved rankings.';updateStatus();
-                    await restoreCached(false,false,null,runController);
+                    await restoreCached(false,true,null,runController);
                     if(!active())return;
                     if(rankingReadError)throw new Error('Could not verify the saved ranking. No hourly refresh used');
                     refreshing=Boolean(lastComplete);
+                    await claimWorldRefresh(signal,'full');
                 }
-                if(EDITION.worldRefreshInterval)await claimWorldRefresh(signal,'full');
                 if(!lastComplete){model=null;render();snapshotInfo.hidden=true;}
-                const previousRows=lastComplete?.includeVillages===runIncludeVillages?lastComplete.fullRows:undefined;
+                // Only the two resource rankings are shared across modes. Use
+                // those observations to detect gaps, never as comparison history.
+                const previousRows=lastComplete&&lastComplete.includeVillages!==runIncludeVillages
+                    ?lastComplete.fullRows.map(({id,scavenge,loot})=>({id,scavenge,loot}))
+                    :lastComplete?.fullRows;
                 const options={url,allowPartial:true,previousRows,includeVillages:runIncludeVillages,delay:requestDelay,concurrency:requestMaximum,fetch:sharedFetch,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,onFirstPage:({type,document:sourceDocument})=>{
                     if(!active()||todayEpoch!==todayToken||todayFailed||!TYPES.includes(type)||!checkTodayContext())return;
                     try{todayValues.set(type,parsePersonalToday(sourceDocument,type));todayEnabled=true;updateToday();if(todayValues.size===TYPES.length)setToday('ready',pairPersonalToday(todayValues));}
@@ -6758,7 +6776,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
                     }
                     updateSnapshotInfo();
                     if(quickReady()&&!serverPause.blocked()&&checkTodayContext()){
-                        await refreshSavedPlayers(runController,runEpoch,true);
+                        await refreshSavedPlayers(runController,runEpoch,true,error.retryIn);
                         return;
                     }
                     if(partialResult){

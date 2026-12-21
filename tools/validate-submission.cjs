@@ -416,6 +416,10 @@ async function main(){
  assert.equal(profile.protectsExistingPositiveRecords,true);
  assert.equal(profile.retriesFailedBaselineRead,true);
  assert.equal(profile.rechecksAccessBeforeWorldCommit,true);
+ assert.equal(profile.refreshesFullBaseline,true);
+ assert.equal(profile.checksSharedRecordCoverage,true);
+ assert.equal(profile.respectsFallbackBackoff,true);
+ assert.equal(profile.marksUnverifiedPartialScores,true);
  assert.equal(profile.shortPageRechecksPerCategory,1);
  assert.equal(profile.attemptsPerRecheck,1);
  assert.equal(profile.maximumAttemptsPerExport,2);
@@ -782,6 +786,86 @@ async function main(){
   const beyondEndProbeRequests=offsets.flat().filter(offset=>offset>=players).length;
   const last=progress.at(-1);assert.equal(last.overallPages,402);assert.equal(last.overallTotalPages,402);for(const category of last.categoryProgress){assert.equal(category.pages,134);assert.equal(category.total,134);assert.equal(category.done,true);}assert.equal(firstPages,3);
   return {syntheticWorld:'synthetic-world.invalid',htmlParser:'one jsdom DOMParser for all responses',players:rows.length,recordPages:402,pagesPerCategory:134,rowsPerPage:25,actualRequestAttempts:starts.length,distinctRequestedOffsets,nativeOrderPerCategory:true,beyondEndProbeRequests,minStartSpacingMs,peakBodyInclusiveRequests:peak,virtualElapsedMs:sim.clock(),bodyLatencyMs:1200,requestedDelayMs:delay,requestedConcurrency:concurrency,fasterOptionsClamped:true,sourceCounts:last.categoryProgress};
+ });
+ // Check the interactions on the frozen script with normal panel storage.
+ await check('Library checks newer shared records across Villages settings before displaying partial results',async()=>{
+  const {window:w}=new JSDOM('<div id="content_value"></div>',{url:base});
+  const action=name=>w.document.querySelector('[data-action="'+name+'"]');
+  try{
+   w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={player:{id:1}};
+   const cache=source.createRankingCache(w),sim=scheduler(),offsets=[],unexpected=[];
+   await cache.write(base,[rows[0]],Date.now()-10800000,{complete:true});
+   w.fetch=async url=>{
+    const params=new URL(url).searchParams,type=params.get('type'),offset=Number(params.get('offset'));
+    if(!['scavenge','loot_res'].includes(type))unexpected.push(new URL(url).pathname);
+    if(type==='scavenge')offsets.push(offset);
+    const html=type==='scavenge'?smallRanking(type,offset,offset===2?1:2,offset<4?offset+2:null)
+     :smallRanking(type,offset,offset?0:1,null);
+    return {ok:true,status:200,url,text:async()=>html};
+   };
+   source.mount(w,cache,options=>sim.drive(source.loadRankings({...options,clock:sim.clock,wait:sim.wait,parseHTML})));
+   await until(()=>!action('refresh').hidden&&!action('refresh').disabled);
+   w.document.querySelector('[data-field=include-villages]').click();
+   await until(()=>!action('refresh').disabled);
+   // No update event for this write. Player 2 now has a positive plunder record.
+   const newer=rows.filter(row=>['1','2'].includes(row.id));
+   assert.equal(newer.length,2);
+   await source.createRankingCache(w).write(base,newer,Date.now()-7200000,{complete:true});
+   const before=await cache.read(base);
+   await action('refresh').onclick();
+   assert.deepEqual(offsets,[0,2,4,2]);
+   assert.deepEqual(unexpected,[],'no village ranking or cross-mode Quick');
+   assert.equal(action('show-partial').disabled,false);
+   action('show-partial').click();
+   const table=w.document.querySelector('[data-role=ranking-table]');
+   const player=[...table.tBodies[0].rows].find(row=>row.textContent.includes('Player 2'));
+   assert.equal(player.cells[5].textContent,'—');
+   assert.equal(player.cells[4].textContent,'≥ 98');
+   assert.deepEqual(await cache.read(base),before);
+   assert.ok(!await cache.read(base,{includeVillages:false}));
+   return {readNewerSharedRecords:true,scavengeOffsets:offsets,missingPlunder:player.cells[5].textContent,
+    minimumTotal:player.cells[4].textContent,originalFullPreserved:true,crossModeQuickRequests:unexpected.length};
+  }finally{action('close')?.click();w.close();}
+ });
+ await check('Library Quick fallback waits for an overlapping HTTP 429 retry delay',async()=>{
+  const {window:w}=new JSDOM('<div id="content_value"></div>',{url:base});
+  try{
+   w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={player:{id:1}};
+   const cache=source.createRankingCache(w),gate=source.createWorldRefreshGate(w);
+   const one=rows.find(row=>row.id==='1');
+   await cache.write(base,[one],Date.now()-7200000,{complete:true});
+   const before=await cache.read(base),exports=[];
+   let release,limitedAt,firstExport;
+   const pending=new Promise(resolve=>{release=resolve;});
+   w.fetch=async url=>{
+    const u=new URL(url),type=u.searchParams.get('type'),offset=Number(u.searchParams.get('offset'));
+    if(!type){
+     firstExport??=performance.now();
+     exports.push(u.pathname);
+     return singlePlayerResponse(url);
+    }
+    if(type==='scavenge'){
+     await pending;limitedAt=performance.now();
+     return {ok:false,status:429,headers:new Headers()};
+    }
+    if(offset){release();await tick();}
+    // Return the previous player on the second page as throttling starts.
+    const html=smallRanking(type,0,1,!offset&&type==='loot_res'?1:null);
+    return {ok:true,status:200,url,text:async()=>html};
+   };
+   source.mount(w,cache);
+   const button=w.document.querySelector('[data-action=refresh]');
+   await until(()=>!button.hidden&&!button.disabled);
+   await button.onclick();
+   assert.deepEqual(exports,profile.worldExports);
+   const delay=firstExport-limitedAt;
+   assert.ok(delay>=999);
+   const {quick,...full}=await cache.read(base);
+   assert.deepEqual(full,before);
+   assert.equal(quick.rows[0].points,152);
+   assert.ok((await gate.read()).nextAllowedAt>Date.now());
+   return {fallbackWaitMs:Math.round(delay),quickExportCount:exports.length,throttledFullPreserved:true};
+  }finally{w.document.querySelector('[data-action=close]')?.click();w.close();}
  });
  await check('Library recovers a transient 24/25 first page with one paced recheck',async()=>{
   const sim=scheduler(),starts=[],offsets=[];

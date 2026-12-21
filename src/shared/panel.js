@@ -1357,7 +1357,7 @@
         };
         // Full can still use its six scheduled exports on the verified saved
         // roster. Share Quick's preflight, strict joins, writes and cancellation.
-        async function refreshSavedPlayers(run,version,fallback){
+        async function refreshSavedPlayers(run,version,fallback,retryIn=0){
             const source=lastComplete,signal=run.signal;
             const active=()=>panel.isConnected&&version===epoch&&controller===run&&!signal.aborted;
             const prefix=fallback?'Ranking incomplete. Quick Refresh · ':'';
@@ -1365,6 +1365,13 @@
             if(fallback){refreshReport.fallback();progress('saved players');}
             let committed=false;
             try{
+                if(retryIn>0){
+                    const until=window.performance.now()+retryIn;
+                    while(retryIn>0){
+                        await pause(Math.ceil(retryIn),signal);
+                        retryIn=until-window.performance.now();
+                    }
+                }
                 if(needsPanelPace())await waitForPanelPace(signal);
                 try{
                     await cache.checkQuick(currentURL,{includeVillages:source.includeVillages,fullLoadedAt:source.loadedAt,signal});
@@ -1475,18 +1482,22 @@
                 const signal=runController.signal;
                 if(needsPanelPace())await waitForPanelPace(signal);
                 const url=worldPage(signal);
-                // A failed read is not proof of an empty cache. Recover the
-                // baseline before committing an hourly refresh or reading the game.
-                if(EDITION.worldRefreshInterval&&rankingReadError){
+                // A tab can miss a notification while suspended. Reconcile
+                // with storage before committing the hourly start.
+                if(EDITION.worldRefreshInterval){
                     progressText='Checking saved rankings.';updateStatus();
-                    await restoreCached(false,false,null,runController);
+                    await restoreCached(false,true,null,runController);
                     if(!active())return;
                     if(rankingReadError)throw new Error('Could not verify the saved ranking. No hourly refresh used');
                     refreshing=Boolean(lastComplete);
+                    await claimWorldRefresh(signal,'full');
                 }
-                if(EDITION.worldRefreshInterval)await claimWorldRefresh(signal,'full');
                 if(!lastComplete){model=null;render();snapshotInfo.hidden=true;}
-                const previousRows=lastComplete?.includeVillages===runIncludeVillages?lastComplete.fullRows:undefined;
+                // Only the two resource rankings are shared across modes. Use
+                // those observations to detect gaps, never as comparison history.
+                const previousRows=lastComplete&&lastComplete.includeVillages!==runIncludeVillages
+                    ?lastComplete.fullRows.map(({id,scavenge,loot})=>({id,scavenge,loot}))
+                    :lastComplete?.fullRows;
                 const options={url,allowPartial:true,previousRows,includeVillages:runIncludeVillages,delay:requestDelay,concurrency:requestMaximum,fetch:sharedFetch,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,onFirstPage:({type,document:sourceDocument})=>{
                     if(!active()||todayEpoch!==todayToken||todayFailed||!TYPES.includes(type)||!checkTodayContext())return;
                     try{todayValues.set(type,parsePersonalToday(sourceDocument,type));todayEnabled=true;updateToday();if(todayValues.size===TYPES.length)setToday('ready',pairPersonalToday(todayValues));}
@@ -1572,7 +1583,7 @@
                     }
                     updateSnapshotInfo();
                     if(quickReady()&&!serverPause.blocked()&&checkTodayContext()){
-                        await refreshSavedPlayers(runController,runEpoch,true);
+                        await refreshSavedPlayers(runController,runEpoch,true,error.retryIn);
                         return;
                     }
                     if(partialResult){

@@ -34,7 +34,7 @@ const files={
     '/map/kill_sup.txt':'1,9,0','/map/kill_all.txt':'1,9,199',
     '/map/village.txt':'1,Forest,503,504,9,152,1'
 };
-async function setup(t,source,{seed=true,fail,loader,firstGap=false,emptyFirst=false}={}){
+async function setup(t,source,{seed=true,seedRows=[saved],fail,loader,firstGap=false,emptyFirst=false}={}){
     t.mock.method(Date,'now',()=>now);
     const {window:w}=new JSDOM('<div id="content_value"></div><span id="serverDate">14/12/2026</span>',{url});
     w.indexedDB=new IDBFactory();
@@ -56,7 +56,7 @@ async function setup(t,source,{seed=true,fail,loader,firstGap=false,emptyFirst=f
         return {ok:true,status:200,url:target,text:async()=>files[pathname]??ranking(type,offset,firstGap,emptyFirst)};
     };
     const cache=source.createRankingCache(w),gate=source.createWorldRefreshGate(w);
-    if(seed)await cache.write(url,[saved],now-2*hour,{complete:true});
+    if(seed)await cache.write(url,seedRows,now-2*hour,{complete:true});
     const before=await cache.read(url),write=t.mock.method(cache,'write');
     const open=async()=>{
         source.mount(w,cache,loader??(options=>source.loadRankings({...options,...requestClock()})));
@@ -72,6 +72,20 @@ async function setup(t,source,{seed=true,fail,loader,firstGap=false,emptyFirst=f
 }
 
 for(const [edition,source] of [['development',development],['Library',library]]){
+    test(edition+' partial view shows a missing prior record as unavailable and its combined value as a minimum',async t=>{
+        const prior={...saved,id:'2',villages:0,villagesDate:'—'};
+        const {action,role,cache,before,button}=await setup(t,source,{seedRows:[saved,prior]});
+        await button.onclick();
+        action('show-partial').click();
+        const table=role('ranking-table');
+        const player=[...table.tBodies[0].rows].find(row=>row.textContent.includes('New player 2'));
+        assert.equal(player.cells[5].textContent,'—');
+        assert.equal(player.cells[4].textContent,'≥ 98');
+        assert.equal(player.cells[7].textContent,'98');
+        const {quick,...full}=await cache.read(url);
+        assert.deepEqual(full,before);
+        assert.equal(quick.rows.find(row=>row.id==='9').points,152);
+    });
     test(edition+' repeated blank first page preserves the saved Full and falls back to Quick',async t=>{
         const {button,action,calls,cache,before,gate}=await setup(t,source,{emptyFirst:true});
         await button.onclick();

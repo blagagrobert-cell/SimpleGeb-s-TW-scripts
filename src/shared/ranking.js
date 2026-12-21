@@ -36,15 +36,15 @@
             const complete=state=>Boolean(state?.done&&!state.gap);
             const rows=combine(...sources.map(state=>state?[...state.previewRows.values()]:[]));
             for(const row of rows) {
-                const known=sources.map(state=>complete(state)||state?.previewRows.has(row.id));
+                const known=sources.map(state=>state?.previewRows.has(row.id)||complete(state)&&!state.missingPlayers?.has(row.id));
                 row.pending={scavenge:!known[0],loot:!known[1],villages:!known[2],total:!known[0] || !known[1]};
                 // The total stays a lower bound. Keep missing individual readings explicitly unknown.
                 if(row.pending.scavenge)row.scavenge=null;
                 if(row.pending.loot)row.loot=null;
                 if(includeVillages&&row.pending.villages)row.villages=null;
             }
-            return {rows,complete:false,includeVillages,completedSources:Object.fromEntries(TYPES.map((type,i)=>[type,complete(sources[i])])),
-                loadedPages:overallPages,totalPages:overallTotal()};
+            const completedSources=Object.fromEntries(TYPES.map((type,i)=>[type,complete(sources[i])&&!sources[i].missingPlayers]));
+            return {rows,complete:false,includeVillages,completedSources,loadedPages:overallPages,totalPages:overallTotal()};
         }
         function emitPreview(force=false) {
             if(typeof onPreview !== 'function' || states.every(state=>state.done)) return;
@@ -348,23 +348,30 @@
             if(failure)throw failure;
             aborted(runSignal);
             const affected=states.filter(state=>state.gap);
+            // A gap in one category can coincide with a player shifting off a
+            // page in another. Record only the affected IDs, never old scores.
+            for(const prior of options.previousRows||[]){
+                if(!states.some(state=>state.players.has(prior.id)))continue;
+                for(const state of states){
+                    if(state.gap||!(prior[state.field]>0)||state.players.has(prior.id))continue;
+                    if(!affected.length)throw incompleteRanking('A previously listed '+CATEGORY_NAMES[state.type]+' record is missing for a player still in the rankings.');
+                    (state.missingPlayers??=new Set()).add(prior.id);
+                }
+            }
             if(affected.length){
                 const message=affected.map(state=>shortPageMessage(state,state.gap.offset,state.pageSize-1,state.gap.offset+state.pageSize)).join('');
                 const error=incompleteRanking(message+'One record is missing in each affected category. Totals may be incomplete.');
                 error.partial={...previewSnapshot(),gaps:affected.map(state=>state.gap)};
                 throw error;
             }
-            // Detect a player who moved across an already-read boundary.
-            // Check membership before combine turns omissions into zero. A
-            // listed zero or a player gone from every source is unambiguous.
-            for(const prior of options.previousRows||[]){
-                if(!states.some(state=>state.players.has(prior.id)))continue;
-                const missing=states.find(state=>prior[state.field]>0&&!state.players.has(prior.id));
-                if(missing)throw incompleteRanking('A previously listed '+CATEGORY_NAMES[missing.type]+' record is missing for a player still in the rankings.');
-            }
             return combine(...TYPES.map(type=>lists.get(type) || []));
         } catch(error) {
             stop(error);
+            // Another category can fail integrity while a 429 retry is pending.
+            // Carry only the unspent part of that shared backoff into Quick.
+            if(failure.code==='INCOMPLETE_RANKING'&&cooldownUntil>0){
+                failure.retryIn=Math.max(0,cooldownUntil-clock());
+            }
             throw failure || error;
         } finally {
             if(signal) signal.removeEventListener('abort',cancel);

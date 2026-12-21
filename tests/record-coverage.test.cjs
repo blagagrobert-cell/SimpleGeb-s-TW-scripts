@@ -18,12 +18,15 @@ function page(type,offset,players,next=null){
         '<th>x</th>'.repeat(5)+'</tr>'+rows+'</table><table><tr><td>'+link+'</td></tr></table>';
 }
 
-async function full(t,source,ranking,failReads=0){
+async function full(t,source,ranking,{failReads=0,includeVillages=true,seedVillages=includeVillages,missedUpdate=false}={}){
     const {window:w}=new JSDOM('<div id="content_value"></div>',{url});
     w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={player:{id:6}};
     const cache=source.createRankingCache(w),gate=source.createWorldRefreshGate(w);
-    await cache.write(url,ids.map(record),Date.now()-2*hour,{complete:true});
-    const read=cache.read.bind(cache),before=await read(url);
+    const seed=missedUpdate?ids.slice(0,-1):ids;
+    const initial=seed.map(record);
+    if(!seedVillages)for(const row of initial){row.villages=0;row.villagesDate='—';}
+    await cache.write(url,initial,Date.now()-3*hour,{complete:true,includeVillages:seedVillages});
+    const read=cache.read.bind(cache);
     let reads=0,clock=0;
     cache.read=(...args)=>++reads<=failReads?Promise.reject(Error('Ranking cache read timed out.')):read(...args);
     w.performance.now=()=>clock;
@@ -43,10 +46,19 @@ async function full(t,source,ranking,failReads=0){
     const button=action(failReads?'load':'refresh');
     for(let i=0;i<300&&(button.hidden||button.disabled);i++)await new Promise(r=>setImmediate(r));
     assert.equal(button.hidden||button.disabled,false);
+    if(!includeVillages){
+        w.document.querySelector('[data-field=include-villages]').click();
+        for(let i=0;i<300&&button.disabled;i++)await new Promise(r=>setImmediate(r));
+        assert.equal(button.disabled,false);
+    }
+    // A second tab saved a newer Full while this panel missed its notification.
+    if(missedUpdate)await source.createRankingCache(w).write(url,ids.map(record),Date.now()-2*hour,{complete:true});
+    const before=await read(url,{includeVillages:seedVillages});
     await button.onclick();
-    const {quick,...saved}=await read(url);
+    const {quick,...saved}=await read(url,{includeVillages})||{};
+    const originalMode=await read(url,{includeVillages:seedVillages});
     const status=w.document.querySelector('[data-role=status-copy]').textContent;
-    return {before,saved,quick,offsets,exports,reads,status,deadline:(await gate.read()).nextAllowedAt};
+    return {before,saved,originalMode,quick,offsets,exports,reads,status,deadline:(await gate.read()).nextAllowedAt};
 }
 function preserved(result){
     assert.equal(result.saved.loadedAt,result.before.loadedAt,'a missing entry must not become a new Full');
@@ -57,6 +69,31 @@ function preserved(result){
     assert.ok(result.deadline>Date.now());
 }
 for(const [name,source] of [['development',development],['Library',library]]){
+    test(name+' protects a newer Full after a missed tab notification',async t=>{
+        const result=await full(t,source,type=>page(type,0,type==='scavenge'?[1,2,3,4,5,6,7,8,10]:ids),{missedUpdate:true});
+        preserved(result);
+        assert.equal(result.saved.rows.find(row=>row.id==='9').scavenge,91);
+    });
+    for(const includeVillages of [false,true]){
+        const settings={seedVillages:!includeVillages,includeVillages};
+        test(name+' checks a blank shared ranking when switching Villages '+(includeVillages?'on':'off'),async t=>{
+            const result=await full(t,source,(type,offset,seen)=>
+                page(type,0,type==='scavenge'&&seen.length===1?[]:ids),settings);
+            assert.deepEqual(result.offsets,[0,0]);
+            assert.equal(result.saved.rows.find(row=>row.id==='6').total,188);
+            assert.equal(result.saved.includeVillages,includeVillages);
+            assert.ok(!result.saved.previous);
+            assert.deepEqual(result.originalMode,result.before);
+        });
+        test(name+' refuses a vanished plunder entry without borrowing a Quick roster when switching Villages '+(includeVillages?'on':'off'),async t=>{
+            const result=await full(t,source,type=>page(type,0,type==='loot_res'?[1,2,3,4,5,6,7,8,10]:ids),settings);
+            assert.equal(result.saved.loadedAt,undefined);
+            assert.equal(result.quick,undefined);
+            assert.deepEqual(result.originalMode,result.before);
+            assert.deepEqual(result.exports,[]);
+            assert.ok(result.deadline>Date.now());
+        });
+    }
     test(name+' catches a new entrant replacing the exact missing rank without moving shared IDs',async t=>{
         const result=await full(t,source,(type,offset,seen)=>{
             if(type!=='scavenge')return page(type,0,ids);
@@ -75,13 +112,13 @@ for(const [name,source] of [['development',development],['Library',library]]){
         preserved(result);
     });
     test(name+' retries a failed local restore before a blank category can overwrite the saved roster',async t=>{
-        const result=await full(t,source,type=>page(type,0,type==='scavenge'?[]:ids),1);
+        const result=await full(t,source,type=>page(type,0,type==='scavenge'?[]:ids),{failReads:1});
         assert.equal(result.reads,2);
         assert.deepEqual(result.offsets,[0,0]);
         preserved(result);
     });
     test(name+' leaves the hour available when the local retry also fails',async t=>{
-        const result=await full(t,source,type=>page(type,0,ids),2);
+        const result=await full(t,source,type=>page(type,0,ids),{failReads:2});
         assert.equal(result.reads,2);
         assert.equal(result.deadline,0);
         assert.deepEqual(result.offsets,[]);

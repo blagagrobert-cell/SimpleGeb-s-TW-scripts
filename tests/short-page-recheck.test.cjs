@@ -411,6 +411,36 @@ test('each incomplete category marks only its own missing scores as unknown, eve
  });
 });
 
+for(const [name,edition] of [['Development',development],['Library',library]]){
+ test(name+' distinguishes missing records from reported zeros alongside a separate partial page',async t=>{
+  // A repeated scavenging gap at #6 would otherwise hide the loss of
+  // player 4 from plunder and player 7 from villages.
+  const s=fixture(t,edition,offset=>offset===3?{ids:[4,5]}:undefined,type=>type==='loot_res'
+   ?{ids:[7,6,5],scores:[600,400,0],next:null}
+   :{ids:[4,5,6,8],scores:[40,30,20,10],next:null});
+  const previousRows=[{id:'4',loot:250,villages:35},{id:'5',loot:110,villages:24},{id:'7',loot:300,villages:15}];
+  await assert.rejects(s.load({allowPartial:true,includeVillages:true,previousRows}),error=>{
+   assert.equal(error.code,'INCOMPLETE_RANKING');
+   const {rows,completedSources}=error.partial;
+   const player=id=>rows.find(row=>row.id===id);
+   const missing=player('4'),zero=player('5'),village=player('7');
+   assert.equal(missing.loot,null);
+   assert.equal(missing.villages,40);
+   assert.equal(missing.total,996);
+   assert.deepEqual(missing.pending,{scavenge:false,loot:true,villages:false,total:true});
+   assert.equal(zero.loot,0);
+   assert.equal(zero.total,995);
+   assert.deepEqual(zero.pending,{scavenge:false,loot:false,villages:false,total:false});
+   assert.equal(village.villages,null);
+   assert.equal(village.total,1593);
+   assert.deepEqual(village.pending,{scavenge:false,loot:false,villages:true,total:false});
+   assert.deepEqual(completedSources,{scavenge:false,loot_res:false,loot_vil:false});
+   assert.equal(player('8').pending.total,false,'an unrelated player keeps the ordinary complete-source comparison');
+   return true;
+  });
+ });
+}
+
 test('a later duplicate discards the partial result',async t=>{
  const s=fixture(t,development,offset=>{
   if(offset===9)return {ids:[10,11]};
