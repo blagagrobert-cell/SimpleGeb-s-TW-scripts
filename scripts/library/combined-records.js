@@ -1,4 +1,4 @@
-/* Simple Geb — Tribal Chronicle v0.14.13
+/* Simple Geb — Tribal Chronicle v0.14.14
  * UNAPPROVED Script Library acceptance candidate.
  * Same-origin game reads cover rankings, personal scores and public map exports.
  * At least 300 ms between starts, up to 3 concurrent requests. Limits pending review.
@@ -8,7 +8,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.14.13';
+    const VERSION='0.14.14';
     const EDITION=Object.freeze({"maximumConcurrency":3,"minimumDelay":300,"settingsNamespace":"sg-combined-records:library-settings:v1","worldRefreshInterval":3600000});
     // Source: src/library/panel-controls.js
     function prepareExistingPanel(window,existing){existing.scrollIntoView?.();return false;}
@@ -2390,6 +2390,8 @@
 #sg-combined-records [data-role="filters"] { container:sg-filters / inline-size; min-width:0; }
 #sg-combined-records [data-role="filter-row"] { padding:4px 7px; grid-template-columns:211px minmax(188px,1.25fr) minmax(153px,1fr) minmax(272px,1.42fr); border:1px solid #53190c; }
 #sg-combined-records [data-role="filter-row"] > * { min-width:0; }
+#sg-combined-records [data-player-filters] { grid-template-columns:minmax(155px,1fr) minmax(183px,1.22fr) minmax(150px,1fr) minmax(244px,1.5fr) minmax(134px,max-content); }
+#sg-combined-records [data-role="minimum-points-filter"] label { cursor:pointer; }
 #sg-combined-records [data-role="filter-row"] :is(label,strong) { color:var(--sg-cream); }
 #sg-combined-records [data-role="view-label"] > span { font-weight:bold; color:var(--sg-cream); margin-right:4px; }
 #sg-combined-records [data-role="tribe-stats"] { display:contents; }
@@ -2525,6 +2527,14 @@
 @container sg-filters (min-width: 866px) {
     #sg-combined-records [data-role="compare-period"] { width:211px; justify-content:space-between; }
     #sg-combined-records [data-role="compare-period"] select { min-width:0; width:149px; }
+}
+@container sg-filters (min-width: 985px) {
+    #sg-combined-records [data-player-filters] { grid-template-columns:211px minmax(188px,1.25fr) minmax(153px,1fr) minmax(247px,1.6fr) minmax(134px,max-content); }
+}
+@container sg-filters (min-width: 601px) and (max-width: 930px) {
+    #sg-combined-records [data-role="filter-row"][data-player-filters] { grid-template-columns:repeat(6,minmax(0,1fr)); }
+    #sg-combined-records [data-player-filters] > * { grid-column:span 2; }
+    #sg-combined-records [data-player-filters] > :is([data-role="distance-filter"],[data-role="minimum-points-filter"]) { grid-column:span 3; }
 }
 @container sg-filters (max-width: 865px) {
     #sg-combined-records [data-role="filter-row"] { grid-template-columns:repeat(2,minmax(0,1fr)); }
@@ -5168,6 +5178,12 @@ ${scope} [data-sign=loss] { color:#982d21; }
         radius.type='number';radius.name='sg-distance';radius.dataset.field='distance';radius.min='0';radius.max='1413';radius.step='any';radius.value='10';
         radius.setAttribute('aria-label','Maximum distance in fields');radius.style.width='5.5em';
         const originText=add('span',undefined,radiusLabel);
+        const sizeFilter=add('div',undefined,filterRow);sizeFilter.dataset.role='minimum-points-filter';
+        const minimumLabel=add('label',undefined,sizeFilter),minimumPoints=add('input',undefined,minimumLabel);
+        minimumPoints.type='checkbox';minimumPoints.name='sg-minimum-points';minimumPoints.dataset.field='minimum-points';
+        const sizeText=add('span',undefined,minimumLabel);
+        const sizeHelp=add('p',undefined,recordInfo);sizeHelp.id='sg-minimum-points-help';
+        minimumPoints.setAttribute('aria-describedby',sizeHelp.id);
         const continentRefresh=add('button','Load continents',continentFilter);continentRefresh.type='button';continentRefresh.dataset.action='refresh-continents';
         const continentStatus=add('span','Not loaded.',continentFilter);continentStatus.dataset.role='continent-status';continentStatus.setAttribute('aria-live','polite');continentStatus.style.fontSize='90%';
         const continentInfo=add('details',undefined,summary);continentInfo.dataset.role='continent-info';continentInfo.style.cssText='max-width:100%;overflow-wrap:anywhere;';add('summary','Map',continentInfo).style.cursor='pointer';add('p','Current public village export presence: a player matches when they own at least one village on the selected continent at download time. Records remain player-wide; this does not measure resources earned there or historical ownership.',continentInfo);
@@ -5692,7 +5708,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
                 if(remaining>0&&Date.now()>=now+remaining)updateActions();
                 else updateClock();
                 scheduleWorldAvailability();
-            },remaining>0?Math.min(remaining,1000):distanceEnabled.checked&&viewName!=='tribes'?1000:30000);
+            },remaining>0?Math.min(remaining,1000):(distanceEnabled.checked||minimumPoints.checked)&&viewName!=='tribes'?1000:30000);
         }
         let gateRead=0;
         async function readWorldAvailability(){
@@ -5792,7 +5808,8 @@ ${scope} [data-sign=loss] { color:#982d21; }
             const previous=matchingPrevious(meta);
             const coverage={points:0,oda:0,odd:0,ods:0,odTotal:0};
             if(meta.complete)for(const row of rows)for(const key of PLAYER_SNAPSHOT_SCORES)if(validSnapshotScore(row[key]))coverage[key]++;
-            const prepared={includeVillages:true,...meta,previous,rows,datasets,maxima,coverage,fullRows:meta.fullRows||rows,
+            const viewerPoints=coverage.points&&viewer?.id?rows.find(row=>row.id===String(viewer.id))?.points:null;
+            const prepared={includeVillages:true,...meta,previous,rows,datasets,maxima,coverage,viewerPoints,fullRows:meta.fullRows||rows,
                 statsLoadedAt:Object.values(coverage).some(Boolean)?meta.statsLoadedAt??meta.loadedAt:null,
                 loadedTimeText:meta.complete?new Date(meta.loadedAt).toLocaleString():'',
                 unaffiliated:rows.length-datasets.tribes.reduce((sum,row)=>sum+row.members,0)};
@@ -5846,6 +5863,29 @@ ${scope} [data-sign=loss] { color:#982d21; }
             gain:playerTools.gain,clearGain:playerTools.resetGain,
             reorder:()=>{page=0;render();},refit:()=>tableFit.refit()
         });
+        let renderedMinimum=0;
+        const pointsFloor=()=>{
+            if(todayContextExpired||!model?.coverage.points)return 0;
+            const live=window.game_data?.player?.points;
+            const current=typeof live==='string'&&/^\d+$/.test(live)?Number(live):live;
+            const points=validSnapshotScore(current)&&current>0?current:model.viewerPoints;
+            return validSnapshotScore(points)&&points>0?Math.ceil(points/20):0;
+        };
+        const updateSizeFilter=()=>{
+            sizeFilter.hidden=sizeHelp.hidden=viewName==='tribes';
+            filterRow.toggleAttribute('data-player-filters',!sizeFilter.hidden);
+            renderedMinimum=pointsFloor();
+            minimumPoints.disabled=!renderedMinimum;
+            if(minimumPoints.disabled)minimumPoints.checked=false;
+            const cutoff=renderedMinimum.toLocaleString();
+            sizeText.textContent=minimumPoints.checked?'≥ '+cutoff+' pts (1/20)':'≥ 1/20 of my points';
+            sizeHelp.textContent=renderedMinimum?
+                'Show players with at least 1/20 of your points ('+cutoff+' pts). Unknown scores are hidden. Scores can lag and do not confirm attack eligibility.':
+                'The size filter needs your points and a complete ranking with player scores.';
+            minimumPoints.setAttribute('aria-label','At least 1/20 of my points'+(renderedMinimum?' ('+cutoff+' pts)':''));
+            minimumLabel.title=sizeHelp.textContent;
+            return !sizeFilter.hidden&&minimumPoints.checked?renderedMinimum:0;
+        };
         const render=()=>{
             if(!todayContextExpired&&!checkTodayContext())return;
             syncTribe();syncProfiles();
@@ -5855,6 +5895,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
             const restoreSearchFocus=previousSearch===document.activeElement;
             const caret=restoreSearchFocus?[previousSearch.selectionStart,previousSearch.selectionEnd]:null;
             playerDetails.close();columns.close();dates.hide();output.replaceChildren();comparison.textContent='';updateTribeFilter();updateContinents();
+            const minPoints=updateSizeFilter();
             searchRow.hidden=!model;searchRow.style.display=model?'flex':'none';
             tribeStats.hidden=!model||viewName!=='tribes';
             tribeNote.hidden=tribeStats.hidden;
@@ -5883,7 +5924,8 @@ ${scope} [data-sign=loss] { color:#982d21; }
             const clipDistance=()=>distanceOrder.rows.filter(row=>row.distance<=maxDistance);
             const members=!isTribe&&tribeOnly?selectedTribe:'';
             const continent=isTribe?'':selectedContinent;
-            const matches=row=>(!continent||continentIndex?.players[row.id]?.includes(continent))&&
+            const matches=row=>(!minPoints||validSnapshotScore(row.points)&&row.points>=minPoints)&&
+                (!continent||continentIndex?.players[row.id]?.includes(continent))&&
                 (!members||row.tribe?.id===members)&&(!query||row.name.toLowerCase().includes(query)||
                 (!isTribe&&row.tribe?.name.toLowerCase().includes(query)));
             let entries,displayState=columnState;
@@ -5897,17 +5939,17 @@ ${scope} [data-sign=loss] { color:#982d21; }
                 // the membership of a tie nor its rank depends on a larger radius.
                 const order=distanceOrder;
                 if(!order||order.source!==allEntries||order.distances!==distances||
-                    order.members!==members||order.query!==query||order.continent!==continent||
+                    order.minPoints!==minPoints||order.members!==members||order.query!==query||order.continent!==continent||
                     order.filters.size!==filters.length||filters.some(([key,value])=>order.filters.get(key)!==value)){
                     let rows=allEntries.filter(row=>distances.has(row.id)&&matches(row))
                         .map(row=>({...row,distance:distances.get(row.id)}));
                     rows=columns.filterRows(rows,filters);
                     rows.sort((a,b)=>a.distance-b.distance||numericIDs.compare(a.id,b.id));
                     rows.forEach((row,i)=>{row.rank=i&&row.distance===rows[i-1].distance?rows[i-1].rank:i+1;});
-                    distanceOrder={source:allEntries,distances,members,query,continent,filters:new Map(filters),rows};
+                    distanceOrder={source:allEntries,distances,minPoints,members,query,continent,filters:new Map(filters),rows};
                 }
                 entries=clipDistance();
-            }else entries=query||members||continent?allEntries.filter(matches):allEntries;
+            }else entries=minPoints||query||members||continent?allEntries.filter(matches):allEntries;
             if(!preview)entries=playerTools.order(entries,displayState,columns);
             const viewerId=isTribe?viewer?.ally:viewer?.id;
             const identified=viewerId!=null&&String(viewerId)!=='0';
@@ -5927,7 +5969,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
                 tribeCounts[2].textContent=model.unaffiliated.toLocaleString();
                 tribeNote.textContent=`Totals sum listed contributors' records. Dates may differ. Changes include membership changes. ${model.unaffiliated} unaffiliated player${model.unaffiliated===1?'':'s'} excluded.${preview?' Tribe sums and player counts are provisional.':''}`;
             }
-            const filtered=Boolean(query||byDistance||columns.hasFilters(columnView())||(!isTribe&&(selectedContinent||tribeOnly&&selectedTribe)));
+            const filtered=Boolean(minPoints||query||byDistance||columns.hasFilters(columnView())||(!isTribe&&(selectedContinent||tribeOnly&&selectedTribe)));
             searchCount.hidden=!filtered;
             search.style.paddingRight=filtered?'6.5em':'';
             clearSearch.setAttribute('aria-label',columns.hasFilters(columnView())?'Clear search and column filters':'Clear search');
@@ -6142,6 +6184,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
         };
         only.onchange=()=>{tribeOnly=only.checked;page=0;saveSettings();render();};
         continentSelect.onchange=()=>{selectedContinent=continentSelect.value;page=0;render();};
+        minimumPoints.onchange=()=>{page=0;render();scheduleWorldAvailability();};
         distanceEnabled.onchange=()=>{
             page=0;render();
             if(!radius.disabled){scheduleWorldAvailability();radius.focus();radius.select();}
@@ -6161,7 +6204,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
         view.onchange=()=>{
             if(!model||!['players','tribes','favorites'].includes(view.value))return;
             viewName=view.value;page=0;saveSettings();render();
-            if(!radius.disabled)scheduleWorldAvailability();
+            if(!radius.disabled||minimumPoints.checked)scheduleWorldAvailability();
         };
         let comparisonEpoch=0;
         function applyComparison(){
@@ -6894,10 +6937,12 @@ ${scope} [data-sign=loss] { color:#982d21; }
             syncProfiles();
             const tribeChanged=syncTribe();
             const moved=activeVillage().origin!==renderedOrigin;
-            if(moved&&distanceEnabled.checked&&viewName!=='tribes'){
+            const sizeChanged=viewName!=='tribes'&&pointsFloor()!==renderedMinimum;
+            if((sizeChanged&&minimumPoints.checked)||(moved&&distanceEnabled.checked&&viewName!=='tribes')){
                 page=0;render();return true;
             }
             if(tribeChanged){render();return true;}
+            if(sizeChanged){updateSizeFilter();refreshPanelTooltips();}
             // Keep the active page and its controls when the order is unchanged.
             if(moved)updateContinents();
             return false;

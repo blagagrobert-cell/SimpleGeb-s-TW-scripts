@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.14.13 submission packet](docs/submissions/tribal-chronicle-v0.14.13/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
+The [v0.14.14 submission packet](docs/submissions/tribal-chronicle-v0.14.14/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
 
 ## Tribal Chronicle
 
@@ -48,7 +48,7 @@ javascript:(async function(){if(document.getElementById('sg-combined-records')){
 
 Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
 
-This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.14.13, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.14.14, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
 
 ### Quickbar installation and use
 
@@ -72,7 +72,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel header shows **Made by Simple Geb** beside the running version, for example **Tribal Chronicle v0.14.13**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
+The panel header shows **Made by Simple Geb** beside the running version, for example **Tribal Chronicle v0.14.14**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
 
 Use **Update** in the header to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -231,7 +231,7 @@ A separate IndexedDB database keeps the latest complete reading per server hour 
 
 ### Favorites
 
-Click the star at the far left of the row, before the rank number, to add or remove that player. Choose **Rankings → Favorites** or click the star count to switch between the full list and your favorites. Favorites has its own search, column filters and sort order. Tribe, continent and distance filters still apply. The normal rank and leader percentages refer to the full world ranking. In distance mode the rank shows the nearest matching favorites first.
+Click the star at the far left of the row, before the rank number, to add or remove that player. Choose **Rankings → Favorites** or click the star count to switch between the full list and your favorites. Favorites has its own search, column filters and sort order. Tribe, points, continent and distance filters still apply. The normal rank and leader percentages refer to the full world ranking. In distance mode the rank shows the nearest matching favorites first.
 
 Both editions share the list on this browser for the same game origin, world and viewing player. The list stores only the starred player IDs in `localStorage`. A renamed player keeps their star. A favorite missing from the current roster stays saved and reappears if listed again. Open tabs follow saved changes. Simultaneous edits can race. With unavailable storage, a missing player ID or account sitting, stars apply only in the open panel.
 
@@ -319,6 +319,14 @@ Column filters combine with search, membership, continent and distance. Each vie
 Use **Search** beside the self/tribe jump, or press Enter. In the individual view it matches player names or tribe tags; in Per tribe it matches tribe tags. Matching is case-insensitive. Each view retains its own search while the panel stays open.
 
 In Individual players, select a tribe from the dropdown beside **Members only**. Your own tribe is selected by default and appears first among the tribes. Other tribes follow their combined-total ranking, with labels such as **1. Tribe name** using the same global ranks as Per tribe view. Incomplete previews omit rank numbers until loading finishes. The checkbox starts off and turns the selected-tribe filter on or off. You can choose another listed tribe even if you have no tribe yourself. The filter combines with Search. These controls sit to the right of View and hide in Per tribe view, preserving their selection when you switch back. Tribe membership is taken from the last full ranking. Use Full Refresh to update it.
+
+### Filter players by size
+
+In **Players** or **Favorites**, check **≥ 1/20 of my points** beside **Within**. The checkbox then shows the minimum score. If you have 20,000 points, the list includes players with 1,000 or more. Players with unknown points are hidden while checked.
+
+The panel takes your points from the game page or, if needed, your row in the complete ranking. Without either value or a complete ranking, the checkbox is disabled. It starts off each time you open the panel and sends no requests.
+
+Use it with **Within** to rank nearby players who meet the points threshold. Tribe totals stay unchanged. Public points can lag, and the filter cannot establish whether the game permits an attack.
 
 ### Filter players by distance and continent
 

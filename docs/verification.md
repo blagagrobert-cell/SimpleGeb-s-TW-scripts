@@ -558,3 +558,9 @@ Cancel while the panel checks the saved ranking. The progress message must clear
 Seed both **Villages** settings with different Full times. Give the older Full a newer Quick reading. Omit a previously positive resource score from the next collection while keeping the player in another category. Verify the newest Full protects the shared record and the selected setting still controls village coverage, history and Quick eligibility.
 
 Simulate redirects on ranking pages, **Refresh today**, the personal village supplement with **Villages** off and public exports. Check that collection stops without following or retrying the request. Verify the committed hourly deadline and any data already saved. These are offline checks.
+
+## v0.14.14 player size filter
+
+With 20,000 viewer points, check that 999 and unknown scores disappear while 1,000 and 1,001 remain. At 20,001 viewer points, the minimum is 1,001. Check the game page score first, then the viewer’s ranking row when the page score is missing. Verify that missing viewer points and incomplete rankings disable the checkbox.
+
+Check **Players** and **Favorites** with **Within** enabled. Assign distance ranks after filtering by size. Verify unchanged global ranks and tribe totals, no additional requests or stored preference, and a cleared checkbox on reopening.

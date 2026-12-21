@@ -802,6 +802,31 @@ async function main(){
   return {syntheticWorld:'synthetic-world.invalid',htmlParser:'one jsdom DOMParser for all responses',players:rows.length,recordPages:402,pagesPerCategory:134,rowsPerPage:25,actualRequestAttempts:starts.length,distinctRequestedOffsets,nativeOrderPerCategory:true,beyondEndProbeRequests,minStartSpacingMs,peakBodyInclusiveRequests:peak,virtualElapsedMs:sim.clock(),bodyLatencyMs:1200,requestedDelayMs:delay,requestedConcurrency:concurrency,fasterOptionsClamped:true,sourceCounts:last.categoryProgress};
  });
  // Check the interactions on the frozen script with normal panel storage.
+ await check('Library filters players by one twentieth of own points before ranking by distance without requests',async()=>{
+  const {window:w}=new JSDOM('<div id="content_value"></div>',{url:base});
+  let requests=0;
+  try{
+   w.indexedDB=new IDBFactory();w.game_data={player:{id:99,points:20000},village:{x:500,y:500}};
+   w.fetch=()=>{requests++;throw Error('Unexpected game request');};
+   const cache=source.createRankingCache(w),loadedAt=Date.now()-3600000;
+   const sample=rows.slice(0,4).map((row,i)=>({...row,points:[999,1000,1200,null][i]}));
+   await cache.write(base,sample,loadedAt,{complete:true});
+   const map={loadedAt,continents:['55'],players:{1:['55'],2:['55'],3:['55'],4:['55']},
+    positions:{1:[501500],2:[502500],3:[520500],4:[503500]}};
+   source.mount(w,cache,undefined,undefined,null,{cache:{read:async()=>map}});
+   const field=name=>w.document.querySelector('[data-field="'+name+'"]');
+   const listed=()=>Array.from(w.document.querySelectorAll('[data-role=ranking-table] tbody .sg-player a'),a=>a.textContent);
+   const size=field('minimum-points'),distance=field('distance-enabled');
+   await until(()=>!size.disabled&&!distance.disabled);
+   assert.equal(size.checked,false);assert.equal(listed().length,4);
+   distance.click();assert.deepEqual(listed(),[sample[0].name,sample[1].name,sample[3].name]);
+   size.click();assert.deepEqual(listed(),[sample[1].name]);
+   assert.equal(w.document.querySelector('[data-role=ranking-table] tbody tr').cells[0].firstChild.textContent,'1');
+   distance.click();assert.deepEqual(listed(),[sample[1].name,sample[2].name]);
+   size.click();assert.equal(listed().length,4);assert.equal(requests,0);
+   return {minimumPoints:1000,viewerPoints:20000,matchingNearbyPlayers:1,unknownScoresHidden:true,filterRequests:requests};
+  }finally{w.close();}
+ });
  await check('Library rechecks shared scores against the newest Full despite a later Quick in the selected mode',async()=>{
   const {window:w}=new JSDOM('<div id="content_value"></div>',{url:base});
   const action=name=>w.document.querySelector('[data-action="'+name+'"]');
