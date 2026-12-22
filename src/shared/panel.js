@@ -433,9 +433,7 @@
             else{todayData=next;updateToday();}
         };
         const serverStatus=add('div',undefined,statusCopy);serverStatus.dataset.role='server-pause';serverStatus.hidden=true;
-        const serverPause=createServerPause(window,()=>{
-            if(panel.isConnected){updateActions();scheduleWorldAvailability();}
-        });
+        const serverPause=createServerPause(window,scheduleWorldAvailability);
         const acquireCollection=createCollectionLock(window,()=>{
             // A suspended tab may have missed both notifications and the
             // stale-write check. Reconcile from local storage when idle.
@@ -623,18 +621,22 @@
             if(!busy)window.queueMicrotask(syncTabs);
         };
         worldStatus.title='Quick Refresh, Full Refresh and map refresh share one collection per hour, including failed and cancelled starts.';
-        function scheduleWorldAvailability(){
+        function scheduleWorldAvailability(deadline=0){
             if(worldTimer!==null)window.clearTimeout(worldTimer);
             if(!panel.isConnected)return;
-            const now=Date.now(),world=worldNextAllowedAt-now,pause=serverPause.remaining(now);
+            // A filter change can replace the expiry tick before it runs. Recheck
+            // controls on every explicit reschedule, and only at expiry on ticks.
+            const now=Date.now();
+            if(now>=deadline)updateActions();
+            else updateClock();
+            const world=worldNextAllowedAt-now,pause=serverPause.remaining(now);
             if(!EDITION.worldRefreshInterval&&!pause)return;
             const remaining=world>0&&pause?Math.min(world,pause):Math.max(world,pause);
+            const nextDeadline=remaining>0?now+remaining:Infinity;
             worldTimer=window.setTimeout(()=>{
                 if(!panel.isConnected)return;
                 syncVillage();
-                if(remaining>0&&Date.now()>=now+remaining)updateActions();
-                else updateClock();
-                scheduleWorldAvailability();
+                scheduleWorldAvailability(nextDeadline);
             },remaining>0?Math.min(remaining,1000):(distanceEnabled.checked||minimumPoints.checked)&&viewName!=='tribes'?1000:30000);
         }
         let gateRead=0;
@@ -660,7 +662,7 @@
                 if(!panel.isConnected||version!==gateRead)return;
                 worldGateError=error.message;
             }
-            worldGatePending=false;scheduleWorldAvailability();updateActions();
+            worldGatePending=false;scheduleWorldAvailability();
         }
         const collectionStarts=new WeakMap();
         // All world actions finish the pacing wait and these checks before
@@ -701,7 +703,7 @@
                 }
                 throw error;
             }
-            finally{scheduleWorldAvailability();if(panel.isConnected)updateActions();}
+            finally{scheduleWorldAvailability();}
             aborted(signal);
         };
         const updateSnapshotInfo=()=>{

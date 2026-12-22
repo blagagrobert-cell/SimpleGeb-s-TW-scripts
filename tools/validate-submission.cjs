@@ -55,6 +55,7 @@ const recordDates={scavenge:'01.12.2026',loot_res:'02.12.2026',loot_vil:'03.12.2
 function smallRanking(type,offset,count,next,defect){
  const records=Array.from({length:count},(_,i)=>{
   const id=offset+i+1,rank=defect==='tied successor'?offset+1:defect==='rank gap'&&i===1?id+1:id;
+  if(defect==='missing middle row'&&i===Math.floor(count/2))return '';
   return `<tr><td>${rank}</td><td><a href="?screen=info_player&id=${id}">Player ${id}</a></td><td></td><td>${100-id}</td><td>${recordDates[type]}</td></tr>`;
  }).join('');
  const rows=defect==='notice'?'<tr><td colspan="5">Temporarily unavailable</td></tr>':defect==='empty'?'':records;
@@ -826,6 +827,44 @@ async function main(){
    size.click();assert.equal(listed().length,4);assert.equal(requests,0);
    return {minimumPoints:1000,viewerPoints:20000,matchingNearbyPlayers:1,unknownScoresHidden:true,filterRequests:requests};
   }finally{w.close();}
+ });
+ await check('Library recovers a growing final page and unlocks world actions on a filter change at expiry',async()=>{
+  const {window:w}=new JSDOM('<div id="content_value"></div>',{url:base});
+  const realNow=Date.now,action=name=>w.document.querySelector('[data-action="'+name+'"]');
+  try{
+   w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={player:{id:1,points:152}};
+   const cache=source.createRankingCache(w),gate=source.createWorldRefreshGate(w);
+   const sim=scheduler(),offsets=[],previousAt=Date.now()-7200000;
+   let requests=0;
+   await cache.write(base,rows.slice(0,74),previousAt,{complete:true});
+   w.fetch=async url=>{
+    requests++;
+    const params=new URL(url).searchParams,type=params.get('type'),offset=Number(params.get('offset'));
+    if(!type)return singlePlayerResponse(url);
+    const missing=type==='scavenge'&&offset===50&&!offsets.includes(50);
+    if(type==='scavenge')offsets.push(offset);
+    return {ok:true,status:200,url,text:async()=>smallRanking(type,offset,25,offset<50?offset+25:null,missing?'missing middle row':undefined)};
+   };
+   source.mount(w,cache,options=>sim.drive(source.loadRankings({...options,clock:sim.clock,wait:sim.wait,parseHTML})));
+   await until(()=>!action('refresh').hidden&&!action('refresh').disabled);
+   await action('refresh').onclick();
+   assert.deepEqual(offsets,[0,25,50,50]);
+   const saved=await cache.read(base),player=saved.rows.find(row=>row.id==='63');
+   assert.equal(saved.previous.loadedAt,previousAt);assert.equal(saved.rows.length,75);
+   assert.equal(player.scavenge,37);assert.equal(player.total,74);
+   const {nextAllowedAt}=await gate.read(),before=requests;
+   const controls=['refresh','quick-refresh','refresh-continents'].map(action);
+   assert.ok(nextAllowedAt>Date.now()&&controls.every(button=>button.disabled));
+   // Reach the deadline without firing the old timer or refocusing the panel.
+   Date.now=()=>nextAllowedAt;
+   const filter=w.document.querySelector('[data-field=minimum-points]');
+   filter.click();assert.ok(filter.checked);
+   assert.match(w.document.querySelector('[data-role=world-refresh]').textContent,/Refresh ready/);
+   assert.ok(controls.every(button=>!button.disabled));
+   assert.equal((await gate.read()).nextAllowedAt,nextAllowedAt);assert.equal(requests,before);
+   return {growingRankingOffsets:offsets,previousPlayers:74,players:saved.rows.length,restoredRank:63,
+    restoredTotal:player.total,controlsUnlocked:controls.length,expiryRequests:requests-before,deadlineUnchanged:true};
+  }finally{Date.now=realNow;action('close')?.click();w.close();}
  });
  await check('Library rechecks shared scores against the newest Full despite a later Quick in the selected mode',async()=>{
   const {window:w}=new JSDOM('<div id="content_value"></div>',{url:base});

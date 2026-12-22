@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.14.14 submission packet](docs/submissions/tribal-chronicle-v0.14.14/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
+The [v0.14.15 submission packet](docs/submissions/tribal-chronicle-v0.14.15/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
 
 ## Tribal Chronicle
 
@@ -48,7 +48,7 @@ javascript:(async function(){if(document.getElementById('sg-combined-records')){
 
 Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
 
-This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.14.14, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.14.15, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
 
 ### Quickbar installation and use
 
@@ -72,7 +72,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel header shows **Made by Simple Geb** beside the running version, for example **Tribal Chronicle v0.14.14**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
+The panel header shows **Made by Simple Geb** beside the running version, for example **Tribal Chronicle v0.14.15**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
 
 Use **Update** in the header to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -127,7 +127,7 @@ The panel waits for the previous request interval to end before it records a wor
 
 **Retry save** appears if the browser cannot store a completed ranking, statistics update or map. Free some browser storage if necessary, then use the button while the panel is still open. It saves the original reading locally, even during a cooldown or server pause. It sends no requests. Closing the panel or starting another world collection discards the pending retry.
 
-The hourly countdown shows when you can start another collection. On upgrade, the script checks older saved rankings and the map once, including if you closed a previous version while its map was loading. If the browser cannot verify the last refresh, switch back to the tab or reopen the panel to retry the local check. Reaching zero never starts a request. **Refresh today** uses no world allowance. The proposed treatment of personal reads, request volume and batching still needs reviewer confirmation.
+The hourly countdown shows when you can start another collection. On upgrade, the script checks older saved rankings and the map once, including if you closed a previous version while its map was loading. If the browser cannot verify the last refresh, switch back to the tab or reopen the panel to retry the local check. When the wait ends, eligible refresh buttons become available even if you change filters as the countdown reaches zero. The panel never starts a request automatically. **Refresh today** uses no world allowance. The proposed treatment of personal reads, request volume and batching still needs reviewer confirmation.
 
 **Server pause** is a separate countdown. When the game sends a valid **Retry-After** delay, wait until it expires before starting another collection, including **Refresh today**. If the delay is a date, the panel uses the response’s **Date** header when valid. A pause detected while the browser can still cancel a pending start leaves the hour available. An already recorded start still counts.
 
@@ -394,7 +394,7 @@ Unexpected ranking response origins and malformed rankings stop the load. The la
 
 The panel follows the game’s ranking links and ignores unrelated page actions and quickbar links. If a category previously had records and now opens empty, the panel checks the first page once more. A second empty result leaves the saved ranking intact.
 
-If the ranking ends sooner than before on a short or empty page after the first page, the panel can reread that offset once. The replacement must keep the original players, ranks and navigation. This uses the same single recheck as earlier pages in that category.
+If the ranking ends sooner than before on a short or empty page after the first page, the panel can reread that offset once. A short final page can also show a definite gap in the numbered ranks, even on a first load or when the ranking has grown. Both cases use the same single recheck available to the category. The replacement must keep the original players, ranks and navigation.
 
 An early end can also trigger a check of the next page, even when the apparent last page is the first page or contains fewer players than usual. The panel also checks an empty page that still links ahead. Finding another player beyond the apparent end stops the ranking. When a shorter ranking ends on the first page with no Next link, the check must return an empty page. Previous counts never supply scores.
 

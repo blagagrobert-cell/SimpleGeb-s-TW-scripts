@@ -188,10 +188,11 @@ for(const phase of ['queued','writing','committed'])test('hourly timeout while t
   assert.deepEqual(await other.claim(),{nextAllowedAt:1000+hour});
  }
 });
-function panelFixture(indexedDB,loader,continentLoader,read=async()=>null){
+function panelFixture(indexedDB,loader,continentLoader,read=async()=>null,{source=library,player}={}){
  const dom=new JSDOM('<div id="content_value"></div><table id="in_a_day_ranking_table"></table>',{url:base});dom.window.indexedDB=indexedDB;dom.window.confirm=()=>true;
  let fetches=0,today=0;dom.window.fetch=()=>{fetches++;throw Error('unexpected fetch');};
- library.mount(dom.window,{read,write:async()=>{}},loader,async()=>{today++;return {total:2,loot:1,scavenge:1,villages:1,date:'2026-12-03',time:'12:00:00'};},null,{cache:{read:async()=>null,write:async()=>{}},loader:continentLoader});
+ if(player)dom.window.game_data={player};
+ source.mount(dom.window,{read,write:async()=>{}},loader,async()=>{today++;return {total:2,loot:1,scavenge:1,villages:1,date:'2026-12-03',time:'12:00:00'};},null,{cache:{read:async()=>null,write:async()=>{}},loader:continentLoader});
  return {dom,panel:dom.window.document.getElementById('sg-combined-records'),get fetches(){return fetches;},get today(){return today;}};
 }
 test('Library open is local, failed world collection retains cooldown, Today works and reload remains blocked',async()=>{
@@ -242,3 +243,36 @@ test('local cooldown timer reenables world controls at the deadline without netw
   f.panel.querySelector('[data-action="close"]').click();context.mock.timers.tick(hour);assert.equal(starts,1);
  }finally{f.dom.window.close();context.mock.timers.reset();}
 });
+for(const [edition,source] of [['development',development],['Library',library]]){
+ test(edition+' changing the points filter at cooldown expiry unlocks all world actions without focus',async t=>{
+  const indexedDB=new IDBFactory(),start=2*hour,deadline=start+hour;
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:deadline-1});
+  const gate=source.createWorldRefreshGate(surface(indexedDB),hour,()=>start);
+  await gate.claim();
+  const player={id:1,points:2000};
+  const rows=[{id:'1',name:'Player',points:2000,total:100,scavenge:90,loot:10,villages:1,
+   scavengeDate:'today',lootDate:'today',villagesDate:'today'}];
+  const cached=async()=>({rows,loadedAt:start,includeVillages:true});
+  let starts=0;
+  const unexpected=async()=>{starts++;throw Error('unexpected collection');};
+  const f=panelFixture(indexedDB,unexpected,unexpected,cached,{source,player});
+  try{
+   const status=()=>f.panel.querySelector('[data-role=world-refresh]').textContent;
+   const disabled=()=>['refresh','quick-refresh','refresh-continents'].map(name=>f.panel.querySelector('[data-action="'+name+'"]').disabled);
+   const toggle=f.panel.querySelector('[data-field=minimum-points]');
+   await settle(()=>!toggle.disabled&&status().includes('Refresh in'));
+   assert.deepEqual(disabled(),[true,true,true]);
+   // The deadline passed during an input event, before the queued timer ran.
+   t.mock.timers.setTime(deadline);
+   toggle.click();
+   assert.equal(toggle.checked,true);
+   assert.deepEqual(disabled(),[false,false,false]);
+   t.mock.timers.tick(1001);
+   assert.match(status(),/Refresh ready/);
+   assert.deepEqual(disabled(),[false,false,false]);
+   assert.equal(starts,0);
+   assert.equal(f.fetches,0);
+   assert.equal((await gate.read()).nextAllowedAt,deadline);
+  }finally{f.dom.window.close();t.mock.timers.reset();}
+ });
+}

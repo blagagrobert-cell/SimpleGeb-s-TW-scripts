@@ -1,4 +1,4 @@
-/* Simple Geb — Tribal Chronicle v0.14.14
+/* Simple Geb — Tribal Chronicle v0.14.15
  * UNAPPROVED Script Library acceptance candidate.
  * Same-origin game reads cover rankings, personal scores and public map exports.
  * At least 300 ms between starts, up to 3 concurrent requests. Limits pending review.
@@ -8,7 +8,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.14.14';
+    const VERSION='0.14.15';
     const EDITION=Object.freeze({"maximumConcurrency":3,"minimumDelay":300,"settingsNamespace":"sg-combined-records:library-settings:v1","worldRefreshInterval":3600000});
     // Source: src/library/panel-controls.js
     function prepareExistingPanel(window,existing){existing.scrollIntoView?.();return false;}
@@ -536,11 +536,14 @@
                     return request(state,0,{recheck:true});
                 }
                 if(original){
-                    if(parsed.rows.length!==state.pageSize||!confirmedReplacement(original,parsed)){
+                    if(parsed.rows.length!==state.pageSize||!confirmedReplacement(original,parsed,!original.next)){
                         throw incompleteRanking(shortPageMessage(state,0,original.rows.length,state.pageSize)+'First page could not be confirmed.');
                     }
                 }else{
                     state.pageSize=parsed.next?Number(new URL(parsed.next).searchParams.get('offset')):parsed.followingOffset??parsed.rows.length;
+                    // Without Next, the last rank can still prove a one-row gap.
+                    // Verify the same IDs and positions before preview or Today.
+                    if(!parsed.next&&parsed.rows.at(-1)?.sourceRank===parsed.rows.length+1)state.pageSize++;
                     if(!parsed.empty&&parsed.rows.length<state.pageSize){
                         if(state.shortPageRechecked)throw incompleteRanking('Incomplete ranking [category='+state.type+'; short first page on recheck].');
                         // There is no preceding page to verify the start. Only a
@@ -671,7 +674,11 @@
                     const emptySuccessor=state.successor?.empty;
                     let parsed=state.successor??await request(state,offset);
                     state.successor=null;
-                    const suspectEnd=offset>0&&!state.gap&&!emptySuccessor&&parsed.rows.length<state.pageSize&&offset+parsed.rows.length<previousCount;
+                    // Growth can hide a missing row from the count check. Ties
+                    // may trail the row position but cannot legitimately exceed it.
+                    const suspectEnd=offset>0&&!state.gap&&!emptySuccessor&&parsed.rows.length<state.pageSize&&
+                        (offset+parsed.rows.length<previousCount||
+                         parsed.rows.some((row,i)=>row.sourceRank!==null&&row.sourceRank>offset+i+1));
                     let boundaryChecked=false;
                     if(parsed.next){
                         if(state.pages+1>=MAX_PAGES_PER_CATEGORY)throw new Error('Excessive ranking pages.');
@@ -5506,9 +5513,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
             else{todayData=next;updateToday();}
         };
         const serverStatus=add('div',undefined,statusCopy);serverStatus.dataset.role='server-pause';serverStatus.hidden=true;
-        const serverPause=createServerPause(window,()=>{
-            if(panel.isConnected){updateActions();scheduleWorldAvailability();}
-        });
+        const serverPause=createServerPause(window,scheduleWorldAvailability);
         const acquireCollection=createCollectionLock(window,()=>{
             // A suspended tab may have missed both notifications and the
             // stale-write check. Reconcile from local storage when idle.
@@ -5696,18 +5701,22 @@ ${scope} [data-sign=loss] { color:#982d21; }
             if(!busy)window.queueMicrotask(syncTabs);
         };
         worldStatus.title='Quick Refresh, Full Refresh and map refresh share one collection per hour, including failed and cancelled starts.';
-        function scheduleWorldAvailability(){
+        function scheduleWorldAvailability(deadline=0){
             if(worldTimer!==null)window.clearTimeout(worldTimer);
             if(!panel.isConnected)return;
-            const now=Date.now(),world=worldNextAllowedAt-now,pause=serverPause.remaining(now);
+            // A filter change can replace the expiry tick before it runs. Recheck
+            // controls on every explicit reschedule, and only at expiry on ticks.
+            const now=Date.now();
+            if(now>=deadline)updateActions();
+            else updateClock();
+            const world=worldNextAllowedAt-now,pause=serverPause.remaining(now);
             if(!EDITION.worldRefreshInterval&&!pause)return;
             const remaining=world>0&&pause?Math.min(world,pause):Math.max(world,pause);
+            const nextDeadline=remaining>0?now+remaining:Infinity;
             worldTimer=window.setTimeout(()=>{
                 if(!panel.isConnected)return;
                 syncVillage();
-                if(remaining>0&&Date.now()>=now+remaining)updateActions();
-                else updateClock();
-                scheduleWorldAvailability();
+                scheduleWorldAvailability(nextDeadline);
             },remaining>0?Math.min(remaining,1000):(distanceEnabled.checked||minimumPoints.checked)&&viewName!=='tribes'?1000:30000);
         }
         let gateRead=0;
@@ -5733,7 +5742,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
                 if(!panel.isConnected||version!==gateRead)return;
                 worldGateError=error.message;
             }
-            worldGatePending=false;scheduleWorldAvailability();updateActions();
+            worldGatePending=false;scheduleWorldAvailability();
         }
         const collectionStarts=new WeakMap();
         // All world actions finish the pacing wait and these checks before
@@ -5774,7 +5783,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
                 }
                 throw error;
             }
-            finally{scheduleWorldAvailability();if(panel.isConnected)updateActions();}
+            finally{scheduleWorldAvailability();}
             aborted(signal);
         };
         const updateSnapshotInfo=()=>{

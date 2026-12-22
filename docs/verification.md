@@ -564,3 +564,9 @@ Simulate redirects on ranking pages, **Refresh today**, the personal village sup
 With 20,000 viewer points, check that 999 and unknown scores disappear while 1,000 and 1,001 remain. At 20,001 viewer points, the minimum is 1,001. Check the game page score first, then the viewer’s ranking row when the page score is missing. Verify that missing viewer points and incomplete rankings disable the checkbox.
 
 Check **Players** and **Favorites** with **Within** enabled. Assign distance ranks after filtering by size. Verify unchanged global ranks and tribe totals, no additional requests or stored preference, and a cleared checkbox on reopening.
+
+## v0.14.15 final pages and refresh controls
+
+In offline fixtures, omit a middle rank on a short final page. Try a first load and a ranking that has grown since the last Full. Verify recovery when the row returns, rejection of a persistent gap and no second recheck if the category has used its allowance. A normal short ending with consecutive ranks needs no extra read for a rank gap.
+
+Change the size or distance filter as the hourly wait ends. Check that eligible actions become usable without another click or a page reload, that a remaining server pause still applies and that expiry sends no requests.

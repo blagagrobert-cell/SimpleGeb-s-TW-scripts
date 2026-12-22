@@ -216,6 +216,55 @@ for(const [name,edition] of [['Development',development],['Library',library]]){
  }
 }
 
+for(const [name,edition] of [['Development',development],['Library',library]]){
+ for(const [scenario,mechanical] of [['after growth from 74 to 75',false],['on first load with an empty successor',true]]){
+  test(name+' rechecks a terminal rank gap '+scenario,async t=>{
+   // Missing #63 leaves 74 visible rows, so a count comparison cannot detect the gap.
+   const roster=Array.from({length:75},(_,i)=>i+1);
+   const s=fixture(t,edition,(offset,visit)=>{
+    const ids=roster.slice(offset,offset+25);
+    if(offset===50&&visit===1)ids.splice(12,1);
+    return {ids,ranks:ids,next:offset<50||mechanical&&offset===50?offset+25:null};
+   },()=>({ids:[63],next:null}));
+   const options=mechanical?{onPreview:preview=>assert.equal(preview.complete,false)}:
+    {previousRows:roster.slice(0,74).map(id=>({id:String(id),scavenge:1000-id}))};
+   const rows=await s.load({allowPartial:true,...options});
+   assert.deepEqual(s.offsets,mechanical?[0,25,50,75,50]:[0,25,50,50]);
+   assert.equal(rows.length,75);
+   const recovered=rows.find(row=>row.id==='63');
+   assert.equal(recovered.scavenge,937);
+   assert.equal(recovered.total,1874);
+   assert.ok(s.starts.slice(1).every((time,i)=>time-s.starts[i]>=300));
+  });
+ }
+
+ test(name+' rechecks a single-page ranking with a missing position before Today or preview',async t=>{
+  const first=[];
+  const s=fixture(t,edition,(_offset,visit)=>visit===1?
+   {ids:[1,3],ranks:[1,3],next:null}:{ids:[1,2,3],ranks:[1,2,3],next:null});
+  const rows=await s.load({allowPartial:true,onFirstPage:({type,document})=>{
+   if(type==='scavenge')first.push(document.querySelectorAll('#in_a_day_ranking_table tr').length-1);
+  },onPreview:preview=>assert.ok(preview.rows.some(row=>row.id==='2'))});
+  assert.equal(rows.length,3);
+  assert.deepEqual(first,[3]);
+  assert.deepEqual(s.offsets,[0,0]);
+ });
+
+ test(name+' rejects a persistent terminal rank gap after just one recheck',async t=>{
+  const s=fixture(t,edition,offset=>offset===3?{ids:[4,6],ranks:[4,6],next:null}:undefined);
+  await assert.rejects(s.load({allowPartial:true}),strictFailure);
+  assert.deepEqual(s.offsets,[0,3,3]);
+ });
+
+ test(name+' accepts a short terminal competition tie without a recheck',async t=>{
+  const s=fixture(t,edition,offset=>offset===0?{ids:[1,2,3,4],next:4}:
+   {ids:[5,6,7],ranks:[5,5,7],scores:[995,995,993],next:null});
+  const rows=await s.load({allowPartial:true});
+  assert.equal(rows.length,7);
+  assert.deepEqual(s.offsets,[0,4]);
+ });
+}
+
 for(const mechanical of [false,true]){
  test('a stable shorter last page is accepted with one boundary check, mechanical Next '+mechanical,async t=>{
   const s=fixture(t,development,offset=>{

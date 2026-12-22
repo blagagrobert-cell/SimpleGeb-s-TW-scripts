@@ -161,11 +161,14 @@
                     return request(state,0,{recheck:true});
                 }
                 if(original){
-                    if(parsed.rows.length!==state.pageSize||!confirmedReplacement(original,parsed)){
+                    if(parsed.rows.length!==state.pageSize||!confirmedReplacement(original,parsed,!original.next)){
                         throw incompleteRanking(shortPageMessage(state,0,original.rows.length,state.pageSize)+'First page could not be confirmed.');
                     }
                 }else{
                     state.pageSize=parsed.next?Number(new URL(parsed.next).searchParams.get('offset')):parsed.followingOffset??parsed.rows.length;
+                    // Without Next, the last rank can still prove a one-row gap.
+                    // Verify the same IDs and positions before preview or Today.
+                    if(!parsed.next&&parsed.rows.at(-1)?.sourceRank===parsed.rows.length+1)state.pageSize++;
                     if(!parsed.empty&&parsed.rows.length<state.pageSize){
                         if(state.shortPageRechecked)throw incompleteRanking('Incomplete ranking [category='+state.type+'; short first page on recheck].');
                         // There is no preceding page to verify the start. Only a
@@ -296,7 +299,11 @@
                     const emptySuccessor=state.successor?.empty;
                     let parsed=state.successor??await request(state,offset);
                     state.successor=null;
-                    const suspectEnd=offset>0&&!state.gap&&!emptySuccessor&&parsed.rows.length<state.pageSize&&offset+parsed.rows.length<previousCount;
+                    // Growth can hide a missing row from the count check. Ties
+                    // may trail the row position but cannot legitimately exceed it.
+                    const suspectEnd=offset>0&&!state.gap&&!emptySuccessor&&parsed.rows.length<state.pageSize&&
+                        (offset+parsed.rows.length<previousCount||
+                         parsed.rows.some((row,i)=>row.sourceRank!==null&&row.sourceRank>offset+i+1));
                     let boundaryChecked=false;
                     if(parsed.next){
                         if(state.pages+1>=MAX_PAGES_PER_CATEGORY)throw new Error('Excessive ranking pages.');
