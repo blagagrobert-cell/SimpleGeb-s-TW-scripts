@@ -866,6 +866,48 @@ async function main(){
     restoredTotal:player.total,controlsUnlocked:controls.length,expiryRequests:requests-before,deadlineUnchanged:true};
   }finally{Date.now=realNow;action('close')?.click();w.close();}
  });
+ for(const returns of [true,false]){
+  const scenario=returns?'restores a missing last player masked by a newcomer':'accepts a confirmed departure when a newcomer replaces the last player';
+  await check('Library '+scenario,async()=>{
+   const {window:w}=new JSDOM('<div id="content_value"></div>',{url:base});
+   const action=name=>w.document.querySelector('[data-action="'+name+'"]');
+   try{
+    w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={player:{id:1}};
+    const cache=source.createRankingCache(w),sim=scheduler(),previousAt=Date.now()-7200000;
+    const offsets={scavenge:[],loot_res:[],loot_vil:[]},files=[];
+    // Only scavenging listed player 75. Player 74 joins just above them.
+    const previous=Array.from({length:73},(_,i)=>({
+     id:String(i+1),name:'Player '+(i+1),scavenge:99-i,loot:99-i,total:198-2*i,
+     villages:99-i,scavengeDate:'yesterday',lootDate:'yesterday',villagesDate:'yesterday'
+    }));
+    previous.push({id:'75',name:'Player 75',scavenge:24,loot:0,total:24,villages:0,
+     scavengeDate:'yesterday',lootDate:'—',villagesDate:'—'});
+    await cache.write(base,previous,previousAt,{complete:true});
+    w.fetch=async url=>{
+     const {pathname,searchParams}=new URL(url);
+     const type=searchParams.get('type'),offset=Number(searchParams.get('offset'));
+     if(!type){files.push(pathname);return singlePlayerResponse(url);}
+     const restored=returns&&type==='scavenge'&&offsets[type].includes(50);
+     offsets[type].push(offset);
+     const count=offset===50&&!restored?24:25;
+     return {ok:true,status:200,url,text:async()=>smallRanking(type,offset,count,offset<50?offset+25:null)};
+    };
+    source.mount(w,cache,options=>sim.drive(source.loadRankings({...options,clock:sim.clock,wait:sim.wait,parseHTML})));
+    await until(()=>!action('refresh').hidden&&!action('refresh').disabled);
+    await action('refresh').onclick();
+    assert.deepEqual(offsets,{scavenge:[0,25,50,50],loot_res:[0,25,50],loot_vil:[0,25,50]});
+    const saved=await cache.read(base),last=saved.rows.find(row=>row.id==='75');
+    assert.equal(saved.previous.loadedAt,previousAt);assert.equal(saved.previous.rows.length,74);
+    assert.equal(saved.previous.rows.find(row=>row.id==='75').total,24);
+    assert.equal(saved.rows.length,returns?75:74);assert.ok(saved.rows.some(row=>row.id==='74'));
+    if(returns)assert.equal(last.total,25);else assert.equal(last,undefined);
+    assert.equal(saved.quick,undefined);assert.equal(files.length,6);
+    assert.ok((await source.createWorldRefreshGate(w).read()).nextAllowedAt>Date.now());
+    return {lastPlayerRecheck:offsets.scavenge,previousPlayers:74,players:saved.rows.length,
+     returned:returns,newTotal:last?.total??null,previousTotal:24,worldExports:files.length,cooldownRetained:true};
+   }finally{action('close')?.click();w.close();}
+  });
+ }
  await check('Library rechecks shared scores against the newest Full despite a later Quick in the selected mode',async()=>{
   const {window:w}=new JSDOM('<div id="content_value"></div>',{url:base});
   const action=name=>w.document.querySelector('[data-action="'+name+'"]');

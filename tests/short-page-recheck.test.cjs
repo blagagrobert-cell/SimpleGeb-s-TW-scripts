@@ -265,6 +265,72 @@ for(const [name,edition] of [['Development',development],['Library',library]]){
  });
 }
 
+for(const [name,edition] of [['Development',development],['Library',library]]){
+ // #74 joins above #75. A missing last row now leaves 74 consecutive
+ // positions, exactly as many as the previous complete ranking.
+ const roster=Array.from({length:75},(_,i)=>i+1);
+ const previousRows=roster.filter(id=>id!==74).map(id=>({id:String(id),scavenge:1000-id}));
+ const shortEnd=offset=>({ids:roster.slice(offset,Math.min(offset+25,74)),next:offset<50?offset+25:null});
+
+ for(const mechanical of [false,true]){
+  test(name+' recovers a missing last row hidden by a newcomer, mechanical Next '+mechanical,async t=>{
+   const s=fixture(t,edition,(offset,visit)=>{
+    const data=shortEnd(offset);
+    if(offset===50){
+     if(visit===2)data.ids.push(75);
+     if(mechanical)data.next=75;
+    }
+    return data;
+   },()=>({ids:[75],next:null}));
+   const rows=await s.load({allowPartial:true,previousRows});
+   assert.deepEqual(s.offsets,mechanical?[0,25,50,75,50]:[0,25,50,50]);
+   assert.equal(rows.length,75);
+   const last=rows.find(row=>row.id==='75');
+   assert.equal(last.scavenge,925);
+   assert.equal(last.total,1850);
+   assert.ok(s.starts.slice(1).every((time,i)=>time-s.starts[i]>=300));
+  });
+ }
+
+ test(name+' rechecks a missing last row in a single-page ranking before Today',async t=>{
+  const first=[];
+  const s=fixture(t,edition,(_offset,visit)=>({ids:visit===1?[1,2]:[1,2,3],ranks:[1,2,2],scores:[999,998,998],next:null}));
+  const rows=await s.load({previousRows:[{id:'1',scavenge:999},{id:'3',scavenge:998}],
+   onFirstPage:({type,document})=>{if(type==='scavenge')first.push(document.querySelectorAll('#in_a_day_ranking_table tr').length-1);}});
+  assert.deepEqual(s.offsets,[0,0]);
+  assert.deepEqual(first,[3]);
+  assert.equal(rows.find(row=>row.id==='3').scavenge,998);
+ });
+
+ test(name+' does not spend a second recheck for a possible departure at the end',async t=>{
+  const s=fixture(t,edition,(offset,visit)=>{
+   const data=shortEnd(offset);
+   if(offset===25&&visit===1)data.ids.pop();
+   return data;
+  });
+  const rows=await s.load({allowPartial:true,previousRows});
+  assert.deepEqual(s.offsets,[0,25,50,25]);
+  assert.equal(rows.length,74);
+  assert.ok(!rows.some(row=>row.id==='75'));
+ });
+
+ test(name+' confirms a missing last row when the player left every category',async t=>{
+  const s=fixture(t,edition,shortEnd);
+  const rows=await s.load({allowPartial:true,previousRows});
+  assert.deepEqual(s.offsets,[0,25,50,50]);
+  assert.equal(rows.length,74);
+  assert.ok(rows.some(row=>row.id==='74'));
+  assert.ok(!rows.some(row=>row.id==='75'));
+ });
+
+ test(name+' never probes for a missing last row when the prior score exceeds the tail',async t=>{
+  const prior=previousRows.map(row=>row.id==='75'?{...row,scavenge:980}:row);
+  const s=fixture(t,edition,shortEnd,()=>({ids:[75],next:null}));
+  await assert.rejects(s.load({allowPartial:true,previousRows:prior}),strictFailure);
+  assert.deepEqual(s.offsets,[0,25,50]);
+ });
+}
+
 for(const mechanical of [false,true]){
  test('a stable shorter last page is accepted with one boundary check, mechanical Next '+mechanical,async t=>{
   const s=fixture(t,development,offset=>{

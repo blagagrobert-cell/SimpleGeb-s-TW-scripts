@@ -1,4 +1,4 @@
-/* Simple Geb — Tribal Chronicle v0.14.15
+/* Simple Geb — Tribal Chronicle v0.14.16
  * UNAPPROVED Script Library acceptance candidate.
  * Same-origin game reads cover rankings, personal scores and public map exports.
  * At least 300 ms between starts, up to 3 concurrent requests. Limits pending review.
@@ -8,7 +8,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.14.15';
+    const VERSION='0.14.16';
     const EDITION=Object.freeze({"maximumConcurrency":3,"minimumDelay":300,"settingsNamespace":"sg-combined-records:library-settings:v1","worldRefreshInterval":3600000});
     // Source: src/library/panel-controls.js
     function prepareExistingPanel(window,existing){existing.scrollIntoView?.();return false;}
@@ -536,18 +536,21 @@
                     return request(state,0,{recheck:true});
                 }
                 if(original){
-                    if(parsed.rows.length!==state.pageSize||!confirmedReplacement(original,parsed,!original.next)){
+                    // A single page has no Next offset to establish its size. A
+                    // suspected missing last row can return, or stay absent.
+                    const appended=!original.next&&original.rows.length===state.pageSize&&parsed.rows.length===state.pageSize+1;
+                    if((parsed.rows.length!==state.pageSize&&!appended)||!confirmedReplacement(original,parsed,!original.next)){
                         throw incompleteRanking(shortPageMessage(state,0,original.rows.length,state.pageSize)+'First page could not be confirmed.');
                     }
+                    if(appended)state.pageSize++;
                 }else{
                     state.pageSize=parsed.next?Number(new URL(parsed.next).searchParams.get('offset')):parsed.followingOffset??parsed.rows.length;
                     // Without Next, the last rank can still prove a one-row gap.
                     // Verify the same IDs and positions before preview or Today.
                     if(!parsed.next&&parsed.rows.at(-1)?.sourceRank===parsed.rows.length+1)state.pageSize++;
-                    if(!parsed.empty&&parsed.rows.length<state.pageSize){
+                    if(!parsed.empty&&(parsed.rows.length<state.pageSize||!parsed.next&&possibleMissingLast(state,parsed.rows))){
                         if(state.shortPageRechecked)throw incompleteRanking('Incomplete ranking [category='+state.type+'; short first page on recheck].');
-                        // There is no preceding page to verify the start. Only a
-                        // full replacement can establish the size and first IDs.
+                        // Verify the replacement before delivering Today or a preview.
                         state.shortPageRechecked=true;
                         return request(state,0,{recheck:true,original:parsed});
                     }
@@ -558,6 +561,15 @@
                 }
             }
             return parsed;
+        }
+        // A newcomer can mask a missing final player without a rank or count
+        // gap. A prior personal best can only fit below the last score or tie it.
+        // Use it as a hint for one read, never to fill in a missing result.
+        function possibleMissingLast(state,rows){
+            if(state.shortPageRechecked||!state.previous?.length||!rows.length||rows.some(row=>row.sourceRank===null))return false;
+            const lastScore=rows.at(-1).score,here=new Set(rows.map(row=>row.id));
+            return state.previous.some(prior=>prior[state.field]>0&&prior[state.field]<=lastScore&&
+                !state.players.has(prior.id)&&!here.has(prior.id));
         }
         function confirmedReplacement(original,fresh,requirePositions=false){
             const ranks=new Map(fresh.rows.map(row=>[row.id,row.sourceRank]));
@@ -678,7 +690,8 @@
                     // may trail the row position but cannot legitimately exceed it.
                     const suspectEnd=offset>0&&!state.gap&&!emptySuccessor&&parsed.rows.length<state.pageSize&&
                         (offset+parsed.rows.length<previousCount||
-                         parsed.rows.some((row,i)=>row.sourceRank!==null&&row.sourceRank>offset+i+1));
+                         parsed.rows.some((row,i)=>row.sourceRank!==null&&row.sourceRank>offset+i+1)||
+                         possibleMissingLast(state,parsed.rows));
                     let boundaryChecked=false;
                     if(parsed.next){
                         if(state.pages+1>=MAX_PAGES_PER_CATEGORY)throw new Error('Excessive ranking pages.');

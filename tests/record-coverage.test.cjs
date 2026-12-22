@@ -110,6 +110,24 @@ for(const [name,source] of [['development',development],['Library',library]]){
         assert.deepEqual(result.offsets,[]);
         assert.deepEqual(result.saved,result.before);
     });
+    test(name+' keeps a player who only scavenged when a newcomer hides a missing last row',async t=>{
+        const players=Array.from({length:75},(_,i)=>i+1);
+        const initialRows=players.filter(id=>id!==74).map(record);
+        Object.assign(initialRows.at(-1),{loot:0,villages:0,lootDate:'—',villagesDate:'—',scavenge:24,total:24});
+        const result=await full(t,source,(type,offset,seen)=>{
+            const restored=type==='scavenge'&&offset===50&&seen.length===4;
+            const listed=players.slice(offset,Math.min(offset+25,restored?75:74));
+            return page(type,offset,listed,offset<50?offset+25:null);
+        },{initialRows});
+        assert.equal(result.saved.rows.length,75);
+        assert.equal(result.saved.rows.find(row=>row.id==='75').total,25,'use the new reading, never the older score');
+        assert.equal(result.saved.previous.rows.length,74);
+        assert.equal(result.saved.previous.rows.find(row=>row.id==='75').total,24);
+        assert.equal(result.quick,undefined);
+        assert.deepEqual(result.offsets,[0,25,50,50]);
+        assert.equal(result.exports.length,6);
+        assert.ok(result.deadline>Date.now());
+    });
     test(name+' rechecks a 24/25 last page against the newer Villages-off Full even after a Villages-on Quick',async t=>{
         const players=Array.from({length:75},(_,i)=>i+1),initialRows=players.map(record);
         Object.assign(initialRows[74],{scavenge:0,scavengeDate:'—',total:25});

@@ -570,3 +570,9 @@ Check **Players** and **Favorites** with **Within** enabled. Assign distance ran
 In offline fixtures, omit a middle rank on a short final page. Try a first load and a ranking that has grown since the last Full. Verify recovery when the row returns, rejection of a persistent gap and no second recheck if the category has used its allowance. A normal short ending with consecutive ranks needs no extra read for a rank gap.
 
 Change the size or distance filter as the hourly wait ends. Check that eligible actions become usable without another click or a page reload, that a remaining server pause still applies and that expiry sends no requests.
+
+## v0.14.16 missing last player
+
+In both editions, start with a saved Full ranking. Add a newcomer above the last player and omit the last row from a short final page. Keep consecutive ranks and the previous count. When the missing player’s previous positive score fits at the bottom, return the row on the single recheck. Verify the recovered ID and score, unchanged original IDs and ranks, and one hourly start.
+
+Repeat with a genuine departure from every category. Confirm that the panel can save the new ranking without restoring the missing player’s old score. If the player remains listed elsewhere, verify that a missing positive record still protects the last complete ranking.
