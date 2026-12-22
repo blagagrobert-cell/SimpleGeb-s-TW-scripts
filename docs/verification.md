@@ -596,3 +596,11 @@ In both editions, start with a full page at offset 0 and an empty page at 25 tha
 When the previous count does not establish a middle page, return an empty or short reply on the recheck. Confirm the script checks the adjacent page before accepting an end. Repeat with unseen players on that page and verify that the gap prevents saving. Keep the full replacement requirement when previous positive records extended beyond the page. Check for duplicate IDs, changed navigation, invalid ranks and scores out of order.
 
 Verify unchanged first-page behavior, no added probes of unlinked pages and at most one recheck per category. Confirm that a failed recovery preserves the previous Full and any eligible Quick fallback uses the original hourly start.
+
+## v0.14.20 empty first page with a Next link
+
+In both editions, start without a previous positive count. Return an empty page at offset 0 that links to 25. Repeat when first enabling **Villages** after a resources-only Full. Verify the request order of 0, 0, 25 and check that the initial blank response supplies neither preview rows nor Today scores.
+
+Return all 25 players on the recheck with the same link, numbered ranks, scores in order and unique IDs. Try a short replacement, a missing or changed link, invalid ranks, reversed scores and duplicate players. When both opening reads stay blank with the same link, verify that an empty successor allows a genuine empty category and a populated successor prevents saving.
+
+With no prior positive count and no link, confirm there is no extra read. With prior positive records, two blank opening reads must still preserve the saved Full. Check that the first page shares the single category recheck and the original hourly start and request limits remain in force.

@@ -153,13 +153,17 @@ for(const [name,source] of [['development',development],['Library',library]]){
                 players.map(id=>[String(id),100-id,200-2*id]));
         });
     }
-    for(const {scenario,firstLoad=false,seedVillages=true,persistent=false} of [
+    for(const {scenario,firstLoad=false,seedVillages=true,persistent=false,gap=25} of [
+        {scenario:'first Full',firstLoad:true,gap:0},
+        {scenario:'first Villages-on Full',seedVillages:false,gap:0},
+        {scenario:'persistent gap on first Full',firstLoad:true,persistent:true,gap:0},
         {scenario:'first Full',firstLoad:true},
         {scenario:'growth from 50 to 51 players'},
         {scenario:'first Villages-on Full',seedVillages:false},
         {scenario:'persistent gap on first Full',firstLoad:true,persistent:true}
     ]){
-        test(name+' rechecks a linked empty page without proof from history on '+scenario,async t=>{
+        const linkedPage=gap===0?'linked empty first page':'linked empty page';
+        test(name+' rechecks a '+linkedPage+' without proof from history on '+scenario,async t=>{
             const now=Date.now();
             t.mock.method(Date,'now',()=>now);
             const players=Array.from({length:51},(_,i)=>i+1);
@@ -167,7 +171,7 @@ for(const [name,source] of [['development',development],['Library',library]]){
             for(const row of initialRows){row.scavenge--;row.total--;}
             const trackedType=seedVillages?'scavenge':'loot_vil';
             const result=await full(t,source,(type,offset,seen)=>{
-                const empty=type===trackedType&&offset===25&&(persistent||seen.length===2);
+                const empty=type===trackedType&&offset===gap&&(persistent||seen.filter(value=>value===gap).length===1);
                 return page(type,offset,empty?[]:players.slice(offset,offset+25),offset<50?offset+25:null);
             },{firstLoad,initialRows,seedVillages,includeVillages:true,trackedType});
             assert.equal(result.deadline,now+hour);
@@ -177,10 +181,10 @@ for(const [name,source] of [['development',development],['Library',library]]){
             if(persistent){
                 assert.deepEqual(result.saved,{});
                 assert.deepEqual(result.exports,[]);
-                assert.deepEqual(result.offsets.filter(offset=>offset===25),[25,25]);
+                assert.deepEqual(result.offsets.filter(offset=>offset===gap),[gap,gap]);
                 return;
             }
-            assert.deepEqual(result.offsets,[0,25,25,50]);
+            assert.deepEqual(result.offsets,gap===0?[0,0,25,50]:[0,25,25,50]);
             assert.equal(result.exports.length,6);
             assert.equal(result.saved.includeVillages,true);
             if(firstLoad||!seedVillages)assert.ok(!result.saved.previous);

@@ -503,6 +503,48 @@ async function main(){
   }
   return {rejectedOffsets:observed};
  });
+ await check('Library verifies a linked blank first page before publishing the ranking or Today',async()=>{
+  const openingPageReads={};
+  for(const scenario of ['firstLoad','enableVillages','persistent','lostLink','genuineEmpty','noLink']){
+   const sim=scheduler(),offsets=[],starts=[],firstPages=[];
+   const villages=scenario==='enableVillages',target=villages?'loot_vil':'scavenge';
+   const previousResources=villages?Array.from({length:51},(_,i)=>({id:String(i+1),scavenge:98-i})):undefined;
+   const job=source.loadRankings({url:base,allowPartial:true,includeVillages:villages,previousResources,
+    clock:sim.clock,wait:sim.wait,parseHTML,
+    onFirstPage:({type,document})=>{
+     if(type===target)firstPages.push(document.querySelectorAll('#in_a_day_ranking_table tr').length-1);
+    },fetch:async url=>{
+     starts.push(sim.clock());
+     const params=new URL(url).searchParams,type=params.get('type'),offset=Number(params.get('offset'));
+     if(type!==target&&type!=='scavenge')return singlePlayerResponse(url);
+     const tracked=type===target;
+     const blank=tracked&&(scenario==='genuineEmpty'||offset===0&&(!offsets.length||scenario==='persistent'));
+     const noNext=tracked&&(scenario==='noLink'||scenario==='lostLink'&&offsets.length>0);
+     if(tracked)offsets.push(offset);
+     const next=noNext||offset===50||blank&&offset>0?null:offset+25;
+     return {ok:true,status:200,url,text:async()=>smallRanking(type,offset,blank?0:Math.min(25,51-offset),next)};
+    }});
+   if(scenario==='persistent'||scenario==='lostLink'){
+    await assert.rejects(sim.drive(job),error=>error.code==='INCOMPLETE_RANKING'&&!error.partial);
+    assert.deepEqual(offsets,scenario==='persistent'?[0,0,25]:[0,0]);
+    assert.deepEqual(firstPages,[]);
+   }else if(scenario==='genuineEmpty'||scenario==='noLink'){
+    const list=await sim.drive(job);
+    assert.deepEqual(offsets,scenario==='noLink'?[0]:[0,0,25]);
+    assert.equal(list.length,1);
+    assert.equal(list[0].scavenge,0);
+   }else{
+    const list=await sim.drive(job);
+    assert.deepEqual(offsets,[0,0,25,50]);
+    assert.deepEqual(firstPages,[25]);
+    assert.equal(list.length,51);
+    assert.ok(list.every(row=>row[villages?'villages':'scavenge']===100-Number(row.id)));
+   }
+   assert.ok(minimumSpacing(starts)>=intervalMs);
+   openingPageReads[scenario]=offsets;
+  }
+  return {openingPageReads};
+ });
  await check('Library verifies a linked empty middle page once before advancing',async()=>{
   const previousRows=Array.from({length:76},(_,i)=>({id:String(i+1),scavenge:98-i}));
   const emptyMiddleOffsets={};

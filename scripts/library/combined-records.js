@@ -1,4 +1,4 @@
-/* Simple Geb — Tribal Chronicle v0.14.19
+/* Simple Geb — Tribal Chronicle v0.14.20
  * UNAPPROVED Script Library acceptance candidate.
  * Same-origin game reads cover rankings, personal scores and public map exports.
  * At least 300 ms between starts, up to 3 concurrent requests. Limits pending review.
@@ -8,7 +8,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.14.19';
+    const VERSION='0.14.20';
     const EDITION=Object.freeze({"maximumConcurrency":3,"minimumDelay":300,"settingsNamespace":"sg-combined-records:library-settings:v1","worldRefreshInterval":3600000});
     // Source: src/library/panel-controls.js
     function prepareExistingPanel(window,existing){existing.scrollIntoView?.();return false;}
@@ -535,7 +535,20 @@
                     state.shortPageRechecked=true;
                     return request(state,0,{recheck:true});
                 }
-                if(original){
+                if(original?.empty){
+                    // On a first load the only evidence for the page size is its
+                    // Next link. Confirm it before handing the page to Today.
+                    if(!confirmedReplacement(original,parsed)||
+                        !parsed.empty&&(parsed.rows.length!==state.pageSize||!verifiedPositions(parsed.rows,0))){
+                        throw incompleteRanking(shortPageMessage(state,0,0,state.pageSize)+'First page could not be confirmed.');
+                    }
+                    if(parsed.empty){
+                        // Two empty replies may be a genuine empty category.
+                        // Verify its boundary once, before publishing a preview.
+                        await checkBoundary(state,0,parsed,state.players);
+                        parsed={...parsed,followingOffset:null};
+                    }
+                }else if(original){
                     // A single page has no Next offset to establish its size. A
                     // suspected missing last row can return, or stay absent.
                     const appended=!original.next&&original.rows.length===state.pageSize&&parsed.rows.length===state.pageSize+1;
@@ -548,7 +561,9 @@
                     // Without Next, the last rank can still prove a one-row gap.
                     // Verify the same IDs and positions before preview or Today.
                     if(!parsed.next&&parsed.rows.at(-1)?.sourceRank===parsed.rows.length+1)state.pageSize++;
-                    if(!parsed.empty&&(parsed.rows.length<state.pageSize||!parsed.next&&possibleMissingLast(state,parsed.rows))){
+                    const needsRecheck=parsed.empty?parsed.followingOffset!=null:
+                        parsed.rows.length<state.pageSize||!parsed.next&&possibleMissingLast(state,parsed.rows);
+                    if(needsRecheck){
                         if(state.shortPageRechecked)throw incompleteRanking('Incomplete ranking [category='+state.type+'; short first page on recheck].');
                         // Verify the replacement before delivering Today or a preview.
                         state.shortPageRechecked=true;
@@ -588,6 +603,18 @@
         function shortPageMessage(state,offset,count,nextOffset){
             return 'Incomplete source page [category='+state.type+'; offset='+offset+'; rows='+count+'/'+state.pageSize+'; next offset='+nextOffset+']. ';
         }
+        // Empty pages have no original IDs to compare. Require numbered
+        // positions and descending scores, allowing competition and dense ties.
+        function verifiedPositions(rows,offset,previous){
+            for(const [i,row] of rows.entries()){
+                const tied=previous&&row.score===previous.score&&row.sourceRank===previous.sourceRank;
+                const dense=previous?.sourceRank!=null&&row.sourceRank===previous.sourceRank+1;
+                if(row.sourceRank===null||previous&&row.score>previous.score||
+                    !(row.sourceRank===offset+i+1||tied||dense))return false;
+                previous=row;
+            }
+            return true;
+        }
         async function recheckLinkedEmpty(state,offset,original,previous){
             const incomplete=reason=>incompleteRanking(shortPageMessage(state,offset,0,original.followingOffset)+reason);
             if(state.shortPageRechecked)throw incomplete('Another short page was already rechecked in this ranking');
@@ -601,15 +628,8 @@
             if(short&&state.previousCount>original.followingOffset){
                 throw incomplete('The recheck did not restore the full middle page');
             }
-            // No original IDs survived to compare. Require numbered positions
-            // and descending scores, allowing competition and dense ties.
-            for(const [i,row] of fresh.rows.entries()){
-                const tied=row.score===previous.score&&row.sourceRank===previous.sourceRank;
-                const dense=previous.sourceRank!=null&&row.sourceRank===previous.sourceRank+1;
-                if(row.sourceRank===null||row.score>previous.score||!(row.sourceRank===offset+i+1||tied||dense)){
-                    throw incomplete('The recheck could not confirm the positions and score order');
-                }
-                previous=row;
+            if(!verifiedPositions(fresh.rows,offset,previous)){
+                throw incomplete('The recheck could not confirm the positions and score order');
             }
             // A short replacement may be a genuine ending with a mechanical
             // Next link. Check that boundary once without appending later rows.

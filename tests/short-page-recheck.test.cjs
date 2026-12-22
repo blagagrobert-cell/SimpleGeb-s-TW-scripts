@@ -537,10 +537,71 @@ for(const [name,edition] of [['Development',development],['Library',library]]){
  });
 }
 
-test('a first-load empty page with a forward link cannot conceal later records',async t=>{
- const s=fixture(t,library,offset=>offset===0?{ids:[]}:undefined);
+for(const [name,edition] of [['Development',development],['Library',library]]){
+ test(name+' rechecks a first-load empty page before Today and preview',async t=>{
+  const roster=Array.from({length:26},(_,i)=>i+1),observed=[],previews=[];
+  const s=fixture(t,edition,(offset,visit)=>{
+   if(offset)return {ids:[26],next:null};
+   if(visit===1)return {ids:[],next:25};
+   return {ids:roster.slice(0,25),next:25,ranks:[1,1,3],scores:[999,999,997]};
+  });
+  const rows=await s.load({allowPartial:true,onPreview:p=>previews.push(p),onFirstPage:({type,document})=>{
+   if(type==='scavenge')observed.push(document.querySelectorAll('#in_a_day_ranking_table tr').length-1);
+  }});
+  assert.deepEqual(s.offsets,[0,0,25]);
+  assert.deepEqual(observed,[25]);
+  assert.equal(previews[0].rows.length,25);
+  assert.equal(previews[0].rows.find(row=>row.id==='2').scavenge,999);
+  assert.deepEqual(rows.map(row=>[row.id,row.scavenge]),roster.map(id=>[String(id),id===2?999:1000-id]));
+  assert.ok(s.starts.slice(1).every((time,i)=>time-s.starts[i]>=300));
+ });
+
+ test(name+' rejects a first-load empty page with a forward link to later records',async t=>{
+  const s=fixture(t,edition,offset=>offset===0?{ids:[]}:undefined);
+  await assert.rejects(s.load({allowPartial:true}),strictFailure);
+  assert.deepEqual(s.offsets,[0,0,3]);
+ });
+
+ for(const linked of [true,false]){
+  test(name+' accepts a genuine first-load empty page '+(linked?'with mechanical Next':'without Next'),async t=>{
+   const s=fixture(t,edition,offset=>({ids:[],next:linked&&offset===0?3:null}));
+   const rows=await s.load({allowPartial:true});
+   assert.deepEqual(s.offsets,linked?[0,0,3]:[0]);
+   assert.deepEqual(rows.map(row=>[row.id,row.scavenge]),[['1',0]]);
+  });
+ }
+}
+
+for(const [problem,replacement] of [
+ ['a lost Next link',{next:null}],
+ ['a changed Next link',{next:6}],
+ ['a second blank page pointing to a different offset',{ids:[],next:6}],
+ ['positions starting at rank two',{ranks:[2,3,4]}],
+ ['a short replacement',{ids:[1,2]}],
+ ['a duplicate player',{ids:[1,2,2]}],
+ ['an unknown position',{unknown:true}],
+ ['a rank gap',{ranks:[1,3,3]}],
+ ['a false tie',{ranks:[1,1,3]}],
+ ['inverted scores',{scores:[995,998,997]}]
+]){
+ test('a first-load empty page cannot be repaired with '+problem,async t=>{
+  const observed=[];
+  const s=fixture(t,library,(_offset,visit)=>visit===1?{ids:[]}:replacement);
+  await assert.rejects(s.load({allowPartial:true,onPreview:()=>observed.push('preview'),onFirstPage:({type})=>{
+   if(type==='scavenge')observed.push('Today');
+  }}),strictFailure);
+  assert.deepEqual(s.offsets,[0,0]);
+  assert.deepEqual(observed,[]);
+ });
+}
+
+test('a first-load empty page uses the only recheck for that category',async t=>{
+ const s=fixture(t,development,(offset,visit)=>{
+  if(offset===0&&visit===1)return {ids:[]};
+  if(offset===3)return {ids:[4,5]};
+ });
  await assert.rejects(s.load({allowPartial:true}),strictFailure);
- assert.deepEqual(s.offsets,[0,3]);
+ assert.deepEqual(s.offsets,[0,0,3,6]);
 });
 
 test('one empty first page can recover before Today and does not permit a second recheck',async t=>{
