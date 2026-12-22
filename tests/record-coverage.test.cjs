@@ -128,6 +128,36 @@ for(const [name,source] of [['development',development],['Library',library]]){
         assert.equal(result.exports.length,6);
         assert.ok(result.deadline>Date.now());
     });
+    for(const outcome of ['recovered','departed','still listed elsewhere']){
+        test(name+' checks an empty linked last page hidden by a newcomer: '+outcome,async t=>{
+            // #75 joins above #76, so three full pages match the old count.
+            const players=Array.from({length:76},(_,i)=>i+1);
+            const initialRows=players.filter(id=>id!==75).map(record);
+            const elsewhere=outcome==='still listed elsewhere';
+            if(!elsewhere)Object.assign(initialRows.at(-1),{loot:0,villages:0,lootDate:'—',villagesDate:'—',scavenge:23,total:23});
+            const result=await full(t,source,(type,offset,seen)=>{
+                const scavenging=type==='scavenge';
+                if(offset===75){
+                    const present=scavenging?outcome==='recovered'&&seen.length===5:elsewhere;
+                    return page(type,offset,present?[76]:[]);
+                }
+                const next=offset<50||scavenging||elsewhere?offset+25:null;
+                return page(type,offset,players.slice(offset,offset+25),next);
+            },{initialRows});
+            if(elsewhere)preserved(result);
+            else{
+                assert.equal(result.saved.rows.length,outcome==='recovered'?76:75);
+                const player=result.saved.rows.find(row=>row.id==='76');
+                if(outcome==='recovered')assert.equal(player.total,24,'save the fresh scavenging record');
+                else assert.equal(player,undefined,'never restore a departed player from the cache');
+                assert.equal(result.saved.previous.rows.find(row=>row.id==='76').total,23);
+                assert.equal(result.quick,undefined);
+                assert.equal(result.exports.length,6);
+                assert.ok(result.deadline>Date.now());
+            }
+            assert.deepEqual(result.offsets,[0,25,50,75,75]);
+        });
+    }
     test(name+' rechecks a 24/25 last page against the newer Villages-off Full even after a Villages-on Quick',async t=>{
         const players=Array.from({length:75},(_,i)=>i+1),initialRows=players.map(record);
         Object.assign(initialRows[74],{scavenge:0,scavengeDate:'—',total:25});

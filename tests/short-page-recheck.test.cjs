@@ -292,6 +292,47 @@ for(const [name,edition] of [['Development',development],['Library',library]]){
   });
  }
 
+ test(name+' recovers a missing last player after a new arrival at every final page size',async t=>{
+  let current=roster.slice(0,25);
+  const s=fixture(t,edition,(offset,visit)=>{
+   const ids=current.slice(offset,offset+25);
+   if(offset===25&&visit===1)ids.pop();
+   return {ids,next:offset===0?25:null};
+  });
+  // An ordinary empty boundary with all previous players needs no recheck.
+  const unchanged=await s.load({allowPartial:true,previousRows:previousRows.slice(0,25)});
+  assert.equal(unchanged.length,25);
+  assert.deepEqual(s.offsets,[0,25]);
+
+  // At size 1 the newcomer takes #25 and the first read of offset 25 is empty.
+  for(let size=25;size>=1;size--){
+   const n=25+size,label='final page size '+size;
+   current=roster.slice(0,n);
+   s.offsets.length=0;
+   s.starts.length=0;
+   const prior=current.filter(id=>id!==n-1).map(id=>({id:String(id),scavenge:id===n?900:1000-id}));
+   const rows=await s.load({allowPartial:true,previousRows:prior});
+   assert.deepEqual(s.offsets,[0,25,25],label);
+   assert.equal(s.starts.length,4,label);
+   assert.deepEqual(rows.map(row=>[row.id,row.rank,row.scavenge]),current.map(id=>[String(id),id,1000-id]),label);
+  }
+ });
+
+ test(name+' uses the preceding score for a linked empty page only when the missing player could fit',async t=>{
+  const s=fixture(t,edition,(offset,visit)=>{
+   if(!offset)return {ids:[1,2,3],next:3};
+   return {ids:visit===1?[]:[4],ranks:[3],scores:[997],next:null};
+  });
+  const prior=score=>[{id:'1',scavenge:999},{id:'2',scavenge:998},{id:'4',scavenge:score}];
+  const high=await s.load({previousRows:prior(998)});
+  assert.equal(high.length,3);
+  assert.deepEqual(s.offsets,[0,3]);
+  s.offsets.length=0;
+  const tied=await s.load({previousRows:prior(997)});
+  assert.deepEqual(s.offsets,[0,3,3]);
+  assert.equal(tied.find(row=>row.id==='4').scavenge,997);
+ });
+
  test(name+' rechecks a missing last row in a single-page ranking before Today',async t=>{
   const first=[];
   const s=fixture(t,edition,(_offset,visit)=>({ids:visit===1?[1,2]:[1,2,3],ranks:[1,2,2],scores:[999,998,998],next:null}));

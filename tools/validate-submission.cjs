@@ -503,6 +503,31 @@ async function main(){
   }
   return {rejectedOffsets:observed};
  });
+ await check('Library recovers a missing final player at all 25 final page sizes',async()=>{
+  const recoveredFinalPageSizes=[];
+  for(let size=1;size<=25;size++){
+   const sim=scheduler(),offsets=[],starts=[],last=25+size;
+   // The next-to-last player just joined, masking the missing player in the count.
+   const previousRows=Array.from({length:last},(_,i)=>({id:String(i+1),scavenge:98-i})).filter(row=>row.id!==String(last-1));
+   const job=source.loadRankings({url:base,allowPartial:true,includeVillages:false,previousRows,
+    clock:sim.clock,wait:sim.wait,parseHTML,fetch:async url=>{
+     starts.push(sim.clock());
+     const params=new URL(url).searchParams,type=params.get('type'),offset=Number(params.get('offset'));
+     if(type!=='scavenge')return singlePlayerResponse(url);
+     const count=offset===0?25:offsets.includes(offset)?size:size-1;
+     offsets.push(offset);
+     return {ok:true,status:200,url,text:async()=>smallRanking(type,offset,count,offset===0?25:null)};
+    }});
+   const list=await sim.drive(job);
+   assert.deepEqual(offsets,[0,25,25]);
+   assert.equal(starts.length,4);
+   assert.ok(minimumSpacing(starts)>=intervalMs);
+   assert.equal(list.length,last);
+   assert.equal(list.find(row=>row.id===String(last)).scavenge,100-last);
+   recoveredFinalPageSizes.push(size);
+  }
+  return {recoveredFinalPageSizes};
+ });
  await check('Library rechecks the final offset and detects a replacement at the exact missing rank',async()=>{
   const previousRows=Array.from({length:75},(_,i)=>({id:String(i+1),scavenge:99-i,loot:99-i}));
   const observed={};

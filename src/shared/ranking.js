@@ -190,9 +190,13 @@
         // A newcomer can mask a missing final player without a rank or count
         // gap. A prior personal best can only fit below the last score or tie it.
         // Use it as a hint for one read, never to fill in a missing result.
-        function possibleMissingLast(state,rows){
-            if(state.shortPageRechecked||!state.previous?.length||!rows.length||rows.some(row=>row.sourceRank===null))return false;
-            const lastScore=rows.at(-1).score,here=new Set(rows.map(row=>row.id));
+        function possibleMissingLast(state,rows,preceding){
+            if(state.shortPageRechecked||!state.previous?.length||rows.some(row=>row.sourceRank===null))return false;
+            // A linked final page can be empty when its sole player is missing.
+            // In that case the preceding full page supplies the last known score.
+            const last=rows.at(-1)??preceding;
+            if(last?.sourceRank==null)return false;
+            const lastScore=last.score,here=new Set(rows.map(row=>row.id));
             return state.previous.some(prior=>prior[state.field]>0&&prior[state.field]<=lastScore&&
                 !state.players.has(prior.id)&&!here.has(prior.id));
         }
@@ -316,7 +320,7 @@
                     const suspectEnd=offset>0&&!state.gap&&!emptySuccessor&&parsed.rows.length<state.pageSize&&
                         (offset+parsed.rows.length<previousCount||
                          parsed.rows.some((row,i)=>row.sourceRank!==null&&row.sourceRank>offset+i+1)||
-                         possibleMissingLast(state,parsed.rows));
+                         possibleMissingLast(state,parsed.rows,rows.at(-1)));
                     let boundaryChecked=false;
                     if(parsed.next){
                         if(state.pages+1>=MAX_PAGES_PER_CATEGORY)throw new Error('Excessive ranking pages.');

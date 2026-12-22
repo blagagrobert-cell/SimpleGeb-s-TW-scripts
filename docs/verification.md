@@ -576,3 +576,9 @@ Change the size or distance filter as the hourly wait ends. Check that eligible 
 In both editions, start with a saved Full ranking. Add a newcomer above the last player and omit the last row from a short final page. Keep consecutive ranks and the previous count. When the missing player’s previous positive score fits at the bottom, return the row on the single recheck. Verify the recovered ID and score, unchanged original IDs and ranks, and one hourly start.
 
 Repeat with a genuine departure from every category. Confirm that the panel can save the new ranking without restoring the missing player’s old score. If the player remains listed elsewhere, verify that a missing positive record still protects the last complete ranking.
+
+## v0.14.17 linked empty final page
+
+In both editions, simulate each final page size from 1 through 25. Add a newcomer and omit the last player so the count still matches the previous Full. Return the player on the recheck and verify the saved ID and fresh score.
+
+For a one-player final page, the first response is empty. Link to it from a full page and test a missing positive score below and tied with the last visible score. Check that the script rereads only the linked offset once, with one hourly start. Remove the link while keeping the count unchanged and verify that the script stops at the full page. Also check a genuine departure and a category that already used its recheck.
