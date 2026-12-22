@@ -558,6 +558,27 @@
         const partialLabel=add('span',undefined,partialBar);
         const showPartial=add('button','View partial results',partialBar);
         showPartial.type='button';showPartial.dataset.action='show-partial';
+        function partialSummary({gaps,completedSources,includeVillages,loadedAt,totalPages}){
+            const categories=[];
+            for(const type of TYPES){
+                if(type==='loot_vil'&&!includeVillages)continue;
+                const issues=gaps.filter(gap=>gap.type===type);
+                if(!issues.length&&completedSources?.[type]!==false)continue;
+                const details=[];
+                const missing=issues.filter(gap=>gap.missing===1);
+                if(missing.length===1&&missing[0].rank)details.push('missing rank '+missing[0].rank);
+                else if(missing.length){
+                    const minimum=totalPages===null||missing.length!==issues.length;
+                    details.push((minimum?'at least ':'')+missing.length+' missing record'+(missing.length===1?'':'s'));
+                }
+                if(issues.some(gap=>gap.reason==='movement'))details.push('ranking positions changed');
+                if(!issues.length||issues.some(gap=>gap.reason==='incomplete'))details.push('incomplete');
+                const location=issues.length===1?' at offset '+issues[0].offset:'';
+                categories.push(CATEGORY_NAMES[type]+location+' · '+details.join(', '));
+            }
+            return 'Partial · '+new Date(loadedAt).toLocaleTimeString()+
+                (totalPages===null?' · Stopped early':'')+' · '+categories.join(' / ')+' ';
+        }
         const modeMatches=()=>lastComplete?.includeVillages===includeVillages.checked;
         const quickReady=()=>!restoring&&modeMatches()&&lastComplete.saved&&lastComplete.rows.length>0;
         // Finish restoring the fallback before offering an hourly collection.
@@ -736,7 +757,8 @@
             for(const name of ['players','tribes'])maxima[name]=datasets[name].reduce((max,row)=>({scavenge:Math.max(max.scavenge,row.scavenge),loot:Math.max(max.loot,row.loot),total:Math.max(max.total,row.total)}),{scavenge:0,loot:0,total:0});
             const previous=matchingPrevious(meta);
             const coverage={points:0,oda:0,odd:0,ods:0,odTotal:0};
-            if(meta.complete)for(const row of rows)for(const key of PLAYER_SNAPSHOT_SCORES)if(validSnapshotScore(row[key]))coverage[key]++;
+            // A partial view may display newer Quick scores for matching IDs.
+            if(meta.complete||meta.partial&&meta.statsLoadedAt)for(const row of rows)for(const key of PLAYER_SNAPSHOT_SCORES)if(validSnapshotScore(row[key]))coverage[key]++;
             const viewerPoints=coverage.points&&viewer?.id?rows.find(row=>row.id===String(viewer.id))?.points:null;
             const prepared={includeVillages:true,...meta,previous,rows,datasets,maxima,coverage,viewerPoints,fullRows:meta.fullRows||rows,
                 statsLoadedAt:Object.values(coverage).some(Boolean)?meta.statsLoadedAt??meta.loadedAt:null,
@@ -794,7 +816,7 @@
         });
         let renderedMinimum=0;
         const pointsFloor=()=>{
-            if(todayContextExpired||!model?.coverage.points)return 0;
+            if(todayContextExpired||!model?.complete||!model.coverage.points)return 0;
             const live=window.game_data?.player?.points;
             const current=typeof live==='string'&&/^\d+$/.test(live)?Number(live):live;
             const points=validSnapshotScore(current)&&current>0?current:model.viewerPoints;
@@ -828,7 +850,7 @@
             searchRow.hidden=!model;searchRow.style.display=model?'flex':'none';
             tribeStats.hidden=!model||viewName!=='tribes';
             tribeNote.hidden=tribeStats.hidden;
-            historyBar.hidden=!model;compare.disabled=!model?.complete;
+            historyBar.hidden=!model||Boolean(model.partial);compare.disabled=!model?.complete;
             freshness.hidden=!model?.complete;
             if(!model?.complete)columnPicker.hide();
             playerTools.update(model,viewName,todayContextExpired);
@@ -1623,9 +1645,7 @@
                 if(error.code==='INCOMPLETE_RANKING'&&active()&&collectionStarts.has(runController.signal)){
                     if(error.partial?.rows.length){
                         partialResult={...error.partial,loadedAt:Date.now()};
-                        partialLabel.textContent='Partial · '+new Date(partialResult.loadedAt).toLocaleTimeString()+' · '+
-                            error.partial.gaps.map(gap=>CATEGORY_NAMES[gap.type]+' at offset '+gap.offset+
-                                ' · '+(gap.rank?'missing rank '+gap.rank:'1 missing record')).join(' / ')+' ';
+                        partialLabel.textContent=partialSummary(partialResult);
                         if(!lastComplete)displayPartial();
                     }
                     updateSnapshotInfo();

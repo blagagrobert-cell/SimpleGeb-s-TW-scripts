@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.14.20 submission packet](docs/submissions/tribal-chronicle-v0.14.20/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
+The [v0.14.21 submission packet](docs/submissions/tribal-chronicle-v0.14.21/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
 
 ## Tribal Chronicle
 
@@ -48,7 +48,7 @@ javascript:(async function(){if(document.getElementById('sg-combined-records')){
 
 Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
 
-This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.14.20, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.14.21, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
 
 ### Quickbar installation and use
 
@@ -72,7 +72,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel header shows **Made by Simple Geb** beside the running version, for example **Tribal Chronicle v0.14.20**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
+The panel header shows **Made by Simple Geb** beside the running version, for example **Tribal Chronicle v0.14.21**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
 
 Use **Update** in the header to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -145,15 +145,19 @@ Where supported, tabs share update notices through BroadcastChannel. An older co
 
 Returning to a tab rechecks the local hourly allowance. World collection needs working IndexedDB. Personal Today readings stay separate from public history and tab notifications. Clearing site data or browser storage eviction may remove the history.
 
-The last complete ranking stays visible during a refresh. Each category allows one extra read to verify a suspicious first, middle or final page. When the first page is one row short of its Next offset, only a full replacement with the same Next link and every original player ID can establish the page size. A second short first page stops the ranking. For a short middle page that contains players, the panel checks the next page first. If a replacement page shows an original player at a different rank, the panel stops the ranking. Otherwise it could miss a player who moved across the page boundary. Two overlapping short readings can also complete an interior page if they agree on every shared record and account for every position between the neighbouring pages.
+If a page comes back short or a player moves between pages, the panel can check the affected pages again during the same Full Refresh. The last complete ranking stays visible. With **Villages** off, the two resource rankings share **two extra reads**. With it on, all three rankings share **three**. A single ranking can use more than one of those reads at different offsets. Each page can be rechecked only once.
 
-On a first load, an empty first page with a **Next** link gets one recheck before the panel follows the link or uses that page for the preview or Today. This also applies when you first enable **Villages**. A replacement with players must be full, with the same link, valid numbered ranks, scores in order and no duplicate players.
+For example, if two scavenging pages each show 24 of 25 players, the panel can recheck both. A replacement must account for the original players and keep the same Next link. Two incomplete readings can fill an interior page only if they agree on the records they share and account for every position between the neighbouring pages.
+
+On a first load, an empty first page with a **Next** link can get one recheck before the panel follows the link or uses that page for the preview or Today. This also applies when you first enable **Villages**. A replacement with players must be full, with the same link, valid numbered ranks, scores in order and no duplicate players.
 
 If a full page links to an empty page and its Next link points to the expected page, the panel can reread the empty page before moving on. This works on a first load, when a ranking grows and when you first enable **Villages**.
 
 A full replacement must keep the same link, with valid numbered ranks, scores in order and no duplicate players. If the previous ranking showed players beyond that page, a full replacement is required. Otherwise, an empty or short reply can mark the end only after the panel checks the next page for missing players. An unresolved gap leaves any saved ranking intact. Quick Refresh can still update statistics and the map when eligible.
 
-If both readings of an interior page show the same single gap and the surrounding pages check out, **View partial results** opens the available rows. With no previous ranking the panel shows this view directly. A dash means unavailable and **≥** marks a minimum. This also applies if a player’s previous record disappears from another category. For example, 600 plundered and an unverified scavenging score show as **≥ 600** combined. This view stays in the open panel, separate from saved rankings, history and comparisons. **Back to complete ranking** returns to the saved data. Switching views uses no requests.
+When verified rows are available after an incomplete refresh, **View partial results** opens them separately. The summary groups known gaps by category. If positions changed or collection stopped early, the panel flags the affected rankings without guessing how many players are missing. A dash means unavailable and **≥** marks a minimum. For example, 600 plundered and an unverified scavenging score show as **≥ 600** combined.
+
+With no previous ranking the panel can show partial results directly. Otherwise use **Back to complete ranking** to return to the saved data. A successful Quick fallback can add fresh statistics for matching players. If it fails, the partial view shows dashes in those columns. Partial results stay in the open panel, outside saved rankings, history and comparisons. Switching views sends no requests.
 
 If a listed player’s previous positive record disappears, the panel keeps the last complete ranking. A zero shown by the game is valid. Players who leave all rankings can drop off the list.
 
@@ -163,7 +167,7 @@ If the ranking is incomplete, **Full Refresh** can still run **Quick Refresh** f
 
 If a Full save failed in this tab, newer Quick statistics from another tab can still appear for matching players. The open panel keeps its own resource records and marks them as unsaved.
 
-Ranking and Today reads reject partial HTTP responses, hidden digits, mixed thousands separators and numbers split across lines. The game’s usual separator spans still work. Repeated players, malformed offsets, impossible ranks or unfamiliar status rows stop a ranking load. An empty ranking table must have a closing tag in the response. A page listing players also needs a complete navigation table. A download cut off at the header or inside pagination cannot replace the last complete ranking. Properly closed header-only tables and recognized English empty-list messages still work.
+Ranking and Today reads reject partial HTTP responses, hidden digits, mixed thousands separators and numbers split across lines. The game’s usual separator spans still work. Unresolved duplicate players, malformed offsets, impossible ranks or unfamiliar status rows stop a ranking load. An empty ranking table must have a closing tag in the response. A page listing players also needs a complete navigation table. A download cut off at the header or inside pagination cannot replace the last complete ranking. Properly closed header-only tables and recognized English empty-list messages still work.
 
 **Quick Refresh** needs a saved, nonempty player list for the selected **Villages** setting. It checks that the saved ranking is still current before using the hour. If the selection has no matching data, switch back to the saved mode or use **Full Refresh** when eligible. A failed download or a set of exports without a single score for the listed players leaves the saved statistics intact. If the browser saves statistics but cannot store the map, the panel reports the map failure separately.
 
@@ -384,9 +388,9 @@ Opening a cached snapshot does not measure fresh collection time. A Quick Refres
 
 **Villages** is enabled by default. Turn it off before a full collection to load only the two resource rankings. Village cells then say **Not loaded**. This option skips the village-count ranking. The separate public village map is still used for distance and continent filtering.
 
-Each category follows the game’s Next links in order, one page at a time. Different categories can load together. The status shows pages read so far and the final total for each finished category. A single remaining category may take longer on a slow connection.
+The panel follows each category’s Next links in order, one page at a time. When the next page is ready to request, the panel favours reading two neighbouring pages close together. Other categories can use the available slots while a response is pending. The status shows pages read so far and the final total for each finished category.
 
-Reading pages in order reduces the risk of combining an old page with a newer neighbour when standings move. The game can still change during collection. Repeated players and contradictory positions stop the ranking. The script cancels pending requests before any eligible Quick fallback. If another category just received HTTP 429, the fallback waits out the remaining retry delay.
+A player can still move during a refresh. If a page ends with the same player who starts the next page, the panel can reread the earlier page. A newcomer or a promotion can explain the overlap. The panel checks that each player now appears once, the ranks and scores line up and the Next link still matches. If the change cannot be verified, the panel keeps the last complete records. It cancels pending requests before any eligible Quick fallback and waits out any remaining HTTP 429 retry delay.
 
 Switching **Villages** checks local storage without making requests. Quick Refresh requires a saved ranking for the selected setting. Switch back to the setting shown beside the ranking or use Full Refresh to collect the selected one.
 
@@ -400,7 +404,7 @@ Unexpected ranking response origins and malformed rankings stop the load. The la
 
 The panel follows the game’s ranking links and ignores unrelated page actions and quickbar links. If a category previously had positive records and now opens empty, the panel checks the first page once more. A second empty result stops the ranking and leaves the saved data intact.
 
-Without previous positive records, a blank first page with a **Next** link uses the same single recheck. If both reads are blank and keep the same link, the linked page must also be empty. Finding players there blocks saving. A blank opening page without a link needs no extra read in this case.
+Without previous positive records, a blank first page with a **Next** link can use one of the shared checks. If both reads are blank and keep the same link, the linked page must also be empty. Finding players there blocks saving. A blank opening page without a link needs no extra read in this case.
 
 If the ranking ends sooner than before on a short or empty page after the first page, the panel can reread that offset once. A short final page can also show a definite gap in the numbered ranks, even on a first load or when the ranking has grown.
 
@@ -408,7 +412,7 @@ A newcomer can hide a missing last player by keeping the count unchanged. Even w
 
 If the missing player was alone on the final page, that page can appear empty. When a full page links to it, the panel can reread the empty page if the missing player’s previous positive score was at or below the last score on the full page. This check follows the game’s link and never guesses a page number.
 
-These checks share one reread per category within the same hourly collection. The replacement must keep the original players, ranks and navigation. Players can still leave the rankings, and some omissions may go undetected.
+All these checks draw from the same two or three extra reads. The panel never fills missing scores from an earlier snapshot. Players can still leave the rankings, and some omissions may go undetected.
 
 An early end can also trigger a check of the next page, even when the apparent last page is the first page or contains fewer players than usual. The panel also checks the next page if an apparent end still links ahead. Finding another player beyond the apparent end stops the ranking. When a shorter ranking ends on the first page with no Next link, the check must return an empty page. Previous counts never supply scores.
 
@@ -449,4 +453,4 @@ The Players and Favorites views group the view, tribe, continent and distance co
 
 Both editions enforce the same hourly world collection limit described under [Saved world rankings and Refresh](#saved-world-rankings-and-refresh). This reflects the Script Library Rules observed on Beta zz1 on 3 December 2026. Passing offline checks does not grant game approval.
 
-Each ranking attempt has a 20-second timeout. A run stops at 10,000 pages per category, or sooner at the end of each ranking. Each category permits one additional recheck, shared across first, middle and final pages. The adjacent boundary check counts toward the page limit. Cancellation, category mismatches, malformed records, repeated players, pagination gaps and request failures prevent saving an incomplete ranking. The table defaults to 25 players per output page, with 50, 100 and 250 also available. Page changes use the loaded results and do not request rankings again. These limits are implementation choices pending team review.
+Each ranking attempt has a 20-second timeout. A run stops at 10,000 pages per category, or sooner at the end of each ranking. A full collection also permits two verification reads, or three with **Villages** enabled. Each category and offset combination can be rechecked once. The adjacent boundary check counts toward the page limit. Cancellation, category mismatches, malformed records, unresolved gaps, duplicate players and request failures prevent saving an incomplete ranking. The table defaults to 25 players per output page, with 50, 100 and 250 also available. Page changes use the loaded results and do not request rankings again. These limits are implementation choices pending team review.

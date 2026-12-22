@@ -83,8 +83,7 @@ test('a premature end below the previous record count checks the adjacent page b
 for(const [reason,replacement] of [
  ['a changed player',{ids:[1,3,99],next:3}],
  ['a changed link',{ids:[1,2,3],next:null}],
- ['a second gap',{ids:[1,2],next:3}],
- ['another short page in the same category',{ids:[1,2,3],next:3}]
+ ['a second gap',{ids:[1,2],next:3}]
 ]){
  test('a short first page cannot be promoted after '+reason,async t=>{
   const s=fixture(t,development,(offset,visit)=>{
@@ -134,13 +133,13 @@ for(const [problem,replacement] of [
  });
 }
 
-test('a second short page in one category cannot spend another verification request',async t=>{
+test('two short pages in one category can share the collection allowance',async t=>{
  const s=fixture(t,development,(offset,visit)=>{
   if(visit===1&&[3,9].includes(offset))return {ids:[offset+1,offset+2]};
  });
- await assert.rejects(s.load(),/Incomplete source page.*offset=9/i);
+ assert.equal((await s.load()).length,15);
  assert.equal(s.visits(3),2);
- assert.equal(s.visits(9),1);
+ assert.equal(s.visits(9),2);
 });
 
 test('a transient network failure on verification does not trigger a transport retry',async t=>{
@@ -287,10 +286,10 @@ test('a linked empty middle page accepts a dense tie continuing into the next pa
  assert.deepEqual(rows.map(row=>row.scavenge),[999,998,997,996,996,995,994]);
 });
 
-test('a linked empty middle page cannot spend a second recheck',async t=>{
+test('a linked empty middle page can use another category’s spare recheck',async t=>{
  const s=emptyMiddle(t,development,{},{spent:true});
- await assert.rejects(s.load(middleOptions),strictFailure);
- assert.deepEqual(s.offsets,[0,0,25]);
+ assert.equal((await s.load(middleOptions)).length,76);
+ assert.deepEqual(s.offsets,[0,0,25,25,50,75]);
 });
 
 for(const [name,edition] of [['Development',development],['Library',library]]){
@@ -499,14 +498,14 @@ for(const [change,fresh] of [
  });
 }
 
-test('the last page cannot spend a second recheck after an earlier repair',async t=>{
+test('the last page can confirm a departure after an earlier repair',async t=>{
  const s=fixture(t,development,(offset,visit)=>{
   if(offset===3&&visit===1)return {ids:[4,5]};
   if(offset===6)return {ids:[7,8],next:null};
   if(offset>=9)return {ids:[],next:null};
  });
- await assert.rejects(s.load({allowPartial:true,previousCounts:{scavenge:9}}),strictFailure);
- assert.deepEqual(s.offsets,[0,3,6,3]);
+ assert.equal((await s.load({allowPartial:true,previousCounts:{scavenge:9}})).length,8);
+ assert.deepEqual(s.offsets,[0,3,6,3,6,9]);
 });
 
 for(const [name,edition] of [['Development',development],['Library',library]]){
@@ -595,16 +594,16 @@ for(const [problem,replacement] of [
  });
 }
 
-test('a first-load empty page uses the only recheck for that category',async t=>{
+test('a first-load empty page and a second gap share the allowance',async t=>{
  const s=fixture(t,development,(offset,visit)=>{
   if(offset===0&&visit===1)return {ids:[]};
   if(offset===3)return {ids:[4,5]};
  });
- await assert.rejects(s.load({allowPartial:true}),strictFailure);
- assert.deepEqual(s.offsets,[0,0,3,6]);
+ await assert.rejects(s.load({allowPartial:true}),error=>error.partial?.gaps[0].rank===6);
+ assert.deepEqual(s.offsets,[0,0,3,6,3,9,12]);
 });
 
-test('one empty first page can recover before Today and does not permit a second recheck',async t=>{
+test('a second gap can use a spare recheck after the first page recovers before Today',async t=>{
  const first=[];
  const s=fixture(t,development,(offset,visit)=>{
   if(offset===0&&visit===1)return {ids:[],next:null};
@@ -612,9 +611,9 @@ test('one empty first page can recover before Today and does not permit a second
  });
  await assert.rejects(s.load({allowPartial:true,previousCounts:{scavenge:15},onFirstPage:({type,document})=>{
   if(type==='scavenge')first.push(document.querySelectorAll('#in_a_day_ranking_table tr').length-1);
- }}),strictFailure);
+ }}),error=>error.partial?.gaps[0].rank===6);
  assert.deepEqual(first,[3]);
- assert.deepEqual(s.offsets,[0,0,3,6]);
+ assert.deepEqual(s.offsets,[0,0,3,6,3,9,12]);
 });
 
 test('a shorter single page cannot use a repeated first page to prove its unknown boundary',async t=>{
@@ -757,12 +756,17 @@ for(const [name,edition] of [['Development',development],['Library',library]]){
  });
 }
 
-test('a later duplicate discards the partial result',async t=>{
+test('a non-adjacent duplicate discards the disputed category from partial results',async t=>{
  const s=fixture(t,development,offset=>{
   if(offset===9)return {ids:[10,11]};
   if(offset===12)return {ids:[13,14,1]};
  });
- await assert.rejects(s.load({allowPartial:true}),error=>strictFailure(error)&&/repeated player/i.test(error.message));
+ await assert.rejects(s.load({allowPartial:true}),error=>{
+  assert.match(error.message,/repeated player/i);
+  assert.equal(error.partial.gaps.at(-1).reason,'movement');
+  assert.deepEqual(error.partial.rows.map(row=>[row.id,row.scavenge]),[['1',null]]);
+  return true;
+ });
 });
 
 test('cancellation after a confirmed gap never exposes a partial payload',async t=>{
@@ -771,4 +775,97 @@ test('cancellation after a confirmed gap never exposes a partial payload',async 
   if(p.phase==='load'&&p.type==='scavenge'&&p.pages===4)s.controller.abort();
  }}),error=>!error.partial&&error.code!=='INCOMPLETE_RANKING'&&/cancel/i.test(error.message));
  assert.equal(s.visits(9),2);
+});
+
+for(const [name,edition] of [['Development',development],['Library',library]]){
+ for(const villages of [false,true]){
+  const budget=villages?3:2;
+  test(name+' pools '+budget+' verifications across active rankings and stops on exhaustion',async t=>{
+   for(const excess of [false,true]){
+    const broken=budget+Number(excess);
+    const s=fixture(t,edition,(offset,visit)=>{
+     const short=visit===1&&offset>0&&offset<=broken*3;
+     return {ids:Array.from({length:short?2:3},(_,i)=>offset+i+1),next:offset<15?offset+3:null};
+    });
+    const load=s.load({includeVillages:villages,allowPartial:true});
+    if(excess){
+     await assert.rejects(load,error=>{
+      assert.equal(error.code,'INCOMPLETE_RANKING');
+      const partial=error.partial;
+      assert.deepEqual(partial.gaps,[{type:'scavenge',offset:broken*3,rank:null,missing:null,reason:'incomplete'}]);
+      assert.equal(partial.completedSources.scavenge,false);
+      assert.equal(partial.rows.length,broken*3);
+      return true;
+     });
+    }else{
+     const rows=await load;
+     assert.equal(rows.length,18);
+     assert.deepEqual(rows.map(x=>x.scavenge),Array.from({length:18},(_,i)=>999-i));
+    }
+    assert.equal(s.offsets.length-new Set(s.offsets).size,budget);
+    assert.ok(s.offsets.every(offset=>s.visits(offset)<=2));
+    assert.ok(s.starts.slice(1).every((time,i)=>time-s.starts[i]>=300));
+   }
+  });
+ }
+ test(name+' two stable holes in one ranking retain verified players and both unknown scores',async t=>{
+  const s=fixture(t,edition,offset=>offset===3?{ids:[4,6],ranks:[4,6]}:offset===9?{ids:[10,11]}:undefined,
+     ()=>({ids:[5,12],next:null}));
+  await assert.rejects(s.load({allowPartial:true}),error=>{
+   const p=error.partial;
+   assert.deepEqual(p.gaps.map(gap=>[gap.offset,gap.rank]),[[3,5],[9,12]]);
+   assert.equal(p.rows.length,15);
+   for(const id of ['5','12']){
+    const row=p.rows.find(row=>row.id===id);
+    assert.equal(row.scavenge,null);
+    assert.equal(row.pending.total,true);
+    assert.equal(row.total,row.loot);
+   }
+   assert.equal(p.rows.find(row=>row.id==='15').scavenge,985);
+   return true;
+  });
+  assert.deepEqual(s.offsets,[0,3,6,3,9,12,9]);
+ });
+ test(name+' competing rankings cannot overdraw the shared recheck allowance',async t=>{
+  const seen=[];
+  const data=(type,offset)=>{
+   const key=type+':'+offset,first=!seen.includes(key);
+   seen.push(key);
+   return {ids:Array.from({length:first&&[3,9].includes(offset)?2:3},(_,i)=>offset+1+i)};
+  };
+  const s=fixture(t,edition,offset=>data('scavenge',offset),data);
+  await assert.rejects(s.load({includeVillages:true,allowPartial:true}),error=>error.partial?.gaps.some(g=>g.reason==='incomplete'));
+  assert.equal(seen.length-new Set(seen).size,3);
+  assert.ok(seen.every(key=>seen.filter(item=>item===key).length<=2));
+ });
+ test(name+' ready neighbouring pages form pairs without starving other rankings',async t=>{
+  const starts=[];
+  const data=(type,offset)=>{starts.push(type+':'+offset);};
+  const s=fixture(t,edition,offset=>data('scavenge',offset),data);
+  const rows=await s.load({includeVillages:true,...delayedClock()});
+  assert.equal(rows.length,15);
+  assert.deepEqual(starts.slice(0,3),['scavenge:0','loot_res:0','loot_vil:0']);
+  assert.deepEqual(starts.slice(3,9),['scavenge:3','scavenge:6','loot_res:3','loot_res:6','loot_vil:3','loot_vil:6']);
+  assert.equal(starts.length,15);
+  function delayedClock(){
+   let now=0;
+   return {clock:()=>now,wait:async ms=>{await new Promise(resolve=>setImmediate(resolve));now+=ms;}};
+  }
+ });
+}
+
+test('a later conflicting short page preserves only verified records from earlier pages',async t=>{
+ const s=fixture(t,library,(offset,visit)=>{
+  if(offset===3)return {ids:[4,5]};
+  if(offset===9)return visit===1?{ids:[10,11]}:{ids:[10,12],ranks:[10,12],scores:[700,699]};
+ });
+ await assert.rejects(s.load({allowPartial:true}),error=>{
+  assert.equal(error.code,'INCOMPLETE_RANKING');
+  const {gaps,rows,totalPages}=error.partial;
+  assert.equal(totalPages,null);
+  assert.deepEqual(gaps.map(gap=>[gap.offset,gap.missing]),[[3,1],[9,null]]);
+  assert.deepEqual(rows.map(row=>Number(row.id)),[1,2,3,4,5,7,8,9]);
+  return true;
+ });
+ assert.deepEqual(s.offsets,[0,3,6,3,9,12,9]);
 });

@@ -52,11 +52,12 @@ function sortRanking(panel,key,direction){
  return [...table.tBodies[0].rows];
 }
 const recordDates={scavenge:'01.12.2026',loot_res:'02.12.2026',loot_vil:'03.12.2026'};
-function smallRanking(type,offset,count,next,defect){
+function smallRanking(type,offset,count,next,defect,standings){
  const records=Array.from({length:count},(_,i)=>{
-  const id=offset+i+1,rank=defect==='tied successor'?offset+1:defect==='rank gap'&&i===1?id+1:id;
+  const position=offset+i+1,id=standings?.[position-1].id??position;
+  const rank=defect==='tied successor'?offset+1:defect==='rank gap'&&i===1?position+1:position;
   if(defect==='missing middle row'&&i===Math.floor(count/2))return '';
-  return `<tr><td>${rank}</td><td><a href="?screen=info_player&id=${id}">Player ${id}</a></td><td></td><td>${100-id}</td><td>${recordDates[type]}</td></tr>`;
+  return `<tr><td>${rank}</td><td><a href="?screen=info_player&id=${id}">Player ${id}</a></td><td></td><td>${standings?.[position-1].score??100-id}</td><td>${recordDates[type]}</td></tr>`;
  }).join('');
  const rows=defect==='notice'?'<tr><td colspan="5">Temporarily unavailable</td></tr>':defect==='empty'?'':records;
  const link=next?`<a href="?screen=ranking&mode=in_a_day&type=${type}&offset=${next}${defect==='invalid offset'?'x':''}">Next</a>`:'';
@@ -411,9 +412,9 @@ async function main(){
  assert.equal(profile.firstPageRecheck,true);
  assert.equal(profile.maximumAdjacentEndChecksPerCategory,1);
  assert.equal(profile.maximumActiveCollectionsPerOrigin,1);
- assert.equal(profile.unexpectedEmptyFirstPageUsesCategoryRecheck,true);
+ assert.equal(profile.unexpectedEmptyFirstPageUsesSharedRecheck,true);
  assert.equal(profile.interiorReplacementRequiresStableRanks,true);
- assert.equal(profile.suspiciousFinalPageUsesCategoryRecheck,true);
+ assert.equal(profile.suspiciousFinalPageUsesSharedRecheck,true);
  assert.equal(profile.protectsExistingPositiveRecords,true);
  assert.equal(profile.retriesFailedBaselineRead,true);
  assert.equal(profile.rechecksAccessBeforeWorldCommit,true);
@@ -423,7 +424,10 @@ async function main(){
  assert.equal(profile.marksUnverifiedPartialScores,true);
  assert.equal(profile.freshestSharedFullCoverage,true);
  assert.equal(profile.stopsOnRedirect,true);
- assert.equal(profile.shortPageRechecksPerCategory,1);
+ assert.deepEqual(profile.sharedRankingRechecks,{resources:2,withVillages:3});
+ assert.equal(profile.maximumRechecksPerCategoryOffset,1);
+ assert.equal(profile.verifiesBoundaryShifts,true);
+ assert.equal(profile.pairsReadyNeighbours,true);
  assert.equal(profile.attemptsPerRecheck,1);
  assert.equal(profile.maximumAttemptsPerExport,2);
  assert.equal(profile.localSaveRetryRequests,0);
@@ -476,6 +480,70 @@ async function main(){
    assert.equal((await gate.read()).nextAllowedAt,0);
    return {competingRequests:0,worldStartUsed:false,personalReadAllowedAfterCancel:true};
   }finally{for(const {w,action} of tabs){action('close')?.click();w.close();}}
+ });
+ await check('Library pools page verifications and isolates multiple unresolved gaps',async()=>{
+  const results=[];
+  for(const [villages,scenario] of [[false,'repaired'],[true,'repaired'],[false,'persistent'],[true,'exhausted']]){
+   const limit=villages?3:2,sim=scheduler(),offsets=[],starts=[];
+   const job=source.loadRankings({url:base,allowPartial:true,includeVillages:villages,
+    clock:sim.clock,wait:sim.wait,parseHTML,fetch:async url=>{
+     starts.push(sim.clock());
+     const params=new URL(url).searchParams,type=params.get('type'),offset=Number(params.get('offset'));
+     if(type!=='scavenge')return singlePlayerResponse(url);
+     const short=offset>=3&&offset<=3*(limit+Number(scenario==='exhausted'))&&
+      (scenario==='persistent'||!offsets.includes(offset));
+     offsets.push(offset);
+     return {ok:true,status:200,url,text:async()=>smallRanking(type,offset,3,offset<15?offset+3:null,short?'missing middle row':null)};
+    }});
+   if(scenario==='repaired'){
+    const rows=await sim.drive(job);
+    assert.deepEqual(rows.map(row=>row.scavenge),Array.from({length:18},(_,i)=>99-i));
+   }else{
+    await assert.rejects(sim.drive(job),error=>{
+     assert.equal(error.code,'INCOMPLETE_RANKING');
+     const partial=error.partial;
+     assert.equal(partial.complete,false);
+     assert.equal(partial.completedSources.scavenge,false);
+     if(scenario==='persistent'){
+      assert.deepEqual(partial.gaps.map(gap=>gap.rank),[5,8]);
+      assert.equal(partial.rows.length,16);
+     }else{
+      assert.equal(partial.gaps[0].reason,'incomplete');
+      assert.equal(partial.rows.length,12);
+     }
+     return true;
+    });
+   }
+   assert.equal(offsets.length-new Set(offsets).size,limit);
+   assert.ok(offsets.every(n=>offsets.filter(value=>value===n).length<=2));
+   assert.ok(minimumSpacing(starts)>=intervalMs);
+   results.push({villages,scenario,offsets,verificationAttempts:limit,minStartSpacingMs:minimumSpacing(starts)});
+  }
+  return {results};
+ });
+ await check('Library verifies a single player crossing a boundary and prefers ready neighbouring pages',async()=>{
+  const sim=scheduler(),starts=[],order=[],first=[],seen=new Set();
+  const job=source.loadRankings({url:base,allowPartial:true,clock:sim.clock,wait:sim.wait,parseHTML,
+   onFirstPage:({type})=>first.push(type),fetch:async url=>{
+    const params=new URL(url).searchParams,type=params.get('type'),offset=Number(params.get('offset'));
+    const key=type+':'+offset;
+    starts.push(sim.clock());order.push(key);
+    const shifted=type==='scavenge'&&(offset>0||seen.has(key));
+    seen.add(key);
+    const ids=shifted?[1,10,2,3,4,5,6,7,8,9,11,12]:Array.from({length:12},(_,i)=>i+1);
+    const standings=ids.map(id=>({id,score:id===10&&shifted?985:1000-id*10}));
+    const page=smallRanking(type,offset,3,offset<9?offset+3:null,null,standings);
+    return {ok:true,status:200,url,text:async()=>page};
+   }});
+  const rows=await sim.drive(job);
+  assert.equal(rows.length,12);
+  assert.equal(rows.find(row=>row.id==='10').scavenge,985);
+  assert.equal(rows.find(row=>row.id==='3').scavenge,970);
+  assert.deepEqual(order.filter(key=>key.startsWith('scavenge:')),['scavenge:0','scavenge:3','scavenge:0','scavenge:6','scavenge:9']);
+  assert.ok(order.some((key,i)=>key==='loot_res:3'&&order[i+1]==='loot_res:6'));
+  assert.deepEqual(first,types);
+  assert.ok(minimumSpacing(starts)>=intervalMs);
+  return {order,firstPages:first,verifiedPlayers:rows.length,minStartSpacingMs:minimumSpacing(starts)};
  });
  await check('Library rejects early endings and a moved replacement beside an older successor',async()=>{
   const observed={};

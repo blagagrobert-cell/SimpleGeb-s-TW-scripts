@@ -604,3 +604,11 @@ In both editions, start without a previous positive count. Return an empty page 
 Return all 25 players on the recheck with the same link, numbered ranks, scores in order and unique IDs. Try a short replacement, a missing or changed link, invalid ranks, reversed scores and duplicate players. When both opening reads stay blank with the same link, verify that an empty successor allows a genuine empty category and a populated successor prevents saving.
 
 With no prior positive count and no link, confirm there is no extra read. With prior positive records, two blank opening reads must still preserve the saved Full. Check that the first page shares the single category recheck and the original hourly start and request limits remain in force.
+
+## v0.14.21 shared ranking checks and partial results
+
+In both editions, simulate two separate short scavenging pages. With **Villages** off, allow two extra reads across the entire Full collection. With it on, allow three. Spend the allowance in a single category and split it between categories. Check that the same category and offset never get a second verification attempt, even after a timeout. Confirm that the adjacent end check counts against the ordinary page limit.
+
+Move a player across a boundary between two pages. Verify a consistent recovery and two independent shifts at different offsets. Repeat with duplicate IDs, rank gaps, ties at the affected boundary, scores out of order or a changed Next link. Check that a reread at offset zero does not supply Today twice. Confirm that unresolved rows cannot replace the last complete ranking. Return stable gaps on two pages in the same category. Check that the partial view identifies both, omits unverified data and shows lower bounds for incomplete totals. Check the same case without a saved Full. Reopen the panel and verify that no partial data entered the cache, comparison history or graphs.
+
+Record the request sequence with fast and slow responses. Check that ready adjacent pages can run close together and an outstanding response does not stall other ready categories. Keep at least 300 ms between starts and at most three requests in flight through body completion. Confirm unchanged hourly admission, server pauses, cancellation and the eligible Quick fallback on the matching saved roster.
