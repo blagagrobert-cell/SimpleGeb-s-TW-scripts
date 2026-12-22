@@ -1,4 +1,4 @@
-/* Simple Geb — Tribal Chronicle v0.14.17
+/* Simple Geb — Tribal Chronicle v0.14.18
  * Development build. The optional hosted entry resolves a public GitHub release and loads it through jsDelivr.
  * Same-origin game reads cover rankings, personal scores and public map exports.
  * At least 300 ms between starts, up to 3 concurrent requests. Limits pending review.
@@ -8,7 +8,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.14.17';
+    const VERSION='0.14.18';
     const EDITION=Object.freeze({"maximumConcurrency":3,"minimumDelay":300,"settingsNamespace":"sg-combined-records:settings:v1","worldRefreshInterval":3600000});
     // Source: src/development/bootstrap.js
     const UPDATE_LAUNCH_KEY='__sgCombinedRecordsUpdateV1';
@@ -736,6 +736,27 @@
         function shortPageMessage(state,offset,count,nextOffset){
             return 'Incomplete source page [category='+state.type+'; offset='+offset+'; rows='+count+'/'+state.pageSize+'; next offset='+nextOffset+']. ';
         }
+        async function recheckEmptyMiddle(state,offset,original,previous){
+            const incomplete=reason=>incompleteRanking(shortPageMessage(state,offset,0,original.followingOffset)+reason);
+            if(state.shortPageRechecked)throw incomplete('Another short page was already rechecked in this ranking');
+            if(state.pages+1>=MAX_PAGES_PER_CATEGORY)throw incomplete('Excessive ranking pages.');
+            state.shortPageRechecked=true;
+            const fresh=await request(state,offset,{recheck:true});
+            if(!fresh.next||fresh.rows.length!==state.pageSize||!confirmedReplacement(original,fresh)){
+                throw incomplete('The recheck could not confirm a full page with the same navigation');
+            }
+            // No original IDs survived to compare. Require numbered positions
+            // and descending scores, allowing competition and dense ties.
+            for(const [i,row] of fresh.rows.entries()){
+                const tied=row.score===previous.score&&row.sourceRank===previous.sourceRank;
+                const dense=previous.sourceRank!=null&&row.sourceRank===previous.sourceRank+1;
+                if(row.sourceRank===null||row.score>previous.score||!(row.sourceRank===offset+i+1||tied||dense)){
+                    throw incomplete('The recheck could not confirm the positions and score order');
+                }
+                previous=row;
+            }
+            return fresh;
+        }
         async function recheckEnd(state,offset,original){
             const incomplete=reason=>incompleteRanking('Incomplete final page [category='+state.type+'; offset='+offset+']. '+reason);
             if(state.shortPageRechecked)throw incomplete('Another short page was already rechecked in this ranking');
@@ -849,9 +870,12 @@
                         if(state.pages+1>=MAX_PAGES_PER_CATEGORY)throw new Error('Excessive ranking pages.');
                         const nextOffset=Number(new URL(parsed.next).searchParams.get('offset'));
                         if(parsed.rows.length<state.pageSize)parsed=await recheckShortPage(state,offset,parsed,nextOffset,rows.at(-1),suspectEnd);
+                    }else if(suspectEnd&&parsed.empty&&parsed.followingOffset===offset+state.pageSize&&previousCount>parsed.followingOffset){
+                        // Both the native link and the previous ranking place this
+                        // page inside the list. Verify it before reading its successor.
+                        parsed=await recheckEmptyMiddle(state,offset,parsed,rows.at(-1));
                     }else if(suspectEnd){
-                        // Check an empty page's forward link or a previously
-                        // longer listing before spending the only recheck.
+                        // For a possible end, check the boundary before rereading.
                         if(parsed.followingOffset!=null||previousCount>offset+state.pageSize){
                             await checkBoundary(state,offset,parsed,players);
                             boundaryChecked=true;

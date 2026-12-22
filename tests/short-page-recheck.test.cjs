@@ -195,6 +195,73 @@ for(const [name,edition] of [['Development',development],['Library',library]]){
 }
 
 const strictFailure=error=>error.code==='INCOMPLETE_RANKING'&&!error.partial;
+
+// The saved ranking extends past the linked offset. Read the missing page
+// before its successor so the recovered rows and later pages stay in order.
+const middleRoster=Array.from({length:76},(_,i)=>i+1);
+const middleOptions={allowPartial:true,previousRows:middleRoster.map(id=>({id:String(id),scavenge:900-id}))};
+function emptyMiddle(t,edition,replacement={},spent=false){
+ return fixture(t,edition,(offset,visit)=>{
+  const ids=middleRoster.slice(offset,offset+25);
+  if(spent&&offset===0&&visit===1)ids.pop();
+  if(offset===25)return visit===1?{ids:[],next:50}:{ids,next:50,...replacement};
+  return {ids,next:offset<75?offset+25:null};
+ });
+}
+for(const [name,edition] of [['Development',development],['Library',library]]){
+ for(const tied of [false,true]){
+  test(name+' rechecks a linked empty middle page before its successor'+(tied?' with a competition tie':''),async t=>{
+   // Player 26 can share #25 with the final player on the preceding page.
+   const s=emptyMiddle(t,edition,tied?{ranks:[25],scores:[975]}:{});
+   const rows=await s.load(middleOptions);
+   assert.deepEqual(s.offsets,[0,25,25,50,75]);
+   assert.equal(s.starts.length,6,'five scavenge reads and one loot read');
+   assert.ok(s.starts.slice(1).every((time,i)=>time-s.starts[i]>=300));
+   assert.deepEqual(rows.map(row=>[row.id,row.rank,row.scavenge]),middleRoster.map(id=>{
+    const rank=tied&&id===26?25:id;
+    return [String(id),rank,1000-rank];
+   }));
+  });
+ }
+}
+
+for(const [problem,replacement] of [
+ ['a second empty page',{ids:[]}],
+ ['a changed forward link',{next:75}],
+ ['a lost forward link',{next:null}],
+ ['a duplicate from the preceding page',{ids:middleRoster.slice(24,49)}],
+ ['a rank gap',{ranks:[27]}],
+ ['an unknown position',{ranks:['?']}],
+ ['a false tie',{ranks:[25]}],
+ ['a score above the preceding page',{scores:[976]}],
+ ['an inverted score inside the replacement',{scores:[970,973]}],
+ ['an oversized replacement',{ids:middleRoster.slice(25,51)}],
+ ['an incomplete replacement',{ids:middleRoster.slice(25,49)}]
+]){
+ test('a linked empty middle page cannot be repaired with '+problem,async t=>{
+  const s=emptyMiddle(t,library,replacement);
+  await assert.rejects(s.load(middleOptions),strictFailure);
+  assert.deepEqual(s.offsets,[0,25,25]);
+ });
+}
+
+test('a linked empty middle page accepts a dense tie continuing into the next page',async t=>{
+ const s=fixture(t,library,(offset,visit)=>{
+  if(offset===0)return {ids:[1,2,3],next:3};
+  if(offset===3)return visit===1?{ids:[],next:6}:{ids:[4,5,6],ranks:[4,4,5],scores:[996,996,995],next:6};
+  return {ids:[7],ranks:[6],scores:[994],next:null};
+ });
+ const rows=await s.load({previousCounts:{scavenge:7},allowPartial:true});
+ assert.deepEqual(s.offsets,[0,3,3,6]);
+ assert.deepEqual(rows.map(row=>row.scavenge),[999,998,997,996,996,995,994]);
+});
+
+test('a linked empty middle page cannot spend a second recheck',async t=>{
+ const s=emptyMiddle(t,development,{},true);
+ await assert.rejects(s.load(middleOptions),strictFailure);
+ assert.deepEqual(s.offsets,[0,0,25]);
+});
+
 for(const [name,edition] of [['Development',development],['Library',library]]){
  for(const [problem,missing,mechanical] of [
   ['a blank last page',25,false],['a 24/25 last page',1,false],

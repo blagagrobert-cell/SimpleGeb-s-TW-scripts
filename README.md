@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.14.17 submission packet](docs/submissions/tribal-chronicle-v0.14.17/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
+The [v0.14.18 submission packet](docs/submissions/tribal-chronicle-v0.14.18/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
 
 ## Tribal Chronicle
 
@@ -48,7 +48,7 @@ javascript:(async function(){if(document.getElementById('sg-combined-records')){
 
 Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
 
-This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.14.17, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.14.18, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
 
 ### Quickbar installation and use
 
@@ -72,7 +72,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel header shows **Made by Simple Geb** beside the running version, for example **Tribal Chronicle v0.14.17**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
+The panel header shows **Made by Simple Geb** beside the running version, for example **Tribal Chronicle v0.14.18**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
 
 Use **Update** in the header to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -145,7 +145,9 @@ Where supported, tabs share update notices through BroadcastChannel. An older co
 
 Returning to a tab rechecks the local hourly allowance. World collection needs working IndexedDB. Personal Today readings stay separate from public history and tab notifications. Clearing site data or browser storage eviction may remove the history.
 
-The last complete ranking stays visible during a refresh. Each category allows one extra read to verify a suspicious first, middle or final page. When the first page is one row short of its Next offset, only a full replacement with the same Next link and every original player ID can establish the page size. A second short first page stops the ranking. For a short page with a Next link, the panel checks the next page first. If a replacement page shows an original player at a different rank, the panel stops the ranking. Otherwise it could miss a player who moved across the page boundary. Two overlapping short readings can also complete an interior page if they agree on every shared record and account for every position between the neighbouring pages.
+The last complete ranking stays visible during a refresh. Each category allows one extra read to verify a suspicious first, middle or final page. When the first page is one row short of its Next offset, only a full replacement with the same Next link and every original player ID can establish the page size. A second short first page stops the ranking. For a short middle page that contains players, the panel checks the next page first. If a replacement page shows an original player at a different rank, the panel stops the ranking. Otherwise it could miss a player who moved across the page boundary. Two overlapping short readings can also complete an interior page if they agree on every shared record and account for every position between the neighbouring pages.
+
+If a full page links to an empty middle page, the panel can reread the empty page before moving on. Its Next link must point to the expected page, and the previous ranking must show positive records beyond the empty page. The replacement must be full, with the same link, valid numbered ranks, scores in order and no duplicate players. If that check fails, the panel keeps the last complete ranking. Quick Refresh can still update statistics and the map when eligible.
 
 If both readings of an interior page show the same single gap and the surrounding pages check out, **View partial results** opens the available rows. With no previous ranking the panel shows this view directly. A dash means unavailable and **≥** marks a minimum. This also applies if a player’s previous record disappears from another category. For example, 600 plundered and an unverified scavenging score show as **≥ 600** combined. This view stays in the open panel, separate from saved rankings, history and comparisons. **Back to complete ranking** returns to the saved data. Switching views uses no requests.
 
@@ -402,7 +404,7 @@ If the missing player was alone on the final page, that page can appear empty. W
 
 These checks share one reread per category within the same hourly collection. The replacement must keep the original players, ranks and navigation. Players can still leave the rankings, and some omissions may go undetected.
 
-An early end can also trigger a check of the next page, even when the apparent last page is the first page or contains fewer players than usual. The panel also checks an empty page that still links ahead. Finding another player beyond the apparent end stops the ranking. When a shorter ranking ends on the first page with no Next link, the check must return an empty page. Previous counts never supply scores.
+An early end can also trigger a check of the next page, even when the apparent last page is the first page or contains fewer players than usual. The panel also checks the next page if an apparent end still links ahead. Finding another player beyond the apparent end stops the ranking. When a shorter ranking ends on the first page with no Next link, the check must return an empty page. Previous counts never supply scores.
 
 The panel checks for an offline browser or a visible login or verification prompt again while the browser can still cancel the hourly start. Stopping at this point leaves the hour available. A prompt appearing during collection or HTML returned in place of a public export stops further downloads. An hourly start already recorded still counts. This also applies if the browser goes offline as the Quick fallback begins.
 

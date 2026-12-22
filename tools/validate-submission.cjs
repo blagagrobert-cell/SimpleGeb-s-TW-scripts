@@ -503,6 +503,36 @@ async function main(){
   }
   return {rejectedOffsets:observed};
  });
+ await check('Library verifies a linked empty middle page once before advancing',async()=>{
+  const previousRows=Array.from({length:76},(_,i)=>({id:String(i+1),scavenge:98-i}));
+  const emptyMiddleOffsets={};
+  for(const outcome of ['recovered','persistent','lostLink']){
+   const sim=scheduler(),offsets=[],starts=[];
+   const job=source.loadRankings({url:base,allowPartial:true,includeVillages:false,previousRows,
+    clock:sim.clock,wait:sim.wait,parseHTML,fetch:async url=>{
+     starts.push(sim.clock());
+     const params=new URL(url).searchParams,type=params.get('type'),offset=Number(params.get('offset'));
+     if(type!=='scavenge')return singlePlayerResponse(url);
+     const recheck=offset===25&&offsets.includes(25);
+     const blank=offset===25&&(!recheck||outcome==='persistent');
+     const next=offset===75||recheck&&outcome==='lostLink'?null:offset+25;
+     offsets.push(offset);
+     return {ok:true,status:200,url,text:async()=>smallRanking(type,offset,blank?0:Math.min(25,76-offset),next)};
+    }});
+   if(outcome==='recovered'){
+    const list=await sim.drive(job);
+    assert.deepEqual(offsets,[0,25,25,50,75]);
+    assert.deepEqual(list.map(row=>[row.id,row.scavenge]),previousRows.map(row=>[row.id,row.scavenge+1]));
+   }else{
+    await assert.rejects(sim.drive(job),error=>error.code==='INCOMPLETE_RANKING'&&!error.partial);
+    assert.deepEqual(offsets,[0,25,25]);
+   }
+   assert.equal(starts.length,offsets.length+1);
+   assert.ok(minimumSpacing(starts)>=intervalMs);
+   emptyMiddleOffsets[outcome]=offsets;
+  }
+  return {emptyMiddleOffsets};
+ });
  await check('Library recovers a missing final player at all 25 final page sizes',async()=>{
   const recoveredFinalPageSizes=[];
   for(let size=1;size<=25;size++){

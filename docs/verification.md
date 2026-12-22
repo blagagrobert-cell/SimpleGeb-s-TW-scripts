@@ -582,3 +582,9 @@ Repeat with a genuine departure from every category. Confirm that the panel can 
 In both editions, simulate each final page size from 1 through 25. Add a newcomer and omit the last player so the count still matches the previous Full. Return the player on the recheck and verify the saved ID and fresh score.
 
 For a one-player final page, the first response is empty. Link to it from a full page and test a missing positive score below and tied with the last visible score. Check that the script rereads only the linked offset once, with one hourly start. Remove the link while keeping the count unchanged and verify that the script stops at the full page. Also check a genuine departure and a category that already used its recheck.
+
+## v0.14.18 empty middle page
+
+In both editions, start with 75 positive records and pages of 25. Return an empty middle page at offset 25 with a Next link to 50. On the recheck, return all 25 rows with the same link. Verify the request order of 0, 25, 25, 50 and the complete saved ranking.
+
+Try an empty or short replacement, a changed link, missing or incorrect ranks, scores out of order and duplicate IDs. Check that a failed recovery preserves the saved Full, any eligible Quick fallback uses the original hourly start and no category gets a second recheck. Keep the existing empty final page checks.

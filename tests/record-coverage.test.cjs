@@ -128,6 +128,31 @@ for(const [name,source] of [['development',development],['Library',library]]){
         assert.equal(result.exports.length,6);
         assert.ok(result.deadline>Date.now());
     });
+    for(const persistent of [false,true]){
+        test(name+' rechecks an empty linked middle page before advancing, '+(persistent?'persistent':'transient'),async t=>{
+            const now=Date.now();
+            t.mock.method(Date,'now',()=>now);
+            const players=Array.from({length:76},(_,i)=>i+1);
+            const initialRows=players.map(record);
+            for(const row of initialRows){row.scavenge--;row.total--;}
+            const result=await full(t,source,(type,offset,seen)=>{
+                const empty=type==='scavenge'&&offset===25&&(persistent||seen.length===2);
+                return page(type,offset,empty?[]:players.slice(offset,offset+25),offset<75?offset+25:null);
+            },{initialRows});
+            assert.equal(result.deadline,now+hour);
+            if(persistent){
+                preserved(result);
+                assert.deepEqual(result.offsets,[0,25,25]);
+                return;
+            }
+            assert.deepEqual(result.offsets,[0,25,25,50,75]);
+            assert.equal(result.quick,undefined);
+            assert.equal(result.exports.length,6);
+            assert.equal(result.saved.previous.loadedAt,result.before.loadedAt);
+            assert.deepEqual(result.saved.rows.map(row=>[row.id,row.scavenge,row.total]),
+                players.map(id=>[String(id),100-id,200-2*id]));
+        });
+    }
     for(const outcome of ['recovered','departed','still listed elsewhere']){
         test(name+' checks an empty linked last page hidden by a newcomer: '+outcome,async t=>{
             // #75 joins above #76, so three full pages match the old count.
