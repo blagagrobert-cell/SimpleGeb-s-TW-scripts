@@ -78,7 +78,7 @@ test('records after a linked empty page prevent completion even with ambiguous r
             assert.doesNotMatch(error.message,/Player|village=|https:/);
             return true;
         });
-        assert.deepEqual(calls,[0,2,4,6,8]);
+        assert.deepEqual(calls,[0,2,4,6,6,8]);
     }
 });
 test('a linked empty boundary cannot conceal malformed navigation or ranking responses',async()=>{

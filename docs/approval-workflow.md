@@ -11,7 +11,7 @@ No script currently has approval evidence, so `live` starts without scripts. Its
 
 ## Prepare a candidate
 
-The [v0.14.18 review packet](submissions/tribal-chronicle-v0.14.18/README.md) pins a commit on the task branch. Building the ZIP leaves both `acceptance` and `live` unchanged. When the owner decides to advance the candidate, verify that the acceptance copy matches the reviewed SHA-256.
+The [v0.14.19 review packet](submissions/tribal-chronicle-v0.14.19/README.md) pins a commit on the task branch. Building the ZIP leaves both `acceptance` and `live` unchanged. When the owner decides to advance the candidate, verify that the acceptance copy matches the reviewed SHA-256.
 
 1. Make and narrowly validate changes on the task branch. Generate both readable standalone outputs from `src/` with `npm run build`; the Library artifact is `scripts/library/combined-records.js`.
 2. Verify the standalone artifact offline. Check same-origin reads, local-only opening, panel controls, isolated preferences, request bounds, complete traversal, cancellation and cache integrity. Confirm that **Made by Simple Geb** appears beside the version in the panel header.
@@ -53,6 +53,8 @@ The [v0.14.18 review packet](submissions/tribal-chronicle-v0.14.18/README.md) pi
    Keep a saved ranking in one village-count mode. Return an empty first page twice for a previously populated category. Try an early end after the first page or a short page, followed by new players at the next offset. During the recheck of an interior page, move an original player after the successor was read. Verify that none of these cases can replace the saved ranking. Repeat with stable ranks and a genuine end.
 
    With 75 previous positive records, return a full page at offset 0 and an empty page at 25 that links to 50. Confirm the script rereads 25 before requesting 50. Try a full valid replacement, a second empty response, a changed link, a duplicate player and invalid ranks or score order. Check that failed recovery keeps the last complete ranking and any eligible Quick fallback uses the original hourly start.
+
+   Repeat the linked empty page check on a first load, with a shorter previous ranking and when enabling **Villages** for the first time. Verify the same request order. When there is no prior evidence of players beyond the page, try an empty or short recheck with an empty next page, then with new players there. Check that the script verifies the ending and never saves a gap. Keep the existing first-page checks and request limits.
 
    Return a short or empty final page below the previous count. Also omit an interior rank on a short final page with no saved ranking and with a growing ranking. Try a transient gap, a stable shorter response, a changed player rank and an earlier recheck in the same category. Include a short page with an empty successor. Add a newcomer and omit the previous last player so the count and rank sequence look complete. Try both a recovered positive score and a genuine departure from every category. Verify at most one recheck per category. Omit a positive record for a player who still appears in another ranking. Confirm that the last complete ranking stays intact and any eligible Quick fallback uses the original hourly start.
 

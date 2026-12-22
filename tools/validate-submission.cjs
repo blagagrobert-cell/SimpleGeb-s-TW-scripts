@@ -533,6 +533,33 @@ async function main(){
   }
   return {emptyMiddleOffsets};
  });
+ await check('Library recovers linked empty pages on first load, after growth and when enabling Villages',async()=>{
+  const linkedPageReads={};
+  for(const scenario of ['firstLoad','growth','enableVillages','emptyEnd','shortEnd']){
+   const sim=scheduler(),offsets=[],starts=[];
+   const villages=scenario==='enableVillages',target=villages?'loot_vil':'scavenge';
+   const last=scenario==='emptyEnd'?25:scenario==='shortEnd'?44:51;
+   const previous=Array.from({length:50},(_,i)=>({id:String(i+1),scavenge:98-i}));
+   const job=source.loadRankings({url:base,allowPartial:true,includeVillages:villages,
+    previousRows:scenario==='growth'?previous:undefined,previousResources:villages?previous:undefined,
+    clock:sim.clock,wait:sim.wait,parseHTML,fetch:async url=>{
+     starts.push(sim.clock());
+     const params=new URL(url).searchParams,type=params.get('type'),offset=Number(params.get('offset'));
+     if(type!==target&&type!=='scavenge')return singlePlayerResponse(url);
+     const blank=type===target&&offset===25&&!offsets.includes(25);
+     if(type===target)offsets.push(offset);
+     const count=blank?0:Math.min(25,Math.max(0,last-offset));
+     return {ok:true,status:200,url,text:async()=>smallRanking(type,offset,count,offset<50?offset+25:null)};
+    }});
+   const list=await sim.drive(job);
+   assert.deepEqual(offsets,[0,25,25,50]);
+   assert.equal(list.length,last);
+   assert.ok(list.every(row=>row[villages?'villages':'scavenge']===100-Number(row.id)));
+   assert.ok(minimumSpacing(starts)>=intervalMs);
+   linkedPageReads[scenario]=offsets;
+  }
+  return {linkedPageReads};
+ });
  await check('Library recovers a missing final player at all 25 final page sizes',async()=>{
   const recoveredFinalPageSizes=[];
   for(let size=1;size<=25;size++){
@@ -806,7 +833,7 @@ async function main(){
    }});
    await assert.rejects(sim.drive(job),message);
    if(defect==='empty'||defect==='tied successor'){
-    assert.deepEqual(offsets,[0,2,4,6,8],'verify the populated successor of a linked empty page in native order');
+    assert.deepEqual(offsets,[0,2,4,6,6,8],'recheck the empty page before verifying the populated successor');
    }
   }
   for(const partial of [{status:206},{status:200,headers:new Headers({'Content-Range':'bytes 0-127/1024'})}]){

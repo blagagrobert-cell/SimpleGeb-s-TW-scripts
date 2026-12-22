@@ -588,3 +588,11 @@ For a one-player final page, the first response is empty. Link to it from a full
 In both editions, start with 75 positive records and pages of 25. Return an empty middle page at offset 25 with a Next link to 50. On the recheck, return all 25 rows with the same link. Verify the request order of 0, 25, 25, 50 and the complete saved ranking.
 
 Try an empty or short replacement, a changed link, missing or incorrect ranks, scores out of order and duplicate IDs. Check that a failed recovery preserves the saved Full, any eligible Quick fallback uses the original hourly start and no category gets a second recheck. Keep the existing empty final page checks.
+
+## v0.14.19 linked empty page without a prior count
+
+In both editions, start with a full page at offset 0 and an empty page at 25 that links to 50. Try a first load, a ranking that has grown beyond its previous count and a first load with **Villages** enabled after a resources-only Full. Verify the request order of 0, 25, 25, 50 and a complete saved ranking after valid recovery.
+
+When the previous count does not establish a middle page, return an empty or short reply on the recheck. Confirm the script checks the adjacent page before accepting an end. Repeat with unseen players on that page and verify that the gap prevents saving. Keep the full replacement requirement when previous positive records extended beyond the page. Check for duplicate IDs, changed navigation, invalid ranks and scores out of order.
+
+Verify unchanged first-page behavior, no added probes of unlinked pages and at most one recheck per category. Confirm that a failed recovery preserves the previous Full and any eligible Quick fallback uses the original hourly start.

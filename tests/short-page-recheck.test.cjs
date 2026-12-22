@@ -196,19 +196,50 @@ for(const [name,edition] of [['Development',development],['Library',library]]){
 
 const strictFailure=error=>error.code==='INCOMPLETE_RANKING'&&!error.partial;
 
-// The saved ranking extends past the linked offset. Read the missing page
-// before its successor so the recovered rows and later pages stay in order.
+// Read a linked blank page before its successor, even without a saved count.
+// The first two Next links can also be mechanical links past the end.
 const middleRoster=Array.from({length:76},(_,i)=>i+1);
 const middleOptions={allowPartial:true,previousRows:middleRoster.map(id=>({id:String(id),scavenge:900-id}))};
-function emptyMiddle(t,edition,replacement={},spent=false){
+function emptyMiddle(t,edition,replacement={},{spent=false,roster=middleRoster}={}){
  return fixture(t,edition,(offset,visit)=>{
-  const ids=middleRoster.slice(offset,offset+25);
+  const ids=roster.slice(offset,offset+25);
   if(spent&&offset===0&&visit===1)ids.pop();
   if(offset===25)return visit===1?{ids:[],next:50}:{ids,next:50,...replacement};
-  return {ids,next:offset<75?offset+25:null};
+  return {ids,next:offset===0||offset+25<roster.length?offset+25:null};
  });
 }
 for(const [name,edition] of [['Development',development],['Library',library]]){
+ for(const [scenario,count,previousRows] of [
+  ['on first load',51],
+  ['after growth from 50 to 51',51,middleOptions.previousRows.slice(0,50)],
+  ['at a genuine empty end with mechanical Next',25],
+  ['at a short end with mechanical Next',42]
+ ]){
+  test(name+' verifies a linked blank page '+scenario,async t=>{
+   const roster=middleRoster.slice(0,count);
+   const s=emptyMiddle(t,edition,{},{roster});
+   const rows=await s.load({allowPartial:true,previousRows,
+    onPreview:previousRows?undefined:preview=>assert.equal(preview.complete,false)});
+   assert.deepEqual(s.offsets,[0,25,25,50]);
+   assert.deepEqual(rows.map(row=>[row.id,row.rank,row.scavenge]),roster.map(id=>[String(id),id,1000-id]));
+   assert.ok(s.starts.slice(1).every((time,i)=>time-s.starts[i]>=300));
+  });
+ }
+
+ for(const [problem,replacement,checkBoundary] of [
+  ['later records after a second blank',{ids:[]},true],
+  ['later records after a short replacement',{ids:middleRoster.slice(25,49)},true],
+  ['a lost Next link',{next:null}],
+  ['a duplicate player',{ids:middleRoster.slice(24,49)}],
+  ['a rank gap',{ranks:[27]}]
+ ]){
+  test(name+' rejects a linked blank page on first load with '+problem,async t=>{
+   const s=emptyMiddle(t,edition,replacement);
+   await assert.rejects(s.load({allowPartial:true}),strictFailure);
+   assert.deepEqual(s.offsets,checkBoundary?[0,25,25,50]:[0,25,25]);
+  });
+ }
+
  for(const tied of [false,true]){
   test(name+' rechecks a linked empty middle page before its successor'+(tied?' with a competition tie':''),async t=>{
    // Player 26 can share #25 with the final player on the preceding page.
@@ -257,7 +288,7 @@ test('a linked empty middle page accepts a dense tie continuing into the next pa
 });
 
 test('a linked empty middle page cannot spend a second recheck',async t=>{
- const s=emptyMiddle(t,development,{},true);
+ const s=emptyMiddle(t,development,{},{spent:true});
  await assert.rejects(s.load(middleOptions),strictFailure);
  assert.deepEqual(s.offsets,[0,0,25]);
 });
@@ -277,7 +308,8 @@ for(const [name,edition] of [['Development',development],['Library',library]]){
    const last=rows.find(row=>row.id==='75');
    assert.equal(last.scavenge,925);
    assert.equal(last.total,1850);
-   assert.deepEqual(s.offsets,mechanical?[0,25,50,75,50]:[0,25,50,50]);
+   const expected=missing===25?[0,25,50,50,75]:[0,25,50,75,50];
+   assert.deepEqual(s.offsets,mechanical?expected:[0,25,50,50]);
    assert.ok(s.starts.slice(1).every((time,i)=>time-s.starts[i]>=300));
   });
  }

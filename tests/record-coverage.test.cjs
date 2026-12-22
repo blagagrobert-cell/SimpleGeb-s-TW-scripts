@@ -20,7 +20,7 @@ function page(type,offset,players,next=null){
 
 async function full(t,source,ranking,{
     failReads=0,includeVillages=true,seedVillages=includeVillages,missedUpdate=false,
-    initialRows,newerOtherMode,quickAfterBoth=false,interruptRead
+    initialRows,newerOtherMode,quickAfterBoth=false,interruptRead,firstLoad=false,trackedType='scavenge'
 }={}){
     const {window:w}=new JSDOM('<div id="content_value"></div>',{url});
     w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={player:{id:6}};
@@ -32,7 +32,7 @@ async function full(t,source,ranking,{
         await cache.write(url,rows,loadedAt,{complete:true,includeVillages:mode});
     };
     const fullLoadedAt=Date.now()-5*hour;
-    await seedFull(initial,seedVillages,fullLoadedAt);
+    if(!firstLoad)await seedFull(initial,seedVillages,fullLoadedAt);
     if(newerOtherMode)await seedFull(newerOtherMode,!seedVillages,fullLoadedAt+2*hour);
     if(quickAfterBoth){
         const scores=initial.map(({id})=>({id,points:123,oda:null,odd:null,ods:null,odTotal:null}));
@@ -49,7 +49,7 @@ async function full(t,source,ranking,{
     w.fetch=async target=>{
         clock+=350;
         const u=new URL(target),type=u.searchParams.get('type'),offset=Number(u.searchParams.get('offset'));
-        if(type==='scavenge')offsets.push(offset);
+        if(type===trackedType)offsets.push(offset);
         if(!type)exports.push(u.pathname);
         const body=type?ranking(type,offset,offsets):u.pathname==='/map/player.txt'?'6,Player,0,1,152,1':
             u.pathname==='/map/village.txt'?'1,Town,500,501,6,152,1':'1,6,22';
@@ -58,7 +58,7 @@ async function full(t,source,ranking,{
     const action=name=>w.document.querySelector('[data-action="'+name+'"]');
     t.after(()=>{action('close')?.click();w.close();});
     source.mount(w,cache,options=>source.loadRankings({...options,...requestClock()}));
-    const button=action(failReads?'load':'refresh');
+    const button=action(firstLoad||failReads?'load':'refresh');
     for(let i=0;i<300&&(button.hidden||button.disabled);i++)await new Promise(r=>setImmediate(r));
     assert.equal(button.hidden||button.disabled,false);
     if(!includeVillages){
@@ -151,6 +151,42 @@ for(const [name,source] of [['development',development],['Library',library]]){
             assert.equal(result.saved.previous.loadedAt,result.before.loadedAt);
             assert.deepEqual(result.saved.rows.map(row=>[row.id,row.scavenge,row.total]),
                 players.map(id=>[String(id),100-id,200-2*id]));
+        });
+    }
+    for(const {scenario,firstLoad=false,seedVillages=true,persistent=false} of [
+        {scenario:'first Full',firstLoad:true},
+        {scenario:'growth from 50 to 51 players'},
+        {scenario:'first Villages-on Full',seedVillages:false},
+        {scenario:'persistent gap on first Full',firstLoad:true,persistent:true}
+    ]){
+        test(name+' rechecks a linked empty page without proof from history on '+scenario,async t=>{
+            const now=Date.now();
+            t.mock.method(Date,'now',()=>now);
+            const players=Array.from({length:51},(_,i)=>i+1);
+            const initialRows=players.slice(0,seedVillages?50:51).map(record);
+            for(const row of initialRows){row.scavenge--;row.total--;}
+            const trackedType=seedVillages?'scavenge':'loot_vil';
+            const result=await full(t,source,(type,offset,seen)=>{
+                const empty=type===trackedType&&offset===25&&(persistent||seen.length===2);
+                return page(type,offset,empty?[]:players.slice(offset,offset+25),offset<50?offset+25:null);
+            },{firstLoad,initialRows,seedVillages,includeVillages:true,trackedType});
+            assert.equal(result.deadline,now+hour);
+            assert.equal(result.quick,undefined);
+            if(firstLoad)assert.equal(result.before,null);
+            if(!seedVillages)assert.deepEqual(result.originalMode,result.before);
+            if(persistent){
+                assert.deepEqual(result.saved,{});
+                assert.deepEqual(result.exports,[]);
+                assert.deepEqual(result.offsets.filter(offset=>offset===25),[25,25]);
+                return;
+            }
+            assert.deepEqual(result.offsets,[0,25,25,50]);
+            assert.equal(result.exports.length,6);
+            assert.equal(result.saved.includeVillages,true);
+            if(firstLoad||!seedVillages)assert.ok(!result.saved.previous);
+            else assert.equal(result.saved.previous.loadedAt,result.before.loadedAt);
+            assert.deepEqual(result.saved.rows.map(row=>[row.id,row.scavenge,row.total,row.villages]),
+                players.map(id=>[String(id),100-id,200-2*id,100-id]));
         });
     }
     for(const outcome of ['recovered','departed','still listed elsewhere']){
