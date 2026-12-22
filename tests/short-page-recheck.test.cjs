@@ -441,14 +441,14 @@ for(const [name,edition] of [['Development',development],['Library',library]]){
   assert.equal(rows.find(row=>row.id==='3').scavenge,998);
  });
 
- test(name+' does not spend a second recheck for a possible departure at the end',async t=>{
+ test(name+' verifies a possible departure at the end after an earlier repair',async t=>{
   const s=fixture(t,edition,(offset,visit)=>{
    const data=shortEnd(offset);
    if(offset===25&&visit===1)data.ids.pop();
    return data;
   });
   const rows=await s.load({allowPartial:true,previousRows});
-  assert.deepEqual(s.offsets,[0,25,50,25]);
+  assert.deepEqual(s.offsets,[0,25,50,25,50]);
   assert.equal(rows.length,74);
   assert.ok(!rows.some(row=>row.id==='75'));
  });
@@ -868,4 +868,25 @@ test('a later conflicting short page preserves only verified records from earlie
   return true;
  });
  assert.deepEqual(s.offsets,[0,3,6,3,9,12,9]);
+});
+
+test('an exhausted allowance cannot silently remove a player hidden by a newcomer',async t=>{
+ const roster=Array.from({length:75},(_,i)=>i+1);
+ const previousRows=roster.filter(id=>id!==74).map(id=>({id:String(id),scavenge:1000-id}));
+ const s=fixture(t,library,(offset,visit)=>{
+  const ids=roster.slice(offset,offset+25);
+  if(visit===1)ids.pop();
+  return {ids,next:offset<50?offset+25:null};
+ });
+ await assert.rejects(s.load({allowPartial:true,previousRows}),error=>error.code==='INCOMPLETE_RANKING'&&error.partial?.gaps[0].offset===50);
+ assert.deepEqual(s.offsets,[0,0,25,50,25]);
+});
+
+test('a short page cannot use a blank successor whose recheck loses Next',async t=>{
+ const s=fixture(t,development,(offset,visit)=>{
+  if(offset===3&&visit===1)return {ids:[4,5]};
+  if(offset===6)return visit===1?{ids:[]}:{next:null};
+ });
+ await assert.rejects(s.load({allowPartial:true}),error=>error.code==='INCOMPLETE_RANKING');
+ assert.deepEqual(s.offsets,[0,3,6,6]);
 });

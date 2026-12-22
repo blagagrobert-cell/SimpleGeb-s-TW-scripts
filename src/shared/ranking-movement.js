@@ -1,10 +1,11 @@
     // The last player on the old page also opens the next page. Only accept
     // a reread that explains the overlap with a single local insertion.
-    function verifiedBoundaryShift(before,replacement,current,offset,pageSize,preceding){
+    function verifiedBoundaryShift(before,replacement,current,offset,pageSize,preceding,confirmedEnd){
         const start=offset-pageSize;
+        // A short page may retain Next even after its empty successor has confirmed the end.
         if(pageSize<2||start<0||before.rows.length!==pageSize||replacement.rows.length!==pageSize||
             !before.next||replacement.next!==before.next||!current.rows.length||current.rows.length>pageSize||
-            current.rows.length<pageSize&&current.next)return false;
+            current.rows.length<pageSize&&current.next&&confirmedEnd!==true)return false;
 
         // An interior page must retain its first player. A change there could
         // mean that the movement started on a page we did not reread.

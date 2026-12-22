@@ -13,6 +13,7 @@ module.exports={
     "src/shared/core.js",
     "src/shared/parser.js",
     "src/shared/requests.js",
+    "src/shared/ranking-gaps.js",
     "src/shared/ranking-movement.js",
     "src/shared/ranking.js",
     "src/shared/cache.js",

@@ -51,15 +51,21 @@ function fixture(t,edition,{before=roster(76),after=insert(before,63,40),boundar
     return {load,starts,offsets,first};
 }
 
+function mechanicalNext(page,offset){
+    if(offset===50)page.next=75;
+}
+
+const incomplete=error=>error.code==='INCOMPLETE_RANKING';
 for(const [name,edition] of [['Development',development],['Library',library]]){
-    for(const [scenario,count,id,rank,boundary,expected] of [
+    for(const [scenario,count,id,rank,boundary,expected,edit] of [
         ['a promotion into the first page',50,43,8,25,[0,25,0]],
         ['a newcomer on an interior page',76,77,39,50,[0,25,50,25,75]],
-        ['a promotion from a short last page',61,61,48,50,[0,25,50,25]]
+        ['a promotion from a short last page',61,61,48,50,[0,25,50,25]],
+        ['a promotion from a short last page with mechanical Next',61,61,48,50,[0,25,50,75,25],mechanicalNext]
     ]){
         test(name+' verifies '+scenario+' with one preceding page recheck',async t=>{
             const before=roster(count),after=insert(before,id,rank);
-            const s=fixture(t,edition,{before,after,boundary});
+            const s=fixture(t,edition,{before,after,boundary,edit});
             const rows=await s.load(boundary===25?{onPreview:p=>assert.equal(p.complete,false)}:
                 {previousRows:before.map(row=>({id:String(row.id),scavenge:row.score}))});
             assert.deepEqual(s.offsets,expected);
@@ -70,9 +76,24 @@ for(const [name,edition] of [['Development',development],['Library',library]]){
                 after.map(({id,score},i)=>[String(id),i+1,score,score]));
         });
     }
+
+    for(const [problem,change,expected] of [
+        ['a populated successor',(page,offset)=>{if(offset===75)page.rows=[{id:76,score:9240}];},[0,25,50,75,50]],
+        ['another forward link',(page,offset)=>{if(offset===75)page.next=100;},[0,25,50,75]],
+        ['a changed player on reread',(page,offset,visit)=>{if(offset===25&&visit===2)page.rows[5].id=93;},[0,25,50,75,25]]
+    ]){
+        test(name+' rejects a promotion with mechanical Next and '+problem,async t=>{
+            const before=roster(61),after=insert(before,61,48);
+            const s=fixture(t,edition,{before,after,edit(page,offset,visit){
+                mechanicalNext(page,offset);
+                change(page,offset,visit);
+            }});
+            await assert.rejects(s.load(),incomplete);
+            assert.deepEqual(s.offsets,expected);
+        });
+    }
 }
 
-const incomplete=error=>error.code==='INCOMPLETE_RANKING';
 for(const [problem,change] of [
     ['the same duplicate on reread',page=>{page.rows=roster(50).slice(25);}],
     ['a second player change',page=>{page.rows[5].id=93;}],

@@ -1647,6 +1647,13 @@
                         partialResult={...error.partial,loadedAt:Date.now()};
                         partialLabel.textContent=partialSummary(partialResult);
                         if(!lastComplete)displayPartial();
+                    }else if(error.unverified&&!lastComplete){
+                        // The boundary check discarded every row in the live preview.
+                        model=null;distanceOrder=null;
+                        diagnostics.show(null);updateSnapshotInfo();render();
+                        refreshReport.finish(error);
+                        status.textContent='No verified rows remain after checking the ranking. No ranking was saved.';
+                        return;
                     }
                     updateSnapshotInfo();
                     if(quickReady()&&!serverPause.blocked()&&checkTodayContext()){

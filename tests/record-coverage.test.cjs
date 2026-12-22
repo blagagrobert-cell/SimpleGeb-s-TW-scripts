@@ -128,6 +128,51 @@ for(const [name,source] of [['development',development],['Library',library]]){
         assert.equal(result.exports.length,6);
         assert.ok(result.deadline>Date.now());
     });
+    for(const onlyScavenging of [true,false]){
+        test(name+' verifies a masked last player after an earlier repair, only scavenging '+onlyScavenging,async t=>{
+            const players=Array.from({length:75},(_,i)=>i+1);
+            const initialRows=players.filter(id=>id!==74).map(record);
+            if(onlyScavenging)Object.assign(initialRows.at(-1),{loot:0,villages:0,lootDate:'—',villagesDate:'—',scavenge:24,total:24});
+            const result=await full(t,source,(type,offset,seen)=>{
+                const listed=players.slice(offset,offset+25);
+                if(type==='scavenge'){
+                    if(offset>0&&seen.filter(n=>n===offset).length===1)listed.pop();
+                }else if(onlyScavenging&&offset===50)listed.pop();
+                return page(type,offset,listed,offset<50?offset+25:null);
+            },{initialRows});
+            assert.deepEqual(result.offsets,[0,25,50,25,50]);
+            assert.equal(result.quick,undefined);
+            assert.equal(result.saved.rows.length,75);
+            assert.equal(result.saved.rows.find(row=>row.id==='75').scavenge,25);
+            assert.equal(result.saved.previous.rows.length,74);
+            assert.equal(result.exports.length,6);
+            assert.ok(result.deadline>Date.now());
+        });
+    }
+    for(const [count,firstLoad,persistent] of [[75,true,false],[91,false,false],[75,false,true]]){
+        test(name+' short page followed by a linked blank, '+count+' players, first load '+firstLoad+', persistent '+persistent,async t=>{
+            const players=Array.from({length:count},(_,i)=>i+1);
+            const result=await full(t,source,(type,offset,seen)=>{
+                const listed=players.slice(offset,offset+25);
+                if(type==='scavenge'&&(persistent||seen.filter(n=>n===offset).length===1)){
+                    if(offset===25)listed.pop();
+                    if(offset===50)listed.length=0;
+                }
+                return page(type,offset,listed,offset<75?offset+25:null);
+            },{initialRows:players.map(record),firstLoad});
+            if(persistent){
+                preserved(result);
+                assert.deepEqual(result.offsets,[0,25,50,50]);
+                return;
+            }
+            assert.deepEqual(result.offsets,[0,25,50,50,25,75]);
+            assert.equal(result.quick,undefined);
+            assert.ok(result.deadline>Date.now());
+            assert.equal(result.saved.rows.length,count);
+            assert.deepEqual(result.saved.rows.map(row=>row.scavenge),players.map(id=>100-id));
+            assert.equal(result.exports.length,6);
+        });
+    }
     for(const persistent of [false,true]){
         test(name+' rechecks an empty linked middle page before advancing, '+(persistent?'persistent':'transient'),async t=>{
             const now=Date.now();

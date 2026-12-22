@@ -612,3 +612,13 @@ In both editions, simulate two separate short scavenging pages. With **Villages*
 Move a player across a boundary between two pages. Verify a consistent recovery and two independent shifts at different offsets. Repeat with duplicate IDs, rank gaps, ties at the affected boundary, scores out of order or a changed Next link. Check that a reread at offset zero does not supply Today twice. Confirm that unresolved rows cannot replace the last complete ranking. Return stable gaps on two pages in the same category. Check that the partial view identifies both, omits unverified data and shows lower bounds for incomplete totals. Check the same case without a saved Full. Reopen the panel and verify that no partial data entered the cache, comparison history or graphs.
 
 Record the request sequence with fast and slow responses. Check that ready adjacent pages can run close together and an outstanding response does not stall other ready categories. Keep at least 300 ms between starts and at most three requests in flight through body completion. Confirm unchanged hourly admission, server pauses, cancellation and the eligible Quick fallback on the matching saved roster.
+
+## v0.14.22 consecutive page failures
+
+Use synthetic rankings in both editions. Keep the original hour, at least 300 ms between starts and at most three active requests, including bodies. Count no more than one recheck per category and offset and at most two in total, or three with **Villages**.
+
+- Repair an earlier page, add a newcomer and temporarily omit the final player. Verify the fresh final score both when the player only scavenges and when listed elsewhere. Exhaust the allowance and verify that an unresolved omission cannot be saved.
+- Follow 24 of 25 entries with a blank page that still links ahead. Restore both on reread and verify every score on first load and with a saved Full. Check a lost link, a genuine ending and a persistent blank where the previous Full contained players.
+- Move player 61 to rank 48 and leave Next on the short last page. Accept a verified shift when the successor is an empty terminal page. Reject another forward link, a populated successor or a changed record.
+- Omit ranks 50 and 75 on neighbouring pages of a 99-player ranking. Verify all 97 observed scores remain visible, the missing values stay unknown and the result cannot be saved as complete. Repeat with the second gap at rank 62.
+- On first load, invalidate the sole preview during a boundary check. Confirm the table clears, an explanation appears and no ranking is saved. Repeat with a valid partial view and with a saved ranking.

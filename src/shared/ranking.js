@@ -224,7 +224,7 @@
                     // Verify the same IDs and positions before preview or Today.
                     if(!parsed.next&&parsed.rows.at(-1)?.sourceRank===parsed.rows.length+1)state.pageSize++;
                     const needsRecheck=parsed.empty?parsed.followingOffset!=null:
-                        parsed.rows.length<state.pageSize||!parsed.next&&possibleMissingLast(state,parsed.rows);
+                        parsed.rows.length<state.pageSize||!verification&&!parsed.next&&possibleMissingLast(state,parsed.rows);
                     if(needsRecheck){
                         if(verification)throw incompleteRanking('Incomplete ranking [category='+state.type+'; short first page on recheck].');
                         return recheck(state,0,{original:parsed});
@@ -243,8 +243,11 @@
         function possibleMissingLast(state,rows,preceding){
             // An overlap can itself explain the apparent loss of the last
             // player. Verify that boundary first, without rereading both pages.
-            if(state.rechecked.size||!remainingChecks||!state.previous?.length||
-                rows.some(row=>row.sourceRank===null||state.players.has(row.id)))return false;
+            // An earlier repair does not verify this offset. Let recheck()
+            // enforce the shared cap so an exhausted budget cannot hide a gap.
+            // Once a gap is confirmed, all absent scores in this ranking are
+            // already unknown. Keep its verified tail in the partial view.
+            if(state.gaps.length||!state.previous?.length||rows.some(row=>row.sourceRank===null||state.players.has(row.id)))return false;
             // A linked final page can be empty when its sole player is missing.
             // In that case the preceding full page supplies the last known score.
             const last=rows.at(-1)??preceding;
@@ -318,7 +321,20 @@
         async function recheckShortPage(state,offset,original,nextOffset,previous,suspectEnd) {
             // A short final page may still have a mechanical Next link. Consume its
             // successor once and keep it only for the next traversal step.
-            const successor=state.successor=await request(state,nextOffset);
+            let successor=await request(state,nextOffset);
+            // A blank lookahead with its own Next can hide an entire page.
+            // Verify it before deciding whether the short page was the end.
+            // A duplicate across the boundary needs separate movement checks.
+            if(successor.empty&&successor.followingOffset!=null&&!original.rows.some(row=>state.players.has(row.id))){
+                if(successor.followingOffset!==nextOffset+state.pageSize||state.pages+2>=MAX_PAGES_PER_CATEGORY){
+                    throw incompleteRanking('Incomplete ranking at an unexpected boundary.');
+                }
+                successor=await recheckLinkedEmpty(state,nextOffset,successor,original.rows.at(-1));
+                if(successor.empty&&state.previousCount>nextOffset){
+                    throw partialStop(state,nextOffset,'A previously populated page is still empty after a short page.');
+                }
+            }
+            state.successor=successor;
             if(successor.empty)return suspectEnd?recheckEnd(state,offset,original):original;
             const incomplete=reason=>unconfirmedPage(state,offset,shortPageMessage(state,offset,original.rows.length,nextOffset)+reason);
             // Spend at most one extra attempt on this page. Do not append
@@ -332,20 +348,15 @@
                 return fresh;
             }
             const following=successor.rows[0];
-            if(previous?.sourceRank!==offset||following.sourceRank!==nextOffset+1)throw incomplete('Neighbouring positions could not be verified');
             const sameRecord=(a,b)=>a.id===b.id&&a.sourceRank===b.sourceRank&&a.score===b.score&&a.date===b.date&&
                 a.name===b.name&&a.tribe?.id===b.tribe?.id&&a.tribe?.name===b.tribe?.name;
-            // A second observation of the same hole can only produce an explicitly incomplete preview.
-            if(allowPartial&&original.rows.length===state.pageSize-1&&fresh.rows.length===original.rows.length&&
-                original.rows.every((row,i)=>sameRecord(row,fresh.rows[i]))){
-                const ordered=[previous,...original.rows,following];
-                if(ordered.some((row,i)=>i>0&&row.score>ordered[i-1].score))throw incomplete('Scores changed order');
-                const ordinal=original.rows.every((row,i)=>row.sourceRank===offset+i+1||row.sourceRank===offset+i+2)&&
-                    ordered.every((row,i)=>i===0||row.sourceRank>ordered[i-1].sourceRank);
-                const missing=ordered.findIndex((row,i)=>row.sourceRank!==offset+i);
-                state.gaps.push({type:state.type,offset,missing:1,rank:ordinal?offset+missing:null});
+            const gap=allowPartial&&stableRankingGap(state,offset,original,fresh,nextOffset,previous,following,sameRecord);
+            if(gap){
+                state.gaps.push(gap);
                 return original;
             }
+            // Only a partial view can use a confirmed gap as its left neighbour.
+            if(previous?.sourceRank!==offset||following.sourceRank!==nextOffset+1)throw incomplete('Neighbouring positions could not be verified');
 
             // Two different short pages can prove a complete page only when they overlap,
             // agree on every shared record and fill the exact rank interval between neighbours.
@@ -379,8 +390,9 @@
             const conflict=()=>partialStop(state,offset,'Repeated player across ranking pages; reload once the rankings settle.','movement');
             // Keep the disputed boundary out of previews while rereading.
             // A non-local duplicate has no trustworthy starting boundary.
+            const confirmedEnd=state.successor?.empty===true&&state.successor.followingOffset==null;
             const local=overlap&&state.pageSize>=2&&before.rows.length===state.pageSize&&
-                !state.gaps.length&&!state.successor&&!current.rows.slice(1).some(row=>state.players.has(row.id));
+                !state.gaps.length&&(!state.successor||confirmedEnd)&&!current.rows.slice(1).some(row=>state.players.has(row.id));
             if(!local){
                 state.previewRows.clear();
                 throw conflict();
@@ -388,7 +400,7 @@
             for(const row of before.rows)state.previewRows.delete(row.id);
             if(!remainingChecks||state.rechecked.has(start))throw conflict();
             const replacement=await recheck(state,start,{movement:true});
-            if(!verifiedBoundaryShift(before,replacement,current,offset,state.pageSize,rows[start-1]))throw conflict();
+            if(!verifiedBoundaryShift(before,replacement,current,offset,state.pageSize,rows[start-1],confirmedEnd))throw conflict();
             // The one insertion must not duplicate a player further up the ranking.
             const priorIds=new Set(before.rows.map(row=>row.id));
             if(replacement.rows.some(row=>state.players.has(row.id)&&!priorIds.has(row.id))){
@@ -442,7 +454,7 @@
                     const linkedEmpty=parsed.empty&&parsed.followingOffset===offset+state.pageSize;
                     // Growth can hide a missing row from the count check. Ties
                     // may trail the row position but cannot legitimately exceed it.
-                    const suspectEnd=offset>0&&!emptySuccessor&&parsed.rows.length<state.pageSize&&
+                    const suspectEnd=offset>0&&!emptySuccessor&&!state.rechecked.has(offset)&&parsed.rows.length<state.pageSize&&
                         (linkedEmpty||offset+parsed.rows.length<previousCount||
                          parsed.rows.some((row,i)=>row.sourceRank!==null&&row.sourceRank>offset+i+1)||
                          possibleMissingLast(state,parsed.rows,rows.at(-1)));

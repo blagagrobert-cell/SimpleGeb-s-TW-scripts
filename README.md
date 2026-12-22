@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.14.21 submission packet](docs/submissions/tribal-chronicle-v0.14.21/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
+The [v0.14.22 submission packet](docs/submissions/tribal-chronicle-v0.14.22/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
 
 ## Tribal Chronicle
 
@@ -48,7 +48,7 @@ javascript:(async function(){if(document.getElementById('sg-combined-records')){
 
 Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
 
-This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.14.21, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.14.22, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
 
 ### Quickbar installation and use
 
@@ -72,7 +72,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel header shows **Made by Simple Geb** beside the running version, for example **Tribal Chronicle v0.14.21**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
+The panel header shows **Made by Simple Geb** beside the running version, for example **Tribal Chronicle v0.14.22**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
 
 Use **Update** in the header to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -151,13 +151,13 @@ For example, if two scavenging pages each show 24 of 25 players, the panel can r
 
 On a first load, an empty first page with a **Next** link can get one recheck before the panel follows the link or uses that page for the preview or Today. This also applies when you first enable **Villages**. A replacement with players must be full, with the same link, valid numbered ranks, scores in order and no duplicate players.
 
-If a full page links to an empty page and its Next link points to the expected page, the panel can reread the empty page before moving on. This works on a first load, when a ranking grows and when you first enable **Villages**.
+If a page is empty but still links ahead, the panel can check it again, even when the previous page was short. If players return, the panel verifies the preceding short page too. This works on a first load, when a ranking grows and when you first enable **Villages**.
 
 A full replacement must keep the same link, with valid numbered ranks, scores in order and no duplicate players. If the previous ranking showed players beyond that page, a full replacement is required. Otherwise, an empty or short reply can mark the end only after the panel checks the next page for missing players. An unresolved gap leaves any saved ranking intact. Quick Refresh can still update statistics and the map when eligible.
 
 When verified rows are available after an incomplete refresh, **View partial results** opens them separately. The summary groups known gaps by category. If positions changed or collection stopped early, the panel flags the affected rankings without guessing how many players are missing. A dash means unavailable and **≥** marks a minimum. For example, 600 plundered and an unverified scavenging score show as **≥ 600** combined.
 
-With no previous ranking the panel can show partial results directly. Otherwise use **Back to complete ranking** to return to the saved data. A successful Quick fallback can add fresh statistics for matching players. If it fails, the partial view shows dashes in those columns. Partial results stay in the open panel, outside saved rankings, history and comparisons. Switching views sends no requests.
+With no previous ranking the panel can show partial results directly. If a change in positions invalidates every preview row, the panel clears the table and explains why. If you have a saved ranking, **Back to complete ranking** returns to it. A successful Quick fallback can add fresh statistics for matching players. If it fails, the partial view shows dashes in those columns. Partial results stay in the open panel, outside saved rankings, history and comparisons. Switching views sends no requests.
 
 If a listed player’s previous positive record disappears, the panel keeps the last complete ranking. A zero shown by the game is valid. Players who leave all rankings can drop off the list.
 
@@ -390,7 +390,7 @@ Opening a cached snapshot does not measure fresh collection time. A Quick Refres
 
 The panel follows each category’s Next links in order, one page at a time. When the next page is ready to request, the panel favours reading two neighbouring pages close together. Other categories can use the available slots while a response is pending. The status shows pages read so far and the final total for each finished category.
 
-A player can still move during a refresh. If a page ends with the same player who starts the next page, the panel can reread the earlier page. A newcomer or a promotion can explain the overlap. The panel checks that each player now appears once, the ranks and scores line up and the Next link still matches. If the change cannot be verified, the panel keeps the last complete records. It cancels pending requests before any eligible Quick fallback and waits out any remaining HTTP 429 retry delay.
+A player can still move during a refresh. If a page ends with the same player who starts the next page, the panel can reread the earlier page. A newcomer or a promotion can explain the overlap. This check also works on a short final page when its Next link leads to an empty page with no further link. The panel checks that each player now appears once, the ranks and scores line up and the Next link still matches. If the change cannot be verified, the panel keeps the last complete records. It cancels pending requests before any eligible Quick fallback and waits out any remaining HTTP 429 retry delay.
 
 Switching **Villages** checks local storage without making requests. Quick Refresh requires a saved ranking for the selected setting. Switch back to the setting shown beside the ranking or use Full Refresh to collect the selected one.
 
@@ -408,7 +408,7 @@ Without previous positive records, a blank first page with a **Next** link can u
 
 If the ranking ends sooner than before on a short or empty page after the first page, the panel can reread that offset once. A short final page can also show a definite gap in the numbered ranks, even on a first load or when the ranking has grown.
 
-A newcomer can hide a missing last player by keeping the count unchanged. Even with consecutive ranks, the panel can recheck a short final page if a missing player’s previous positive score would fit at the bottom.
+A newcomer can hide a missing last player by keeping the count unchanged. Even with consecutive ranks, the panel can recheck the final page after repairing an earlier page if the missing player’s previous score fits at the bottom. If no check remains for a suspected gap, the last complete ranking stays intact.
 
 If the missing player was alone on the final page, that page can appear empty. When a full page links to it, the panel can reread the empty page if the missing player’s previous positive score was at or below the last score on the full page. This check follows the game’s link and never guesses a page number.
 

@@ -521,6 +521,89 @@ async function main(){
   }
   return {results};
  });
+ await check('Library covers consecutive defects with the existing two resource checks',async()=>{
+  const results=[];
+  for(const [scenario,count,expectedOffsets] of [
+   ['maskedTail',75,[0,25,50,25,50]],['shortThenBlank',75,[0,25,50,50,25,75]],
+   ['adjacentGaps',99,[0,25,50,25,75,50]],['terminalPromotion',61,[0,25,50,75,25]]
+  ]){
+   const sim=scheduler(),offsets=[],starts=[];
+   const previousRows=scenario==='maskedTail'?Array.from({length:75},(_,i)=>({id:String(i+1),scavenge:98-i})).filter(row=>row.id!=='74'):undefined;
+   const standings=Array.from({length:count},(_,i)=>({id:i+1,score:1000-10*(i+1)}));
+   const job=source.loadRankings({url:base,allowPartial:true,includeVillages:false,previousRows,clock:sim.clock,wait:sim.wait,parseHTML,
+    fetch:async url=>{
+     starts.push(sim.clock());
+     const params=new URL(url).searchParams,type=params.get('type'),offset=Number(params.get('offset'));
+     if(type!=='scavenge')return singlePlayerResponse(url);
+     const first=!offsets.includes(offset);
+     offsets.push(offset);
+     let size=Math.max(0,Math.min(25,count-offset)),next=offset+25<count?offset+25:null;
+     if(scenario==='terminalPromotion'){
+      if(offset===50){
+       standings.pop();
+       standings.splice(47,0,{id:61,score:525});
+       next=75;
+      }
+     }else if(scenario==='shortThenBlank'){
+      if(offset===50){next=75;if(first)size=0;}
+      if(offset===25&&first)size--;
+     }else if([25,50].includes(offset)&&(first||scenario==='adjacentGaps'))size--;
+     const body=smallRanking(type,offset,size,next,null,scenario==='terminalPromotion'?standings:undefined);
+     return {ok:true,status:200,url,text:async()=>body};
+    }});
+   if(scenario==='adjacentGaps'){
+    await assert.rejects(sim.drive(job),error=>{
+     assert.equal(error.code,'INCOMPLETE_RANKING');
+     assert.deepEqual(error.partial.gaps.map(gap=>gap.rank),[50,75]);
+     assert.equal(error.partial.rows.length,97);
+     assert.equal(error.partial.rows.find(row=>row.id==='99').scavenge,1);
+     return true;
+    });
+   }else{
+    const rows=await sim.drive(job);
+    assert.equal(rows.length,count);
+    if(scenario==='terminalPromotion')assert.equal(rows.find(row=>row.id==='61').rank,48);
+    else assert.deepEqual(rows.map(row=>row.scavenge),Array.from({length:75},(_,i)=>99-i));
+   }
+   assert.deepEqual(offsets,expectedOffsets);
+   assert.ok(minimumSpacing(starts)>=intervalMs);
+   results.push({scenario,offsets,verifiedScores:scenario==='adjacentGaps'?97:count,
+    complete:scenario!=='adjacentGaps',verificationAttempts:offsets.length-new Set(offsets).size,minStartSpacingMs:minimumSpacing(starts)});
+  }
+  return {results};
+ });
+ await check('Library removes a fully disputed preview on first load without a saved Full',async()=>{
+  const {window:w}=new JSDOM('<div id="content_value"></div>',{url:base});
+  w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={player:{id:6}};
+  const find=selector=>w.document.querySelector(selector);
+  try{
+   const sim=scheduler(),offsets=[],cache=source.createRankingCache(w);
+   let previewRows=0;
+   w.performance.now=sim.clock;
+   w.fetch=async url=>{
+    const params=new URL(url).searchParams,type=params.get('type'),offset=Number(params.get('offset'));
+    assert.equal(new URL(url).pathname,'/game.php');
+    const standings=[];
+    if(type==='loot_res'){
+     offsets.push(offset);
+     if(offset)previewRows=w.document.querySelectorAll('[data-role=ranking-table] tbody tr').length;
+     const ids=offset?[1,2,2,3]:offsets.length===1?[1,2]:[4,1];
+     for(const id of ids)standings.push({id,score:id===4?120:id===1&&offsets.length===3?110:100-id});
+    }
+    const body=smallRanking(type,offset,standings.length?2:0,standings.length&&!offset?2:null,null,standings);
+    return {ok:true,status:200,url,text:async()=>body};
+   };
+   source.mount(w,cache,options=>sim.drive(source.loadRankings({...options,clock:sim.clock,wait:sim.wait})));
+   const button=find('[data-action=load]'),ready=()=>!button.hidden&&!button.disabled;
+   await until(ready);find('[data-field=include-villages]').click();await until(ready);
+   await button.onclick();
+   assert.deepEqual(offsets,[0,2,0]);assert.equal(previewRows,2);
+   assert.equal(find('[data-role=ranking-table]'),null);
+   assert.match(find('[data-role=status-copy] [role=status]').textContent,/no verified rows/i);
+   assert.equal(await cache.read(base,{includeVillages:false}),null);
+   return {offsets,previewRows,remainingRows:0,saved:false};
+  }finally{find('[data-action=close]')?.click();w.close();}
+ });
  await check('Library verifies a single player crossing a boundary and prefers ready neighbouring pages',async()=>{
   const sim=scheduler(),starts=[],order=[],first=[],seen=new Set();
   const job=source.loadRankings({url:base,allowPartial:true,clock:sim.clock,wait:sim.wait,parseHTML,

@@ -3,6 +3,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {JSDOM}=require('jsdom');
 const {IDBFactory}=require('fake-indexeddb');
+const requestClock=require('./fixtures/request-clock.cjs');
 const development=require('../scripts/combined-records.js');
 const library=require('../scripts/library/combined-records.js');
 
@@ -64,6 +65,51 @@ async function open(t,source,{seed=true,failedQuick=false,stopped=false}={}){
 }
 
 for(const [edition,source] of [['development',development],['Library',library]]){
+    test(edition+' clears a disputed first-load preview when no verified rows survive',async t=>{
+        const {window:w}=new JSDOM('<div id="content_value"></div>',{url});
+        w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={player:{id:6}};
+        const find=selector=>w.document.querySelector(selector);
+        t.after(()=>{find('[data-action=close]')?.click();w.close();});
+        const cache=source.createRankingCache(w),offsets=[];
+        let preview,elapsed=0;
+        w.performance.now=()=>elapsed;
+        w.fetch=async target=>{
+            elapsed+=350;
+            const params=new URL(target).searchParams,type=params.get('type'),offset=Number(params.get('offset'));
+            // Scavenging is empty. Loot repeats player 25 at the boundary, then
+            // the reread adds a leader AND changes a second player's score.
+            const loot=type==='loot_res';
+            if(loot)offsets.push(offset);
+            if(offset===25)preview=find('[data-role=ranking-table] tbody tr')?.cells[5].textContent;
+            const reread=loot&&!offset&&offsets.length===3;
+            const ids=loot?Array.from({length:25},(_,i)=>(offset||1)+i):[];
+            if(reread){ids.pop();ids.unshift(51);}
+            const rows=ids.map((id,i)=>{
+                const score=id===51?200:reread&&id===1?170:100-id;
+                return '<tr><td>'+(offset+i+1)+'</td><td><a href="?screen=info_player&id='+id+
+                    '">Player '+id+'</a></td><td></td><td>'+score+'</td><td>today</td></tr>';
+            }).join('');
+            const next=loot&&!offset?'<a href="?screen=ranking&mode=in_a_day&type=loot_res&offset=25">Next</a>':'';
+            const body='<select><option selected value="'+type+'"></option></select><table id="in_a_day_ranking_table"><tr>'+
+                '<th>x</th>'.repeat(5)+'</tr>'+rows+'</table><table><tr><td>'+next+'</td></tr></table>';
+            return {ok:true,status:200,url:target,text:async()=>body};
+        };
+        source.mount(w,cache,options=>source.loadRankings({...options,...requestClock()}));
+        const load=find('[data-action=load]');
+        async function ready(){
+            for(let i=0;i<300&&(load.hidden||load.disabled);i++)await new Promise(r=>setImmediate(r));
+            assert.equal(load.hidden||load.disabled,false);
+        }
+        await ready();find('[data-field=include-villages]').click();await ready();
+        await load.onclick();
+        assert.deepEqual(offsets,[0,25,0]);
+        assert.equal(preview,'99');
+        assert.equal(Boolean(find('[data-role=ranking-table]')),false);
+        assert.equal(find('[data-role=snapshot]').hidden,true);
+        assert.equal(find('[data-field=view]').disabled,true);
+        assert.match(find('[data-role=status-copy] [role=status]').textContent,/no verified rows/i);
+        assert.equal(await cache.read(url,{includeVillages:false}),null);
+    });
     test(edition+' groups partial gaps and movement without changing the saved Full or mixing older scores',async t=>{
         const {action,role,calls,cache,before,w}=await open(t,source);
         const summary=role('partial-ranking').textContent;
