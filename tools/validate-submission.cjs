@@ -525,11 +525,15 @@ async function main(){
   const results=[];
   for(const [scenario,count,expectedOffsets] of [
    ['maskedTail',75,[0,25,50,25,50]],['shortThenBlank',75,[0,25,50,50,25,75]],
-   ['adjacentGaps',99,[0,25,50,25,75,50]],['terminalPromotion',61,[0,25,50,75,25]]
+   ['adjacentGaps',99,[0,25,50,25,75,50]],['terminalPromotion',61,[0,25,50,75,25]],
+   ['unlinkedLast',51,[0,25,50,50,25]],['newcomerAndTail',75,[0,25,50,25,50]]
   ]){
    const sim=scheduler(),offsets=[],starts=[];
-   const previousRows=scenario==='maskedTail'?Array.from({length:75},(_,i)=>({id:String(i+1),scavenge:98-i})).filter(row=>row.id!=='74'):undefined;
-   const standings=Array.from({length:count},(_,i)=>({id:i+1,score:1000-10*(i+1)}));
+   const moving=scenario==='terminalPromotion'||scenario==='newcomerAndTail';
+   const standings=Array.from({length:count},(_,i)=>({id:i+1,score:moving?1000-10*(i+1):99-i}));
+   const newcomer={maskedTail:74,unlinkedLast:null,newcomerAndTail:75}[scenario];
+   const previousRows=newcomer===undefined?undefined:standings.filter(row=>row.id!==newcomer)
+    .map(row=>({id:String(row.id),scavenge:row.score-1}));
    const job=source.loadRankings({url:base,allowPartial:true,includeVillages:false,previousRows,clock:sim.clock,wait:sim.wait,parseHTML,
     fetch:async url=>{
      starts.push(sim.clock());
@@ -544,11 +548,17 @@ async function main(){
        standings.splice(47,0,{id:61,score:525});
        next=75;
       }
+     }else if(scenario==='newcomerAndTail'){
+      if(offset===50&&first){
+       standings.pop();
+       standings.splice(38,0,{id:75,score:615});
+       size--;
+      }
      }else if(scenario==='shortThenBlank'){
       if(offset===50){next=75;if(first)size=0;}
       if(offset===25&&first)size--;
      }else if([25,50].includes(offset)&&(first||scenario==='adjacentGaps'))size--;
-     const body=smallRanking(type,offset,size,next,null,scenario==='terminalPromotion'?standings:undefined);
+     const body=smallRanking(type,offset,size,next,null,standings);
      return {ok:true,status:200,url,text:async()=>body};
     }});
    if(scenario==='adjacentGaps'){
@@ -562,8 +572,8 @@ async function main(){
    }else{
     const rows=await sim.drive(job);
     assert.equal(rows.length,count);
-    if(scenario==='terminalPromotion')assert.equal(rows.find(row=>row.id==='61').rank,48);
-    else assert.deepEqual(rows.map(row=>row.scavenge),Array.from({length:75},(_,i)=>99-i));
+    assert.deepEqual(rows.map(row=>[row.id,row.rank,row.scavenge]),
+     standings.map(({id,score},i)=>[String(id),i+1,score]));
    }
    assert.deepEqual(offsets,expectedOffsets);
    assert.ok(minimumSpacing(starts)>=intervalMs);

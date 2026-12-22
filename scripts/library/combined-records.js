@@ -1,4 +1,4 @@
-/* Simple Geb — Tribal Chronicle v0.14.22
+/* Simple Geb — Tribal Chronicle v0.14.23
  * UNAPPROVED Script Library acceptance candidate.
  * Same-origin game reads cover rankings, personal scores and public map exports.
  * At least 300 ms between starts, up to 3 concurrent requests. Limits pending review.
@@ -8,7 +8,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.14.22';
+    const VERSION='0.14.23';
     const EDITION=Object.freeze({"maximumConcurrency":3,"minimumDelay":300,"settingsNamespace":"sg-combined-records:library-settings:v1","worldRefreshInterval":3600000});
     // Source: src/library/panel-controls.js
     function prepareExistingPanel(window,existing){existing.scrollIntoView?.();return false;}
@@ -665,8 +665,8 @@
         // gap. A prior personal best can only fit below the last score or tie it.
         // Use it as a hint for one read, never to fill in a missing result.
         function possibleMissingLast(state,rows,preceding){
-            // An overlap can itself explain the apparent loss of the last
-            // player. Verify that boundary first, without rereading both pages.
+            // Let repairMovement account for a boundary overlap before
+            // deciding whether a missing player still needs verification.
             // An earlier repair does not verify this offset. Let recheck()
             // enforce the shared cap so an exhausted budget cannot hide a gap.
             // Once a gap is confirmed, all absent scores in this ranking are
@@ -746,17 +746,24 @@
             // A short final page may still have a mechanical Next link. Consume its
             // successor once and keep it only for the next traversal step.
             let successor=await request(state,nextOffset);
-            // A blank lookahead with its own Next can hide an entire page.
-            // Verify it before deciding whether the short page was the end.
-            // A duplicate across the boundary needs separate movement checks.
-            if(successor.empty&&successor.followingOffset!=null&&!original.rows.some(row=>state.players.has(row.id))){
-                if(successor.followingOffset!==nextOffset+state.pageSize||state.pages+2>=MAX_PAGES_PER_CATEGORY){
-                    throw incompleteRanking('Incomplete ranking at an unexpected boundary.');
+            // A blank successor can hide records even without its own Next.
+            // Verify a previously occupied offset before treating it as the end.
+            if(successor.empty&&!original.rows.some(row=>state.players.has(row.id))){
+                if(successor.followingOffset!=null){
+                    if(successor.followingOffset!==nextOffset+state.pageSize||state.pages+2>=MAX_PAGES_PER_CATEGORY){
+                        throw incompleteRanking('Incomplete ranking at an unexpected boundary.');
+                    }
+                    successor=await recheckLinkedEmpty(state,nextOffset,successor,original.rows.at(-1));
+                }else if(state.previousCount>nextOffset){
+                    successor=await recheckEnd(state,nextOffset,successor);
+                    if(!verifiedPositions(successor.rows,nextOffset,original.rows.at(-1))||
+                        successor.rows.some(row=>state.players.has(row.id)||original.rows.some(prior=>prior.id===row.id))){
+                        throw partialStop(state,nextOffset,'The final page could not be confirmed after a short page.');
+                    }
                 }
-                successor=await recheckLinkedEmpty(state,nextOffset,successor,original.rows.at(-1));
-                if(successor.empty&&state.previousCount>nextOffset){
-                    throw partialStop(state,nextOffset,'A previously populated page is still empty after a short page.');
-                }
+            }
+            if(successor.empty&&state.previousCount>nextOffset){
+                throw partialStop(state,nextOffset,'A previously populated page is still empty after a short page.');
             }
             state.successor=successor;
             if(successor.empty)return suspectEnd?recheckEnd(state,offset,original):original;
@@ -832,8 +839,19 @@
                 throw conflict();
             }
             for(const id of priorIds)state.players.delete(id);
+            // An entrant can mask a missing final player. Check the corrected
+            // pair against the untouched prefix before staging either page.
+            if(current.rows.length<state.pageSize&&!state.rechecked.has(offset)&&
+                possibleMissingLast(state,replacement.rows.concat(current.rows),rows[start-1])){
+                const fresh=await recheckEnd(state,offset,current);
+                if(!verifiedBoundaryShift(before,replacement,fresh,offset,state.pageSize,rows[start-1],confirmedEnd)||
+                    fresh.rows.some(row=>state.players.has(row.id))||
+                    current.rows.some((row,i)=>row.score!==fresh.rows[i].score||row.date!==fresh.rows[i].date))throw conflict();
+                current=fresh;
+            }
             rows.length=start;
             appendPage(state,rows,replacement);
+            return current;
         }
         function appendPage(state,rows,page){
             for(const row of page.rows){
@@ -904,7 +922,7 @@
                     const gap=state.gaps.find(item=>item.offset===offset);
                     if(parsed.ordinal && parsed.actualOffset!==offset && !followsTie && !gap)throw incompleteRanking(`Ranking returned a different page position [category=${state.type}; requested offset=${offset}; returned offset=${parsed.actualOffset}]; no complete ranking can be produced.`);
                     if(parsed.rows.some(row=>players.has(row.id))){
-                        await repairMovement(state,offset,rows,before,parsed);
+                        parsed=await repairMovement(state,offset,rows,before,parsed);
                         lastRank=rows.at(-1).sourceRank;
                     }
                     // Stage the entire page before exposing any row. Use its native

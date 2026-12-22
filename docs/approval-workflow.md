@@ -11,7 +11,7 @@ No script currently has approval evidence, so `live` starts without scripts. Its
 
 ## Prepare a candidate
 
-The [v0.14.22 review packet](submissions/tribal-chronicle-v0.14.22/README.md) pins a commit on the task branch. Building the ZIP leaves both `acceptance` and `live` unchanged. When the owner decides to advance the candidate, verify that the acceptance copy matches the reviewed SHA-256.
+The [v0.14.23 review packet](submissions/tribal-chronicle-v0.14.23/README.md) pins a commit on the task branch. Building the ZIP leaves both `acceptance` and `live` unchanged. When the owner decides to advance the candidate, verify that the acceptance copy matches the reviewed SHA-256.
 
 1. Make and narrowly validate changes on the task branch. Generate both readable standalone outputs from `src/` with `npm run build`; the Library artifact is `scripts/library/combined-records.js`.
 2. Verify the standalone artifact offline. Check same-origin reads, local-only opening, panel controls, isolated preferences, request bounds, complete traversal, cancellation and cache integrity. Confirm that **Made by Simple Geb** appears beside the version in the panel header.
@@ -35,6 +35,8 @@ The [v0.14.22 review packet](submissions/tribal-chronicle-v0.14.22/README.md) pi
    Simulate a redirect in a ranking, Today, the extra personal village page and a public export. Verify that no request follows the redirect or retries it. Check the prior records and the committed hourly deadline.
 
    Include a short page followed by a blank page with Next. Try a previously verified player disappearing from the final page after an earlier repair. Check that the allowance never grows. Resolve a promotion across a short final page whose Next leads to an empty terminal page. Dispute every first-load row and verify that the preview clears.
+
+   After a short page, return a blank page with no further link at an offset the previous Full reached. Check the blank page again before the short one. Try an empty end without contrary evidence. Separately, add a player across a page boundary and omit the previous last player so the count stays unchanged. After confirming the move, verify the final score on the short page. Check that conflicting readings or exhausted checks preserve the saved Full and that any eligible Quick fallback uses the original hourly start.
 
    Simulate two separate 24-of-25 pages in one category. Verify each once. Recover both pages, then repeat with stable gaps on both. Check the temporary view for both gaps and omit a previously positive score in a second category. Check for a dash and a lower bound on the resource total. Confirm that partial results never enter saved rankings, history or comparisons.
 

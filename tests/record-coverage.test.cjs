@@ -149,6 +149,58 @@ for(const [name,source] of [['development',development],['Library',library]]){
             assert.ok(result.deadline>Date.now());
         });
     }
+    for(const [count,persistent] of [[51,false],[75,false],[51,true]]){
+        test(name+' rechecks a blank final page after a 24/25 page, '+count+' players, persistent '+persistent,async t=>{
+            const now=Date.now();
+            t.mock.method(Date,'now',()=>now);
+            const players=Array.from({length:count},(_,i)=>i+1),initialRows=players.map(record);
+            // Losing #51 would silently drop a player. Losing #75 would leave a known plunderer without scavenging.
+            const other=count===51?players.slice(0,-1):players;
+            if(count===51)Object.assign(initialRows.at(-1),{loot:0,villages:0,lootDate:'—',villagesDate:'—',total:49});
+            for(const row of initialRows){row.scavenge--;row.total--;}
+            const result=await full(t,source,(type,offset,seen)=>{
+                const list=type==='scavenge'?players:other;
+                const listed=list.slice(offset,offset+25);
+                if(type==='scavenge'){
+                    if(offset===25&&seen.length===2)listed.pop();
+                    if(offset===50&&(persistent||seen.length===3))listed.length=0;
+                }
+                return page(type,offset,listed,offset+25<list.length?offset+25:null);
+            },{initialRows});
+            assert.equal(result.deadline,now+hour);
+            if(persistent){
+                preserved(result);
+                assert.deepEqual(result.offsets,[0,25,50,50]);
+                return;
+            }
+            assert.deepEqual(result.offsets,[0,25,50,50,25]);
+            assert.equal(result.quick,undefined);
+            assert.equal(result.exports.length,6);
+            assert.equal(result.saved.previous.loadedAt,result.before.loadedAt);
+            assert.deepEqual(result.saved.rows.map(row=>[row.id,row.scavenge,row.loot,row.villages,row.total]),players.map(id=>{
+                const score=100-id,plunder=id>other.length?0:score;
+                return [String(id),score,plunder,plunder,score+plunder];
+            }));
+        });
+    }
+    test(name+' rechecks a missing final scavenger after confirming a new leader at a page boundary',async t=>{
+        const players=Array.from({length:49},(_,i)=>i+1),initialRows=players.slice(1).map(record);
+        Object.assign(initialRows.at(-1),{loot:0,villages:0,lootDate:'—',villagesDate:'—',scavenge:50,total:50});
+        const result=await full(t,source,(type,offset,seen)=>{
+            if(type!=='scavenge')return page(type,offset,players.slice(offset,offset+25).filter(id=>id!==49),offset?null:25);
+            // #26 moves from the end of the old first page to the start of the second.
+            // Rechecking the first page confirms #1 joined, but not whether #49 left.
+            if(!offset)return page(type,0,seen.length===1?players.slice(1,26):players.slice(0,25),25);
+            return page(type,25,players.slice(25,seen.length===2?48:49));
+        },{initialRows});
+        assert.deepEqual(result.offsets,[0,25,0,25]);
+        assert.equal(result.quick,undefined);
+        assert.equal(result.exports.length,6);
+        assert.ok(result.deadline>Date.now());
+        assert.equal(result.saved.previous.loadedAt,result.before.loadedAt);
+        assert.deepEqual(result.saved.rows.map(row=>[row.id,row.scavenge,row.total]),
+            players.map(id=>[String(id),100-id,id===49?51:200-2*id]));
+    });
     for(const [count,firstLoad,persistent] of [[75,true,false],[91,false,false],[75,false,true]]){
         test(name+' short page followed by a linked blank, '+count+' players, first load '+firstLoad+', persistent '+persistent,async t=>{
             const players=Array.from({length:count},(_,i)=>i+1);

@@ -94,6 +94,57 @@ for(const [name,edition] of [['Development',development],['Library',library]]){
     }
 }
 
+// Player 75 enters at rank 39, moving player 50 onto the last page.
+// Missing player 74 now leaves as many positions as the prior Full.
+function maskedEnd(t,edition,{mechanical=false,spent=false,reread}={}){
+    const before=roster(74),after=insert(before,75,39);
+    const previousRows=before.map(row=>({id:String(row.id),scavenge:row.score-1}));
+    const s=fixture(t,edition,{before,after,edit(page,offset,visit){
+        if(spent&&offset===0&&visit===1)page.rows.pop();
+        if(offset!==50)return;
+        if(mechanical)page.next=75;
+        if(visit===1)page.rows.pop();
+        else reread?.(page.rows);
+    }});
+    return {...s,after,load:()=>s.load({previousRows})};
+}
+
+for(const [name,edition] of [['Development',development],['Library',library]]){
+    for(const [scenario,options,expected] of [
+        ['restores the missing player',{},[0,25,50,25,50]],
+        ['restores the player after an empty successor',{mechanical:true},[0,25,50,75,25,50]],
+        ['confirms a genuine departure',{reread:rows=>rows.pop()},[0,25,50,25,50]]
+    ]){
+        test(name+' rechecks a masked final record and '+scenario,async t=>{
+            const s=maskedEnd(t,edition,options);
+            const rows=await s.load();
+            assert.deepEqual(s.offsets,expected);
+            const players=options.reread?s.after.slice(0,-1):s.after;
+            assert.deepEqual(rows.map(row=>[row.id,row.rank,row.scavenge,row.total]),
+                players.map(({id,score},i)=>[String(id),i+1,score,score]));
+            assert.ok(s.starts.slice(1).every((time,i)=>time-s.starts[i]>=300));
+        });
+    }
+
+    for(const [problem,reread] of [
+        ['an earlier player ID',rows=>{rows.at(-1).id=1;}],
+        ['a changed score for the displaced player',rows=>{rows[0].score++;}],
+        ['a false tie in the last position',rows=>{rows.at(-1).rank=74;}]
+    ]){
+        test(name+' rejects a masked final record reread with '+problem,async t=>{
+            const s=maskedEnd(t,edition,{reread});
+            await assert.rejects(s.load(),incomplete);
+            assert.deepEqual(s.offsets,[0,25,50,25,50]);
+        });
+    }
+
+    test(name+' leaves a masked final record unresolved when both checks are spent',async t=>{
+        const s=maskedEnd(t,edition,{spent:true});
+        await assert.rejects(s.load(),incomplete);
+        assert.deepEqual(s.offsets,[0,0,25,50,25]);
+    });
+}
+
 for(const [problem,change] of [
     ['the same duplicate on reread',page=>{page.rows=roster(50).slice(25);}],
     ['a second player change',page=>{page.rows[5].id=93;}],

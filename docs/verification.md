@@ -622,3 +622,11 @@ Use synthetic rankings in both editions. Keep the original hour, at least 300 ms
 - Move player 61 to rank 48 and leave Next on the short last page. Accept a verified shift when the successor is an empty terminal page. Reject another forward link, a populated successor or a changed record.
 - Omit ranks 50 and 75 on neighbouring pages of a 99-player ranking. Verify all 97 observed scores remain visible, the missing values stay unknown and the result cannot be saved as complete. Repeat with the second gap at rank 62.
 - On first load, invalidate the sole preview during a boundary check. Confirm the table clears, an explanation appears and no ranking is saved. Repeat with a valid partial view and with a saved ranking.
+
+## v0.14.23 missing records at the end of a ranking
+
+Use offline rankings in both editions. Record the offsets within each category. Keep one hourly start, at least 300 ms between starts and at most three active requests through body completion. Allow two verification attempts across the resource rankings or three with **Villages** enabled, with at most one per category and offset.
+
+- Start with 51 or 75 saved scavengers. Return 24 rows at offset 25 and an empty page with no further link at offset 50. Restore the missing rows on reread. Verify offsets `0, 25, 50, 50, 25`, the fresh scores and the complete player list. Repeat with a persistent blank at 50. Keep the saved Full. Also try a genuine empty end without prior evidence of missing players and check that the blank page needs no reread.
+- Start with 74 players. Add player 75 at rank 39 and omit player 74 from the last page. After verifying the movement at offset 25, verify the last page at 50. Check offsets `0, 25, 50, 25, 50`. If the last page links to an empty terminal page, expect `0, 25, 50, 75, 25, 50`. Compare the recovered player’s score against the new reading. Also try a genuine departure from every category.
+- Change the displaced player’s score, repeat an earlier ID, introduce a false tie or exhaust the allowance. Verify that an unresolved ranking leaves the previous Full intact. Any eligible Quick fallback must use the matching saved roster and the original deadline.
