@@ -348,9 +348,13 @@ test('mechanical next links on full, short and empty pages yield exact totals at
   assert.equal(result.length,length);
   assert.equal(loading.filter(p=>p.type==='scavenge').at(-1).totalPages,4);
   assert.equal(loading.at(-1).overallPages,7);assert.equal(loading.at(-1).overallTotalPages,7);
-  assert.deepEqual(calls.filter(c=>c.startsWith('scavenge:')),['scavenge:0','scavenge:2','scavenge:4','scavenge:6','scavenge:8','scavenge:10']);
+  // Only a full page at offset 6 needs the linked blank at 8 reread.
+  // A short final page has already checked 8 as its empty successor.
+  const offsets=length===8?[0,2,4,6,8,8,10]:[0,2,4,6,8,10];
+  assert.deepEqual(calls.filter(c=>c.startsWith('scavenge:')),offsets.map(offset=>'scavenge:'+offset));
   assert.deepEqual(calls.filter(c=>c.startsWith('loot_res:')),['loot_res:0','loot_res:2','loot_res:4','loot_res:6']);
-  assert.equal(new Set(calls).size,calls.length);
+  assert.deepEqual(calls.filter(c=>c.startsWith('loot_vil:')),['loot_vil:0','loot_vil:2']);
+  assert.equal(loading.at(-1).requests,calls.length);
  }
 });
 test('progress reports page counts without exposing player data',async()=>{
