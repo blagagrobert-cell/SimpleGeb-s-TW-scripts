@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "name": "Tribal Chronicle",
+  "author": "Simple Geb",
+  "version": "0.14.9",
+  "status": "unapproved_review_candidate",
+  "sourceCommit": "769398cdf1dd9578f55fdfcdf90246682418a824",
+  "artifact": {
+    "path": "scripts/library/combined-records.js",
+    "sha256": "580f8d88e60430969358548b148362f1af09387b4c4a5547830c647275947edb"
+  },
+  "requestProfile": {
+    "defaultStartIntervalMs": 300,
+    "defaultConcurrentRequests": 3,
+    "startIntervalOptionsMs": [
+      300
+    ],
+    "concurrencyOptions": [
+      3
+    ],
+    "minimumStartIntervalMs": 300,
+    "maximumConcurrentRequests": 3,
+    "worldCollectionIntervalMs": 3600000,
+    "worldExports": [
+      "/map/player.txt",
+      "/map/kill_att.txt",
+      "/map/kill_def.txt",
+      "/map/kill_sup.txt",
+      "/map/kill_all.txt",
+      "/map/village.txt"
+    ],
+    "status": "hourly_collection_rule_observed; fixed_pace_batching_and_independent_personal_reads_pending_review",
+    "personalRefreshUsesWorldAllowance": false,
+    "shortPageRechecksPerCategory": 1,
+    "attemptsPerRecheck": 1,
+    "maximumAttemptsPerExport": 2,
+    "localSaveRetryRequests": 0,
+    "partialRankingStorage": false,
+    "quickFallbackWithinCollection": true,
+    "maximumCountProbesPerCategory": 0,
+    "firstPageRecheck": true,
+    "maximumAdjacentEndChecksPerCategory": 1
+  },
+  "guidelines": {
+    "observedOn": "2026-12-03",
+    "source": "https://zz1.tribalwars.works/game.php?screen=workshop_author",
+    "route": "Settings > Community Scripts Author > Script Library Rules"
+  },
+  "liveRuntimeVerification": "not_completed",
+  "authorLicenceAccepted": false,
+  "submitted": false
+}

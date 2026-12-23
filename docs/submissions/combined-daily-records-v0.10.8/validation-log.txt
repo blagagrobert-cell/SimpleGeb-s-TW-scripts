@@ -1,0 +1,49 @@
+PASS frozen artifact identity and external updater exclusion
+PASS actual Library hourly world admission persists and serializes tabs
+PASS actual Library full HTML traversal, ID join, ranks and bounded request pool
+PASS actual Library Today own values and H:mm:ss normalization
+PASS actual IndexedDB complete snapshot roundtrip and cancellation protection
+PASS actual Library mount local restore, player/tribe views, filters, own marks and cancelled refresh
+TAP version 13
+# Subtest: checked Library generation is reproducible and contains no external/update code
+ok 1 - checked Library generation is reproducible and contains no external/update code
+  ---
+  duration_ms: 3.282268
+  type: 'test'
+  ...
+# Subtest: Library opening is local-only, ignores development preferences and retains explicit in-game controls
+ok 2 - Library opening is local-only, ignores development preferences and retains explicit in-game controls
+  ---
+  duration_ms: 187.402434
+  type: 'test'
+  ...
+# Subtest: actual Library Today reader clamps direct fast callers to the fastest configured interval and reads same-origin pages
+ok 3 - actual Library Today reader clamps direct fast callers to the fastest configured interval and reads same-origin pages
+  ---
+  duration_ms: 48.164667
+  type: 'test'
+  ...
+# Subtest: Library reader rejects invalid intervals instead of bypassing the configured interval floor
+ok 4 - Library reader rejects invalid intervals instead of bypassing the configured interval floor
+  ---
+  duration_ms: 1.28067
+  type: 'test'
+  ...
+# Subtest: actual Library ranking pool clamps fast direct callers and preserves complete output
+ok 5 - actual Library ranking pool clamps fast direct callers and preserves complete output
+  ---
+  duration_ms: 312.041122
+  type: 'test'
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 5
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1034.983969
+
+
+PASS existing actual Library artifact tests
