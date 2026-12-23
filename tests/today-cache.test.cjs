@@ -202,6 +202,55 @@ test('a placeholder on relaunch cannot replay an unchanged native score over a s
  assert.deepEqual(f.calls,['today']);
 });
 
+for(const [name,source] of [['development',development],['Library',library]]){
+ const yesterday={...scores,time:'23:59:37',loot:400000,scavenge:300000,villages:99,total:700000};
+ const today={date:'2026-12-16',time:'00:00:02',loot:12,scavenge:5,villages:1,total:17};
+ const projection=p=>p.querySelector('[data-role=today-projection]').textContent;
+
+ test(name+' hides yesterday’s values and estimate when Refresh today crosses midnight before the page clock',async t=>{
+  const options={result:yesterday},f=fixture(t,source,options),doc=f.w.document;
+  doc.getElementById('serverTime').textContent=yesterday.time;
+  const p=f.mount();
+  await act(p,'refresh-today').onclick();
+  assert.equal(values(p)[0],yesterday.total.toLocaleString());
+  assert.match(projection(p),/≈/);
+
+  options.result=today;
+  await act(p,'refresh-today').onclick();
+  assert.deepEqual(values(p),['—','—','—','—']);
+  assert.doesNotMatch(projection(p),/≈/);
+  doc.getElementById('serverTime').textContent='23:59:58';
+  doc.querySelector('#content_value > p b').textContent='300001';
+  await tick();
+  assert.deepEqual(values(p),['—','—','—','—'],'a stale native update cannot revive yesterday');
+
+  doc.getElementById('serverDate').textContent='16/12/2026';
+  doc.getElementById('serverTime').textContent=today.time;
+  f.w.dispatchEvent(new f.w.Event('focus'));
+  await tick();
+  await act(p,'refresh-today').onclick();
+  assert.deepEqual(values(p),['17','12','1','5']);
+  assert.doesNotMatch(projection(p),/≈/,'no estimate before 01:00');
+  assert.deepEqual(f.calls,['today','today','today']);
+ });
+
+ test(name+' keeps a newer cache when Refresh today crosses midnight with a delayed old response',async t=>{
+  let resolve;
+  const f=fixture(t,source,{result:new Promise(done=>{resolve=done;})}),doc=f.w.document;
+  doc.getElementById('serverTime').textContent=yesterday.time;
+  const p=f.mount(),{loading}=await pendingToday(f,p);
+  doc.getElementById('serverDate').textContent='16/12/2026';
+  doc.getElementById('serverTime').textContent=today.time;
+  const key='sg-combined-records:today:v1:en1:42',saved=JSON.stringify({...today,readAt:Date.now()});
+  f.w.localStorage.setItem(key,saved);
+  resolve(yesterday);
+  await loading;
+  assert.deepEqual(values(p),['17','12','1','5']);
+  assert.doesNotMatch(projection(p),/≈/);
+  assert.equal(f.w.localStorage.getItem(key),saved);
+ });
+}
+
 test('reopening a stale document after midnight cannot give its old native score a new day',async t=>{
  const f=fixture(t,development);
  let p=f.mount();

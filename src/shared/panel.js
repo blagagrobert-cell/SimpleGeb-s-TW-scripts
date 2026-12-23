@@ -247,6 +247,8 @@
         const todayCache=createTodayCache(window,settingsWorld);
         const daily=createDailyPerformance(window,add,todayScroll,settingsWorld,todayCache);
         const pendingPageScores=new Map();
+        // Remember a newer day across panel relaunches on the same stale page.
+        const observedDay=Symbol.for('sg-combined-records:observed-server-day:v1');
         let priorToday=null,savedAtStart=null,todayContextExpired=false,todayUnsaved=false;
         let todayReadAt=null,todayEnabled=nativeTodayContext,todayData=null,todayPhase='idle',todayReason='',todayCells=null;
         const updateTodayAge=now=>{
@@ -371,6 +373,10 @@
         const setToday=(phase,data=null,reason='')=>{
             if(!checkTodayContext())return;
             const now=Date.now(),day=serverDay(document);
+            if(phase==='ready'&&!data.cached&&!data.pageOnly&&day&&data.date>day&&data.date>(document[observedDay]||'')){
+                document[observedDay]=data.date;
+            }
+            const staleDay=day&&day<document[observedDay];
             // Only an interrupted read can restore the in-memory display. Never
             // revive it after a rejected server day or a superseding tab write.
             const fallback=phase==='unavailable'&&day&&priorToday?.data.date===day?priorToday:null;
@@ -379,6 +385,11 @@
                 priorToday=todayPhase==='ready'?{data:todayData,readAt:todayReadAt,unsaved:todayUnsaved}:null;
                 savedAtStart=todayCache.read();
                 pendingPageScores.clear();
+            }else if(staleDay){
+                // Neither the saved row nor native changes on this page can
+                // represent today until its server calendar catches up.
+                pendingPageScores.clear();
+                phase='unavailable';data=null;reason='Server day changed. Reload the page or refresh today once the date updates.';
             }else if(phase==='ready'&&day&&day!==data.date){
                 phase='unavailable';data=null;reason='Server day changed. Use Refresh today.';
             }else if(phase==='ready'&&!data.cached&&!data.pageOnly){
@@ -388,7 +399,7 @@
                     phase='unavailable';data=null;reason='A newer reading is already saved.';
                 }else if(result!=='saved')unsaved=true;
             }
-            if(phase==='unavailable'){
+            if(phase==='unavailable'&&!staleDay){
                 const saved=todayCache.read();
                 if(fallback&&(!saved||!fallback.data.cached&&fallback.readAt>saved.readAt)){
                     phase='ready';data=fallback.data;retainedAt=fallback.readAt;unsaved=fallback.unsaved;
@@ -420,7 +431,7 @@
             updateToday();
         };
         const acceptPageScore=(part,initial)=>{
-            if(!nativeTodayContext)return;
+            if(!nativeTodayContext||part.date<document[observedDay])return;
             if(todayPhase==='loading'){
                 // Repeated categories move to the end in observation order.
                 pendingPageScores.delete(part.type);
@@ -814,7 +825,8 @@
             gain:playerTools.gain,clearGain:playerTools.resetGain,
             reorder:()=>{page=0;render();},refit:()=>tableFit.refit()
         });
-        let renderedMinimum=0;
+        // A partial view suspends the filter without changing the player's choice.
+        let renderedMinimum=0,minimumRequested=false;
         const pointsFloor=()=>{
             if(todayContextExpired||!model?.complete||!model.coverage.points)return 0;
             const live=window.game_data?.player?.points;
@@ -827,7 +839,7 @@
             filterRow.toggleAttribute('data-player-filters',!sizeFilter.hidden);
             renderedMinimum=pointsFloor();
             minimumPoints.disabled=!renderedMinimum;
-            if(minimumPoints.disabled)minimumPoints.checked=false;
+            minimumPoints.checked=minimumRequested&&!minimumPoints.disabled;
             const cutoff=renderedMinimum.toLocaleString();
             sizeText.textContent=minimumPoints.checked?'≥ '+cutoff+' pts (1/20)':'≥ 1/20 of my points';
             sizeHelp.textContent=renderedMinimum?
@@ -1135,7 +1147,10 @@
         };
         only.onchange=()=>{tribeOnly=only.checked;page=0;saveSettings();render();};
         continentSelect.onchange=()=>{selectedContinent=continentSelect.value;page=0;render();};
-        minimumPoints.onchange=()=>{page=0;render();scheduleWorldAvailability();};
+        minimumPoints.onchange=()=>{
+            minimumRequested=minimumPoints.checked;
+            page=0;render();scheduleWorldAvailability();
+        };
         distanceEnabled.onchange=()=>{
             page=0;render();
             if(!radius.disabled){scheduleWorldAvailability();radius.focus();radius.select();}
@@ -1894,7 +1909,7 @@
             const tribeChanged=syncTribe();
             const moved=activeVillage().origin!==renderedOrigin;
             const sizeChanged=viewName!=='tribes'&&pointsFloor()!==renderedMinimum;
-            if((sizeChanged&&minimumPoints.checked)||(moved&&distanceEnabled.checked&&viewName!=='tribes')){
+            if((sizeChanged&&minimumRequested)||(moved&&distanceEnabled.checked&&viewName!=='tribes')){
                 page=0;render();return true;
             }
             if(tribeChanged){render();return true;}

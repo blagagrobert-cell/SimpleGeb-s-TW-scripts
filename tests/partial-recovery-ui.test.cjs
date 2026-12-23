@@ -19,17 +19,24 @@ const files={
 };
 
 // Exercise the loader's partial-result contract independently of page parsing.
-async function open(t,source,{seed=true,failedQuick=false,stopped=false}={}){
+async function open(t,source,{seed=true,failedQuick=false,stopped=false,nearby=false}={}){
     const {window:w}=new JSDOM('<div id="content_value"></div>',{url});
     w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={player:{id:9}};
     const action=name=>w.document.querySelector('[data-action="'+name+'"]');
     const role=name=>w.document.querySelector('[data-role="'+name+'"]');
     t.after(()=>{action('close')?.click();w.close();});
     const cache=source.createRankingCache(w),calls=[];
+    const responses={...files},roster=[saved];
+    if(nearby){
+        w.game_data={player:{id:9,points:2000},village:{x:503,y:504}};
+        roster.push({...saved,id:'8',name:'Small'},{...saved,id:'7',name:'Borderline'});
+        responses['/map/player.txt']='9,Saved,0,1,2000,1\n8,Small,0,1,42,3\n7,Borderline,0,1,100,2';
+        responses['/map/village.txt']='1,Forest,503,504,9,2000,1\n2,Oak,504,504,8,42,3\n3,Pine,505,504,7,100,2';
+    }
     if(seed){
         const fullLoadedAt=Date.now()-3*hour;
-        await cache.write(url,[saved],fullLoadedAt,{complete:true});
-        await cache.writeQuick(url,[{id:'9',points:111,oda:11,odd:0,ods:0,odTotal:11}],fullLoadedAt+hour,{fullLoadedAt});
+        await cache.write(url,roster,fullLoadedAt,{complete:true});
+        if(!nearby)await cache.writeQuick(url,[{id:'9',points:111,oda:11,odd:0,ods:0,odTotal:11}],fullLoadedAt+hour,{fullLoadedAt});
     }
     const before=await cache.read(url);
     let elapsed=0;
@@ -38,7 +45,7 @@ async function open(t,source,{seed=true,failedQuick=false,stopped=false}={}){
         elapsed+=350;
         const path=new URL(target).pathname;
         calls.push(path);
-        return {ok:!failedQuick,status:failedQuick?404:200,url:target,text:async()=>files[path]};
+        return {ok:!failedQuick,status:failedQuick?404:200,url:target,text:async()=>responses[path]};
     };
     const loader=async()=>{
         const rows=[
@@ -135,6 +142,30 @@ for(const [edition,source] of [['development',development],['Library',library]])
         assert.match(role('ranking-table').textContent,/Saved player/);
         assert.equal(role('history-bar').hidden,false);
         assert.deepEqual(calls,Object.keys(files));
+    });
+    test(edition+' preserves the size filter and distance ranks across partial views after Quick fallback',async t=>{
+        const {action,role,calls,w}=await open(t,source,{nearby:true});
+        const distance=w.document.querySelector('[data-field=distance-enabled]');
+        const size=w.document.querySelector('[data-field=minimum-points]');
+        const ranks=()=>Array.from(role('ranking-table').tBodies[0].rows,row=>[
+            new URL(row.cells[2].querySelector('a').href).searchParams.get('id'),row.cells[0].firstChild.textContent
+        ]);
+        distance.click();
+        // The middle player is below 1/20 of 2,000. The farthest is exactly at the cutoff.
+        for(const enabled of [false,true]){
+            if(enabled)size.click();
+            const expected=enabled?[['9','1'],['7','2']]:[['9','1'],['8','2'],['7','3']];
+            assert.deepEqual(ranks(),expected);
+            action('show-partial').click();
+            assert.equal(size.disabled,true);
+            assert.deepEqual(ranks(),[['9','—'],['8','—']]);
+            action('show-partial').click();
+            assert.equal(distance.checked,true);
+            assert.equal(size.disabled,false);
+            assert.equal(size.checked,enabled);
+            assert.deepEqual(ranks(),expected);
+            assert.deepEqual(calls,Object.keys(files));
+        }
     });
     test(edition+' reports an early stop without guessing missing counts or starting Quick on first load',async t=>{
         const {role,calls,cache}=await open(t,source,{seed:false,stopped:true});

@@ -183,6 +183,40 @@ for(const [name,source] of [['development',development],['Library',library]]){
             }));
         });
     }
+    // A newcomer fills the old final page on the reread. Its previously
+    // blank successor can now contain the displaced last player.
+    for(const outcome of ['scavenging only','also plunders','departed','invalid rank','no checks left']){
+        test(name+' verifies the blank after ranking growth and a short page, '+outcome,async t=>{
+            const now=Date.now();
+            t.mock.method(Date,'now',()=>now);
+            const players=Array.from({length:51},(_,i)=>i+1),initialRows=players.filter(id=>id!==50).map(record);
+            const plunders=outcome==='also plunders',limited=outcome==='no checks left';
+            if(!plunders)Object.assign(initialRows.at(-1),{loot:0,villages:0,lootDate:'—',villagesDate:'—'});
+            const last=initialRows.at(-1);
+            last.scavenge=48;last.total=48+last.loot;
+            const result=await full(t,source,(type,offset,seen)=>{
+                const scavenge=type==='scavenge',list=scavenge||plunders?players:players.slice(0,50);
+                const listed=list.slice(offset,offset+25);
+                if(scavenge){
+                    const first=seen.filter(n=>n===offset).length===1;
+                    if(first&&(offset===25||limited&&offset===0))listed.pop();
+                    if(offset===50){
+                        if(first||outcome==='departed')listed.length=0;
+                        if(!first&&outcome==='invalid rank')return page(type,offset,listed).replace('<td>51</td>','<td>49</td>');
+                    }
+                }
+                return page(type,offset,listed,offset+25<list.length?offset+25:null);
+            },{initialRows,includeVillages:!limited});
+            assert.equal(result.deadline,now+hour);
+            assert.deepEqual(result.offsets,limited?[0,0,25,50,25]:[0,25,50,25,50]);
+            if(limited||outcome==='invalid rank')return preserved(result);
+            assert.equal(result.quick,undefined);
+            assert.equal(result.saved.previous.loadedAt,result.before.loadedAt);
+            const expected=outcome==='departed'?players.slice(0,50):players;
+            assert.deepEqual(result.saved.rows.map(row=>[row.id,row.scavenge,row.total]),expected.map(id=>
+                [String(id),100-id,(100-id)*(id===51&&!plunders?1:2)]));
+        });
+    }
     test(name+' rechecks a missing final scavenger after confirming a new leader at a page boundary',async t=>{
         const players=Array.from({length:49},(_,i)=>i+1),initialRows=players.slice(1).map(record);
         Object.assign(initialRows.at(-1),{loot:0,villages:0,lootDate:'—',villagesDate:'—',scavenge:50,total:50});

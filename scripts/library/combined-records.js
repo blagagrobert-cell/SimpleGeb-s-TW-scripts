@@ -1,4 +1,4 @@
-/* Simple Geb — Tribal Chronicle v0.14.23
+/* Simple Geb — Tribal Chronicle v0.14.24
  * UNAPPROVED Script Library acceptance candidate.
  * Same-origin game reads cover rankings, personal scores and public map exports.
  * At least 300 ms between starts, up to 3 concurrent requests. Limits pending review.
@@ -8,7 +8,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.14.23';
+    const VERSION='0.14.24';
     const EDITION=Object.freeze({"maximumConcurrency":3,"minimumDelay":300,"settingsNamespace":"sg-combined-records:library-settings:v1","worldRefreshInterval":3600000});
     // Source: src/library/panel-controls.js
     function prepareExistingPanel(window,existing){existing.scrollIntoView?.();return false;}
@@ -731,6 +731,14 @@
             }
             return fresh;
         }
+        async function recheckBlankEnd(state,offset,blank,preceding){
+            const fresh=await recheckEnd(state,offset,blank);
+            if(!verifiedPositions(fresh.rows,offset,preceding.at(-1))||
+                fresh.rows.some(row=>state.players.has(row.id)||preceding.some(prior=>prior.id===row.id))){
+                throw partialStop(state,offset,'The final page could not be confirmed after a short page.');
+            }
+            return fresh;
+        }
         async function checkBoundary(state,offset,parsed,players){
             const following=offset+state.pageSize;
             if(state.pages+1>=MAX_PAGES_PER_CATEGORY||parsed.followingOffset!=null&&parsed.followingOffset!==following){
@@ -755,18 +763,25 @@
                     }
                     successor=await recheckLinkedEmpty(state,nextOffset,successor,original.rows.at(-1));
                 }else if(state.previousCount>nextOffset){
-                    successor=await recheckEnd(state,nextOffset,successor);
-                    if(!verifiedPositions(successor.rows,nextOffset,original.rows.at(-1))||
-                        successor.rows.some(row=>state.players.has(row.id)||original.rows.some(prior=>prior.id===row.id))){
-                        throw partialStop(state,nextOffset,'The final page could not be confirmed after a short page.');
-                    }
+                    successor=await recheckBlankEnd(state,nextOffset,successor,original.rows);
                 }
             }
             if(successor.empty&&state.previousCount>nextOffset){
                 throw partialStop(state,nextOffset,'A previously populated page is still empty after a short page.');
             }
+            if(successor.empty){
+                const end=suspectEnd?await recheckEnd(state,offset,original):original;
+                // A newcomer can fill the repaired page and displace the last
+                // player onto a previously unused offset. Reconsider the blank
+                // against the corrected IDs before accepting that boundary.
+                if(end.rows.length===state.pageSize&&!state.rechecked.has(nextOffset)&&
+                    possibleMissingLast(state,end.rows,previous)){
+                    successor=await recheckBlankEnd(state,nextOffset,successor,end.rows);
+                }
+                state.successor=successor;
+                return end;
+            }
             state.successor=successor;
-            if(successor.empty)return suspectEnd?recheckEnd(state,offset,original):original;
             const incomplete=reason=>unconfirmedPage(state,offset,shortPageMessage(state,offset,original.rows.length,nextOffset)+reason);
             // Spend at most one extra attempt on this page. Do not append
             // either version to the result until the whole page is accounted for.
@@ -5557,6 +5572,8 @@ ${scope} [data-sign=loss] { color:#982d21; }
         const todayCache=createTodayCache(window,settingsWorld);
         const daily=createDailyPerformance(window,add,todayScroll,settingsWorld,todayCache);
         const pendingPageScores=new Map();
+        // Remember a newer day across panel relaunches on the same stale page.
+        const observedDay=Symbol.for('sg-combined-records:observed-server-day:v1');
         let priorToday=null,savedAtStart=null,todayContextExpired=false,todayUnsaved=false;
         let todayReadAt=null,todayEnabled=nativeTodayContext,todayData=null,todayPhase='idle',todayReason='',todayCells=null;
         const updateTodayAge=now=>{
@@ -5681,6 +5698,10 @@ ${scope} [data-sign=loss] { color:#982d21; }
         const setToday=(phase,data=null,reason='')=>{
             if(!checkTodayContext())return;
             const now=Date.now(),day=serverDay(document);
+            if(phase==='ready'&&!data.cached&&!data.pageOnly&&day&&data.date>day&&data.date>(document[observedDay]||'')){
+                document[observedDay]=data.date;
+            }
+            const staleDay=day&&day<document[observedDay];
             // Only an interrupted read can restore the in-memory display. Never
             // revive it after a rejected server day or a superseding tab write.
             const fallback=phase==='unavailable'&&day&&priorToday?.data.date===day?priorToday:null;
@@ -5689,6 +5710,11 @@ ${scope} [data-sign=loss] { color:#982d21; }
                 priorToday=todayPhase==='ready'?{data:todayData,readAt:todayReadAt,unsaved:todayUnsaved}:null;
                 savedAtStart=todayCache.read();
                 pendingPageScores.clear();
+            }else if(staleDay){
+                // Neither the saved row nor native changes on this page can
+                // represent today until its server calendar catches up.
+                pendingPageScores.clear();
+                phase='unavailable';data=null;reason='Server day changed. Reload the page or refresh today once the date updates.';
             }else if(phase==='ready'&&day&&day!==data.date){
                 phase='unavailable';data=null;reason='Server day changed. Use Refresh today.';
             }else if(phase==='ready'&&!data.cached&&!data.pageOnly){
@@ -5698,7 +5724,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
                     phase='unavailable';data=null;reason='A newer reading is already saved.';
                 }else if(result!=='saved')unsaved=true;
             }
-            if(phase==='unavailable'){
+            if(phase==='unavailable'&&!staleDay){
                 const saved=todayCache.read();
                 if(fallback&&(!saved||!fallback.data.cached&&fallback.readAt>saved.readAt)){
                     phase='ready';data=fallback.data;retainedAt=fallback.readAt;unsaved=fallback.unsaved;
@@ -5730,7 +5756,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
             updateToday();
         };
         const acceptPageScore=(part,initial)=>{
-            if(!nativeTodayContext)return;
+            if(!nativeTodayContext||part.date<document[observedDay])return;
             if(todayPhase==='loading'){
                 // Repeated categories move to the end in observation order.
                 pendingPageScores.delete(part.type);
@@ -6124,7 +6150,8 @@ ${scope} [data-sign=loss] { color:#982d21; }
             gain:playerTools.gain,clearGain:playerTools.resetGain,
             reorder:()=>{page=0;render();},refit:()=>tableFit.refit()
         });
-        let renderedMinimum=0;
+        // A partial view suspends the filter without changing the player's choice.
+        let renderedMinimum=0,minimumRequested=false;
         const pointsFloor=()=>{
             if(todayContextExpired||!model?.complete||!model.coverage.points)return 0;
             const live=window.game_data?.player?.points;
@@ -6137,7 +6164,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
             filterRow.toggleAttribute('data-player-filters',!sizeFilter.hidden);
             renderedMinimum=pointsFloor();
             minimumPoints.disabled=!renderedMinimum;
-            if(minimumPoints.disabled)minimumPoints.checked=false;
+            minimumPoints.checked=minimumRequested&&!minimumPoints.disabled;
             const cutoff=renderedMinimum.toLocaleString();
             sizeText.textContent=minimumPoints.checked?'≥ '+cutoff+' pts (1/20)':'≥ 1/20 of my points';
             sizeHelp.textContent=renderedMinimum?
@@ -6445,7 +6472,10 @@ ${scope} [data-sign=loss] { color:#982d21; }
         };
         only.onchange=()=>{tribeOnly=only.checked;page=0;saveSettings();render();};
         continentSelect.onchange=()=>{selectedContinent=continentSelect.value;page=0;render();};
-        minimumPoints.onchange=()=>{page=0;render();scheduleWorldAvailability();};
+        minimumPoints.onchange=()=>{
+            minimumRequested=minimumPoints.checked;
+            page=0;render();scheduleWorldAvailability();
+        };
         distanceEnabled.onchange=()=>{
             page=0;render();
             if(!radius.disabled){scheduleWorldAvailability();radius.focus();radius.select();}
@@ -7204,7 +7234,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
             const tribeChanged=syncTribe();
             const moved=activeVillage().origin!==renderedOrigin;
             const sizeChanged=viewName!=='tribes'&&pointsFloor()!==renderedMinimum;
-            if((sizeChanged&&minimumPoints.checked)||(moved&&distanceEnabled.checked&&viewName!=='tribes')){
+            if((sizeChanged&&minimumRequested)||(moved&&distanceEnabled.checked&&viewName!=='tribes')){
                 page=0;render();return true;
             }
             if(tribeChanged){render();return true;}

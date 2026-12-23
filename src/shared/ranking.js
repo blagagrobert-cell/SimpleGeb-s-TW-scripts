@@ -307,6 +307,14 @@
             }
             return fresh;
         }
+        async function recheckBlankEnd(state,offset,blank,preceding){
+            const fresh=await recheckEnd(state,offset,blank);
+            if(!verifiedPositions(fresh.rows,offset,preceding.at(-1))||
+                fresh.rows.some(row=>state.players.has(row.id)||preceding.some(prior=>prior.id===row.id))){
+                throw partialStop(state,offset,'The final page could not be confirmed after a short page.');
+            }
+            return fresh;
+        }
         async function checkBoundary(state,offset,parsed,players){
             const following=offset+state.pageSize;
             if(state.pages+1>=MAX_PAGES_PER_CATEGORY||parsed.followingOffset!=null&&parsed.followingOffset!==following){
@@ -331,18 +339,25 @@
                     }
                     successor=await recheckLinkedEmpty(state,nextOffset,successor,original.rows.at(-1));
                 }else if(state.previousCount>nextOffset){
-                    successor=await recheckEnd(state,nextOffset,successor);
-                    if(!verifiedPositions(successor.rows,nextOffset,original.rows.at(-1))||
-                        successor.rows.some(row=>state.players.has(row.id)||original.rows.some(prior=>prior.id===row.id))){
-                        throw partialStop(state,nextOffset,'The final page could not be confirmed after a short page.');
-                    }
+                    successor=await recheckBlankEnd(state,nextOffset,successor,original.rows);
                 }
             }
             if(successor.empty&&state.previousCount>nextOffset){
                 throw partialStop(state,nextOffset,'A previously populated page is still empty after a short page.');
             }
+            if(successor.empty){
+                const end=suspectEnd?await recheckEnd(state,offset,original):original;
+                // A newcomer can fill the repaired page and displace the last
+                // player onto a previously unused offset. Reconsider the blank
+                // against the corrected IDs before accepting that boundary.
+                if(end.rows.length===state.pageSize&&!state.rechecked.has(nextOffset)&&
+                    possibleMissingLast(state,end.rows,previous)){
+                    successor=await recheckBlankEnd(state,nextOffset,successor,end.rows);
+                }
+                state.successor=successor;
+                return end;
+            }
             state.successor=successor;
-            if(successor.empty)return suspectEnd?recheckEnd(state,offset,original):original;
             const incomplete=reason=>unconfirmedPage(state,offset,shortPageMessage(state,offset,original.rows.length,nextOffset)+reason);
             // Spend at most one extra attempt on this page. Do not append
             // either version to the result until the whole page is accounted for.

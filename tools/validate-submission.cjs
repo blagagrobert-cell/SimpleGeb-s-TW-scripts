@@ -526,12 +526,13 @@ async function main(){
   for(const [scenario,count,expectedOffsets] of [
    ['maskedTail',75,[0,25,50,25,50]],['shortThenBlank',75,[0,25,50,50,25,75]],
    ['adjacentGaps',99,[0,25,50,25,75,50]],['terminalPromotion',61,[0,25,50,75,25]],
-   ['unlinkedLast',51,[0,25,50,50,25]],['newcomerAndTail',75,[0,25,50,25,50]]
+   ['unlinkedLast',51,[0,25,50,50,25]],['newcomerAndTail',75,[0,25,50,25,50]],
+   ['growthAcrossBlank',51,[0,25,50,25,50]]
   ]){
    const sim=scheduler(),offsets=[],starts=[];
    const moving=scenario==='terminalPromotion'||scenario==='newcomerAndTail';
    const standings=Array.from({length:count},(_,i)=>({id:i+1,score:moving?1000-10*(i+1):99-i}));
-   const newcomer={maskedTail:74,unlinkedLast:null,newcomerAndTail:75}[scenario];
+   const newcomer={maskedTail:74,unlinkedLast:null,newcomerAndTail:75,growthAcrossBlank:50}[scenario];
    const previousRows=newcomer===undefined?undefined:standings.filter(row=>row.id!==newcomer)
     .map(row=>({id:String(row.id),scavenge:row.score-1}));
    const job=source.loadRankings({url:base,allowPartial:true,includeVillages:false,previousRows,clock:sim.clock,wait:sim.wait,parseHTML,
@@ -1400,18 +1401,24 @@ async function main(){
     assert.equal(toggle().closest('[hidden]'),null);
     assert.equal(toggle().disabled,false);
     const requests=panelStarts.length;
+    const size=find('[data-field=minimum-points]');
+    size.click();
+    assert.equal(size.checked,true);
     toggle().click();
     await until(()=>tableRows().length>1);
+    assert.equal(size.disabled,true);
     assert.match(find('[data-role="ranking-table"]').textContent,/Synthetic Player/);
     toggle().click();
     await until(()=>tableRows().length===1);
     checkSaved();
+    assert.equal(size.disabled,false);
+    assert.equal(size.checked,true);
     assert.equal(panelStarts.length,requests,'switching views must stay local');
     assert.deepEqual(await cache.read(base),saved);
     assert.deepEqual(await gate.read(),admission);
     return {scavengeBoundaryRequests:sequence,initialRowCount:24,recheckedRowCount:24,minStartSpacingMs,
      rankingLoads:loads,fullUnchanged:true,quickExports:exportPaths.length,updatedPoints:quick.rows[0].points,
-     mapUpdated:true,partialWarningVisible:true,partialViewRoundTrip:true,viewRequests:0,worldDeadlineUnchanged:true};
+     mapUpdated:true,partialWarningVisible:true,partialViewRoundTrip:true,sizeFilterRestored:true,viewRequests:0,worldDeadlineUnchanged:true};
    }
    assert.match(w.document.querySelector('[data-role="status-copy"] [role="status"]').textContent,/^Complete:/);
    assert.equal(saved.rows.length,players);
@@ -1428,6 +1435,44 @@ async function main(){
  }
  await check('Library Full Refresh recovers a transient short scavenging page at offset 2275 within one hourly collection',()=>checkShortPage(false));
  await check('Library keeps a persistent 24/25 gap separate from saved rankings and falls back to Quick in the same collection',()=>checkShortPage(true));
+ await check('Library hides stale Today values and projection across a server day change and panel relaunch',async()=>{
+  const {window:w}=new JSDOM('<div id="content_value">'+ownHTML('scavenge','23:59:37')+'</div>',{url:base});
+  w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={world:'synthetic',player:{id:42}};
+  const find=selector=>w.document.querySelector(selector);
+  const refresh=()=>find('[data-action=refresh-today]').onclick();
+  const total=()=>find('[data-role=personal-today] tbody td:nth-child(2)').firstChild.textContent;
+  const estimate=()=>find('[data-role=today-projection] strong');
+  let nextDay=false,requests=0;
+  try{
+   w.fetch=async url=>{
+    requests++;
+    const type=new URL(url).searchParams.get('type');
+    const body=nextDay?ownHTML(type,'00:00:02','04/12/2026').replace(/<b>\d+<\/b>/,'<b>0</b>'):ownHTML(type,'23:59:37');
+    return {ok:true,status:200,url,text:async()=>body};
+   };
+   source.mount(w);
+   await refresh();
+   assert.equal(total(),'579');
+   assert.ok(estimate());
+   nextDay=true;
+   await refresh();
+   assert.equal(total(),'—');
+   assert.equal(estimate(),null);
+   find('[data-action=close]').click();
+   source.mount(w);
+   await tick();
+   assert.equal(total(),'—');
+   assert.equal(estimate(),null);
+   assert.equal(requests,6);
+   find('#serverDate').textContent='04/12/2026';
+   find('#serverTime').textContent='00:00:02';
+   await refresh();
+   assert.equal(total(),'0');
+   assert.equal(estimate(),null);
+   assert.equal(requests,9);
+   return {manualReads:3,staleValuesHidden:true,relaunchRequests:0,confirmedNewTotal:0};
+  }finally{w.close();}
+ });
  await check('Today midnight estimate, private daily comparisons and independent cleanup',async()=>{
   const dom=new JSDOM('<div id="content_value">'+ownHTML('scavenge','16:00:00')+'</div>',{url:base});
   const w=dom.window;
