@@ -11,7 +11,7 @@ No script currently has approval evidence, so `live` starts without scripts. Its
 
 ## Prepare a candidate
 
-The [v0.14.24 review packet](submissions/tribal-chronicle-v0.14.24/README.md) pins a commit on the task branch. Building the ZIP leaves both `acceptance` and `live` unchanged. When the owner decides to advance the candidate, verify that the acceptance copy matches the reviewed SHA-256.
+The [v0.14.25 review packet](submissions/tribal-chronicle-v0.14.25/README.md) pins a commit on the task branch. Building the ZIP leaves both `acceptance` and `live` unchanged. When the owner decides to advance the candidate, verify that the acceptance copy matches the reviewed SHA-256.
 
 1. Make and narrowly validate changes on the task branch. Generate both readable standalone outputs from `src/` with `npm run build`; the Library artifact is `scripts/library/combined-records.js`.
 2. Verify the standalone artifact offline. Check same-origin reads, local-only opening, panel controls, isolated preferences, request bounds, complete traversal, cancellation and cache integrity. Confirm that **Made by Simple Geb** appears beside the version in the panel header.
@@ -40,7 +40,11 @@ The [v0.14.24 review packet](submissions/tribal-chronicle-v0.14.24/README.md) pi
 
    Start with 50 saved records. Add a newcomer at rank 50 and return a short second page followed by a blank at offset 50. Confirm the second page first. If the previous last player’s score still fits, verify offset 50 once within the same allowance. Check the fresh score, a confirmed departure and an unresolved ending.
 
+   Start with 74 village records. Add a newcomer and omit player 54 from a group with the same score and rank on the last page. Verify a single reread of offset 50 within the shared allowance when the missing player’s previous positive score matches the tie. Check the fresh record, a genuine departure and an unresolved gap.
+
    Simulate two separate 24-of-25 pages in one category. Verify each once. Recover both pages, then repeat with stable gaps on both. Check the temporary view for both gaps and omit a previously positive score in a second category. Check for a dash and a lower bound on the resource total. Confirm that partial results never enter saved rankings, history or comparisons.
+
+   Open partial results with saved favorites and two players selected for comparison. Check the visible favorites immediately. Keep comparisons unavailable until the complete ranking returns, then check the original selection. Verify no additional game requests.
 
    Move a player across a page boundary. Check a verifiable recovery and an unresolved change. Only verified rows can appear in the temporary view. Confirm at most two verification reads with **Villages** off and three with it on, even when a single category consumes them all. Check for one verification attempt per category and offset, including on transport failure. Confirm that consecutive pages can run close together without holding up other ready categories.
 
@@ -84,7 +88,7 @@ The [v0.14.24 review packet](submissions/tribal-chronicle-v0.14.24/README.md) pi
 
    With distance enabled, switch active villages on the same page. Confirm that the displayed origin and distances change without a request. Remove the selected continent from the test map. Verify that the filter resets and the map save still reports its actual result. Sorting, paging, filtering and changing comparison periods must stay local. Try clicking a header directly after editing the radius and paging back from a stacked layout. With distance disabled, change villages and verify the current page and next click. Fail a map refresh while switching villages and verify the cached rows reorder correctly. Check that profile links follow the active village across an unrelated URL change and a relaunch. Check the URL fallback when the village ID is missing. Change tribes as the same player, then leave the tribe. Check the highlight and tribe jump.
 
-   Keep the page on the previous server date and return a complete Today reading for the new day. Check that the stale scores and estimate stay hidden until the page date catches up. Return an older response against a valid newer saved reading. Confirm the newer reading survives and no automatic request starts.
+   Keep the page on the previous server date. Try a complete Today reading for the new day and one split across midnight. Reject the mixed-day result without writing it to the cache or history. Check that the stale scores and estimate stay hidden until the page date catches up. Return an older response against a valid newer saved reading. Confirm the newer reading survives and no automatic request starts.
 
    Compare two complete Today readings on consecutive server days. Confirm that a noon reading projects twice its current resources, a reading before 01:00 has no estimate and a missing day stays missing. Verify the count in the seven-day average. Clear personal history and check that Today and the world allowance remain available.
 

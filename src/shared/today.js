@@ -281,7 +281,10 @@
                 finally{request?.close();}
                 if(retry===null)break;
                 }
-                aborted(runSignal);values.set(type,parsePersonalToday(parseHTML(html),type));
+                aborted(runSignal);
+                const part=parsePersonalToday(parseHTML(html),type);
+                values.set(type,part);
+                options.onServerDay?.(part.date);
             }catch(error){stop(error);throw error;}
         });
         try{

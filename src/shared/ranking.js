@@ -224,7 +224,7 @@
                     // Verify the same IDs and positions before preview or Today.
                     if(!parsed.next&&parsed.rows.at(-1)?.sourceRank===parsed.rows.length+1)state.pageSize++;
                     const needsRecheck=parsed.empty?parsed.followingOffset!=null:
-                        parsed.rows.length<state.pageSize||!verification&&!parsed.next&&possibleMissingLast(state,parsed.rows);
+                        parsed.rows.length<state.pageSize||!verification&&!parsed.next&&possibleMissingAtEnd(state,parsed.rows);
                     if(needsRecheck){
                         if(verification)throw incompleteRanking('Incomplete ranking [category='+state.type+'; short first page on recheck].');
                         return recheck(state,0,{original:parsed});
@@ -237,10 +237,9 @@
             }
             return parsed;
         }
-        // A newcomer can mask a missing final player without a rank or count
-        // gap. A prior personal best can only fit below the last score or tie it.
-        // Use it as a hint for one read, never to fill in a missing result.
-        function possibleMissingLast(state,rows,preceding){
+        // A newcomer can hide an omission without a rank or count gap.
+        // Previous scores justify one read, never a replacement value.
+        function possibleMissingAtEnd(state,rows,preceding,{tailOnly=false}={}){
             // Let repairMovement account for a boundary overlap before
             // deciding whether a missing player still needs verification.
             // An earlier repair does not verify this offset. Let recheck()
@@ -252,8 +251,16 @@
             // In that case the preceding full page supplies the last known score.
             const last=rows.at(-1)??preceding;
             if(last?.sourceRank==null)return false;
-            const lastScore=last.score,here=new Set(rows.map(row=>row.id));
-            return state.previous.some(prior=>prior[state.field]>0&&prior[state.field]<=lastScore&&
+            // A missing member of a dense tie also leaves the ranks below
+            // it unchanged. Only count observed pairs sharing rank and score.
+            const here=new Set(),ties=new Set();
+            for(const [i,row] of rows.entries()){
+                here.add(row.id);
+                const prior=rows[i-1]??preceding;
+                if(!tailOnly&&prior?.sourceRank===row.sourceRank&&prior.score===row.score)ties.add(row.score);
+            }
+            return state.previous.some(prior=>prior[state.field]>0&&
+                (prior[state.field]<=last.score||ties.has(prior[state.field]))&&
                 !state.players.has(prior.id)&&!here.has(prior.id));
         }
         function confirmedReplacement(original,fresh,requirePositions=false){
@@ -261,6 +268,9 @@
             // Empty tables retain only the offset of a mechanical Next link.
             const following=page=>page.next?Number(new URL(page.next).searchParams.get('offset')):page.followingOffset??null;
             if(following(fresh)!==following(original)||ranks.size!==fresh.rows.length)return false;
+            // A reread cannot introduce different scores for the same numbered rank.
+            if(requirePositions&&fresh.rows.some((row,i)=>i>0&&row.sourceRank!==null&&
+                row.sourceRank===fresh.rows[i-1].sourceRank&&row.score!==fresh.rows[i-1].score))return false;
             return original.rows.every(row=>{
                 if(requirePositions&&(row.sourceRank===null||ranks.get(row.id)!==row.sourceRank))return false;
                 return ranks.delete(row.id);
@@ -351,7 +361,7 @@
                 // player onto a previously unused offset. Reconsider the blank
                 // against the corrected IDs before accepting that boundary.
                 if(end.rows.length===state.pageSize&&!state.rechecked.has(nextOffset)&&
-                    possibleMissingLast(state,end.rows,previous)){
+                    possibleMissingAtEnd(state,end.rows,previous,{tailOnly:true})){
                     successor=await recheckBlankEnd(state,nextOffset,successor,end.rows);
                 }
                 state.successor=successor;
@@ -433,7 +443,7 @@
             // An entrant can mask a missing final player. Check the corrected
             // pair against the untouched prefix before staging either page.
             if(current.rows.length<state.pageSize&&!state.rechecked.has(offset)&&
-                possibleMissingLast(state,replacement.rows.concat(current.rows),rows[start-1])){
+                possibleMissingAtEnd(state,replacement.rows.concat(current.rows),rows[start-1])){
                 const fresh=await recheckEnd(state,offset,current);
                 if(!verifiedBoundaryShift(before,replacement,fresh,offset,state.pageSize,rows[start-1],confirmedEnd)||
                     fresh.rows.some(row=>state.players.has(row.id))||
@@ -490,7 +500,7 @@
                     const suspectEnd=offset>0&&!emptySuccessor&&!state.rechecked.has(offset)&&parsed.rows.length<state.pageSize&&
                         (linkedEmpty||offset+parsed.rows.length<previousCount||
                          parsed.rows.some((row,i)=>row.sourceRank!==null&&row.sourceRank>offset+i+1)||
-                         possibleMissingLast(state,parsed.rows,rows.at(-1)));
+                         possibleMissingAtEnd(state,parsed.rows,rows.at(-1)));
                     let boundaryChecked=false;
                     if(parsed.next){
                         if(state.pages+1>=MAX_PAGES_PER_CATEGORY)throw new Error('Excessive ranking pages.');

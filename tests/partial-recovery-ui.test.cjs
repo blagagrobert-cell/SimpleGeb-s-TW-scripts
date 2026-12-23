@@ -19,7 +19,7 @@ const files={
 };
 
 // Exercise the loader's partial-result contract independently of page parsing.
-async function open(t,source,{seed=true,failedQuick=false,stopped=false,nearby=false}={}){
+async function open(t,source,{seed=true,failedQuick=false,stopped=false,nearby=false,openInTribes=false}={}){
     const {window:w}=new JSDOM('<div id="content_value"></div>',{url});
     w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={player:{id:9}};
     const action=name=>w.document.querySelector('[data-action="'+name+'"]');
@@ -32,6 +32,14 @@ async function open(t,source,{seed=true,failedQuick=false,stopped=false,nearby=f
         roster.push({...saved,id:'8',name:'Small'},{...saved,id:'7',name:'Borderline'});
         responses['/map/player.txt']='9,Saved,0,1,2000,1\n8,Small,0,1,42,3\n7,Borderline,0,1,100,2';
         responses['/map/village.txt']='1,Forest,503,504,9,2000,1\n2,Oak,504,504,8,42,3\n3,Pine,505,504,7,100,2';
+    }
+    if(openInTribes){
+        w.game_data.world='en1';
+        const namespace=source===development?'settings':'library-settings';
+        w.localStorage.setItem('sg-combined-records:'+namespace+':v1:'+new URL(url).origin+':en1',
+            JSON.stringify({version:1,pageSize:25,view:'tribes',tribeOnly:false,selectedTribe:'',includeVillages:true}));
+        const favorites=source.createFavorites(w,'en1');
+        favorites.toggle('8');favorites.dispose();
     }
     if(seed){
         const fullLoadedAt=Date.now()-3*hour;
@@ -166,6 +174,35 @@ for(const [edition,source] of [['development',development],['Library',library]])
             assert.deepEqual(ranks(),expected);
             assert.deepEqual(calls,Object.keys(files));
         }
+    });
+    test(edition+' shows saved Favorites in partial results when the panel opened in Tribes',async t=>{
+        const {action,role,calls,w}=await open(t,source,{nearby:true,openInTribes:true});
+        const view=w.document.querySelector('[data-field=view]');
+        assert.equal(view.value,'tribes');
+        action('show-partial').click();
+        view.value='favorites';view.dispatchEvent(new w.Event('change'));
+        const ids=()=>Array.from(role('ranking-table').tBodies[0].rows,row=>
+            new URL(row.cells[2].querySelector('a').href).searchParams.get('id'));
+        assert.deepEqual(ids(),['8']);
+        assert.equal(action('favorite'),null);
+        action('show-partial').click();
+        assert.deepEqual(ids(),['8']);
+        assert.deepEqual(calls,Object.keys(files));
+    });
+    test(edition+' keeps comparison selections even for players omitted from partial results',async t=>{
+        const {action,role,calls}=await open(t,source,{nearby:true});
+        action('compare-players').click();
+        for(const id of ['7','8'])role('ranking-table').querySelector('[data-field=compare-player][data-id="'+id+'"]').click();
+        const selected=()=>Array.from(role('ranking-table').querySelectorAll('[data-field=compare-player]:checked'),
+            input=>input.dataset.id).sort();
+        assert.deepEqual(selected(),['7','8']);
+        action('show-partial').click();
+        assert.equal(role('player-tools').hidden,true);
+        assert.doesNotMatch(role('ranking-table').textContent,/Borderline/);
+        action('show-partial').click();
+        assert.deepEqual(selected(),['7','8']);
+        assert.equal(action('show-comparison').disabled,false);
+        assert.deepEqual(calls,Object.keys(files));
     });
     test(edition+' reports an early stop without guessing missing counts or starting Quick on first load',async t=>{
         const {role,calls,cache}=await open(t,source,{seed:false,stopped:true});

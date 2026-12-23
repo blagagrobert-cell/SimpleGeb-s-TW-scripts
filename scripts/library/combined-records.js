@@ -1,4 +1,4 @@
-/* Simple Geb — Tribal Chronicle v0.14.24
+/* Simple Geb — Tribal Chronicle v0.14.25
  * UNAPPROVED Script Library acceptance candidate.
  * Same-origin game reads cover rankings, personal scores and public map exports.
  * At least 300 ms between starts, up to 3 concurrent requests. Limits pending review.
@@ -8,7 +8,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.14.24';
+    const VERSION='0.14.25';
     const EDITION=Object.freeze({"maximumConcurrency":3,"minimumDelay":300,"settingsNamespace":"sg-combined-records:library-settings:v1","worldRefreshInterval":3600000});
     // Source: src/library/panel-controls.js
     function prepareExistingPanel(window,existing){existing.scrollIntoView?.();return false;}
@@ -648,7 +648,7 @@
                     // Verify the same IDs and positions before preview or Today.
                     if(!parsed.next&&parsed.rows.at(-1)?.sourceRank===parsed.rows.length+1)state.pageSize++;
                     const needsRecheck=parsed.empty?parsed.followingOffset!=null:
-                        parsed.rows.length<state.pageSize||!verification&&!parsed.next&&possibleMissingLast(state,parsed.rows);
+                        parsed.rows.length<state.pageSize||!verification&&!parsed.next&&possibleMissingAtEnd(state,parsed.rows);
                     if(needsRecheck){
                         if(verification)throw incompleteRanking('Incomplete ranking [category='+state.type+'; short first page on recheck].');
                         return recheck(state,0,{original:parsed});
@@ -661,10 +661,9 @@
             }
             return parsed;
         }
-        // A newcomer can mask a missing final player without a rank or count
-        // gap. A prior personal best can only fit below the last score or tie it.
-        // Use it as a hint for one read, never to fill in a missing result.
-        function possibleMissingLast(state,rows,preceding){
+        // A newcomer can hide an omission without a rank or count gap.
+        // Previous scores justify one read, never a replacement value.
+        function possibleMissingAtEnd(state,rows,preceding,{tailOnly=false}={}){
             // Let repairMovement account for a boundary overlap before
             // deciding whether a missing player still needs verification.
             // An earlier repair does not verify this offset. Let recheck()
@@ -676,8 +675,16 @@
             // In that case the preceding full page supplies the last known score.
             const last=rows.at(-1)??preceding;
             if(last?.sourceRank==null)return false;
-            const lastScore=last.score,here=new Set(rows.map(row=>row.id));
-            return state.previous.some(prior=>prior[state.field]>0&&prior[state.field]<=lastScore&&
+            // A missing member of a dense tie also leaves the ranks below
+            // it unchanged. Only count observed pairs sharing rank and score.
+            const here=new Set(),ties=new Set();
+            for(const [i,row] of rows.entries()){
+                here.add(row.id);
+                const prior=rows[i-1]??preceding;
+                if(!tailOnly&&prior?.sourceRank===row.sourceRank&&prior.score===row.score)ties.add(row.score);
+            }
+            return state.previous.some(prior=>prior[state.field]>0&&
+                (prior[state.field]<=last.score||ties.has(prior[state.field]))&&
                 !state.players.has(prior.id)&&!here.has(prior.id));
         }
         function confirmedReplacement(original,fresh,requirePositions=false){
@@ -685,6 +692,9 @@
             // Empty tables retain only the offset of a mechanical Next link.
             const following=page=>page.next?Number(new URL(page.next).searchParams.get('offset')):page.followingOffset??null;
             if(following(fresh)!==following(original)||ranks.size!==fresh.rows.length)return false;
+            // A reread cannot introduce different scores for the same numbered rank.
+            if(requirePositions&&fresh.rows.some((row,i)=>i>0&&row.sourceRank!==null&&
+                row.sourceRank===fresh.rows[i-1].sourceRank&&row.score!==fresh.rows[i-1].score))return false;
             return original.rows.every(row=>{
                 if(requirePositions&&(row.sourceRank===null||ranks.get(row.id)!==row.sourceRank))return false;
                 return ranks.delete(row.id);
@@ -775,7 +785,7 @@
                 // player onto a previously unused offset. Reconsider the blank
                 // against the corrected IDs before accepting that boundary.
                 if(end.rows.length===state.pageSize&&!state.rechecked.has(nextOffset)&&
-                    possibleMissingLast(state,end.rows,previous)){
+                    possibleMissingAtEnd(state,end.rows,previous,{tailOnly:true})){
                     successor=await recheckBlankEnd(state,nextOffset,successor,end.rows);
                 }
                 state.successor=successor;
@@ -857,7 +867,7 @@
             // An entrant can mask a missing final player. Check the corrected
             // pair against the untouched prefix before staging either page.
             if(current.rows.length<state.pageSize&&!state.rechecked.has(offset)&&
-                possibleMissingLast(state,replacement.rows.concat(current.rows),rows[start-1])){
+                possibleMissingAtEnd(state,replacement.rows.concat(current.rows),rows[start-1])){
                 const fresh=await recheckEnd(state,offset,current);
                 if(!verifiedBoundaryShift(before,replacement,fresh,offset,state.pageSize,rows[start-1],confirmedEnd)||
                     fresh.rows.some(row=>state.players.has(row.id))||
@@ -914,7 +924,7 @@
                     const suspectEnd=offset>0&&!emptySuccessor&&!state.rechecked.has(offset)&&parsed.rows.length<state.pageSize&&
                         (linkedEmpty||offset+parsed.rows.length<previousCount||
                          parsed.rows.some((row,i)=>row.sourceRank!==null&&row.sourceRank>offset+i+1)||
-                         possibleMissingLast(state,parsed.rows,rows.at(-1)));
+                         possibleMissingAtEnd(state,parsed.rows,rows.at(-1)));
                     let boundaryChecked=false;
                     if(parsed.next){
                         if(state.pages+1>=MAX_PAGES_PER_CATEGORY)throw new Error('Excessive ranking pages.');
@@ -1944,7 +1954,10 @@
                 finally{request?.close();}
                 if(retry===null)break;
                 }
-                aborted(runSignal);values.set(type,parsePersonalToday(parseHTML(html),type));
+                aborted(runSignal);
+                const part=parsePersonalToday(parseHTML(html),type);
+                values.set(type,part);
+                options.onServerDay?.(part.date);
             }catch(error){stop(error);throw error;}
         });
         try{
@@ -4980,14 +4993,19 @@ ${scope} [data-sign=loss] { color:#982d21; }
             if(identityExpired&&!expired)dispose();
             const changed=source!==model;
             const wasOpen=!graph.hidden,wasHidden=block.hidden;
-            block.hidden=expired||view==='tribes'||!source?.complete;
+            const complete=!expired&&source?.complete===true;
+            block.hidden=!complete||view==='tribes';
             if(changed){
                 model=source;
-                roster=new Map(source?.complete&&!expired?source.rows.map(row=>[row.id,row]):[]);
-                for(const id of chosen)if(!roster.has(id))chosen.delete(id);
+                // Only a complete roster can establish that a selected player left.
+                if(complete){
+                    roster=new Map(source.rows.map(row=>[row.id,row]));
+                    for(const id of chosen)if(!roster.has(id))chosen.delete(id);
+                }
             }
+            // Favorites also filters partial rows when the toolbar is hidden.
+            if(!expired&&(view==='favorites'||!block.hidden))stars=new Set(favorites.ids());
             if(block.hidden){status.textContent='';if(wasOpen)hideGraph();return;}
-            stars=new Set(favorites.ids());
             const villages=gains.querySelector('[value="villages"]');
             villages.disabled=!model.includeVillages;
             if(villages.disabled&&gains.value==='villages')gains.value='';
@@ -5574,6 +5592,11 @@ ${scope} [data-sign=loss] { color:#982d21; }
         const pendingPageScores=new Map();
         // Remember a newer day across panel relaunches on the same stale page.
         const observedDay=Symbol.for('sg-combined-records:observed-server-day:v1');
+        // A validated category can establish midnight even if the three
+        // readings span two days and cannot form a complete personal row.
+        const onServerDay=(date,day=serverDay(document))=>{
+            if(day&&date>day&&date>(document[observedDay]||''))document[observedDay]=date;
+        };
         let priorToday=null,savedAtStart=null,todayContextExpired=false,todayUnsaved=false;
         let todayReadAt=null,todayEnabled=nativeTodayContext,todayData=null,todayPhase='idle',todayReason='',todayCells=null;
         const updateTodayAge=now=>{
@@ -5698,9 +5721,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
         const setToday=(phase,data=null,reason='')=>{
             if(!checkTodayContext())return;
             const now=Date.now(),day=serverDay(document);
-            if(phase==='ready'&&!data.cached&&!data.pageOnly&&day&&data.date>day&&data.date>(document[observedDay]||'')){
-                document[observedDay]=data.date;
-            }
+            if(phase==='ready'&&!data.cached&&!data.pageOnly)onServerDay(data.date,day);
             const staleDay=day&&day<document[observedDay];
             // Only an interrupted read can restore the in-memory display. Never
             // revive it after a rejected server day or a superseding tab write.
@@ -6852,7 +6873,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
                 aborted(runController.signal);
                 if(acquireCollection)await enterCollection(runController.signal);
                 if(!checkTodayContext())return;
-                const data=await todayLoader({url:window.location.href,delay:requestDelay,fetch:fetchToday,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,clock:()=>window.performance.now()});
+                const data=await todayLoader({url:window.location.href,delay:requestDelay,fetch:fetchToday,onServerDay,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,clock:()=>window.performance.now()});
                 if(current())setToday('ready',data);
             }catch(error){
                 // Cancel already settled the display and replayed the pending page score.
@@ -6909,8 +6930,12 @@ ${scope} [data-sign=loss] { color:#982d21; }
                 const previousRows=lastComplete?.includeVillages===runIncludeVillages?lastComplete.fullRows:undefined;
                 const options={url,allowPartial:true,previousRows,previousResources,includeVillages:runIncludeVillages,delay:requestDelay,concurrency:requestMaximum,fetch:sharedFetch,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,onFirstPage:({type,document:sourceDocument})=>{
                     if(!active()||todayEpoch!==todayToken||todayFailed||!TYPES.includes(type)||!checkTodayContext())return;
-                    try{todayValues.set(type,parsePersonalToday(sourceDocument,type));todayEnabled=true;updateToday();if(todayValues.size===TYPES.length)setToday('ready',pairPersonalToday(todayValues));}
-                    catch(error){todayFailed=true;setToday('unavailable',null,error.message);}
+                    try{
+                        const part=parsePersonalToday(sourceDocument,type);
+                        onServerDay(part.date);
+                        todayValues.set(type,part);todayEnabled=true;updateToday();
+                        if(todayValues.size===TYPES.length)setToday('ready',pairPersonalToday(todayValues));
+                    }catch(error){todayFailed=true;setToday('unavailable',null,error.message);}
                 },onProgress:p=>{
                     const count=(pages,total)=>total==null?pages+(pages===1?' page':' pages'):pages+' of '+total;
                     const sources=p.categoryProgress??[{type:p.type,pages:p.pages,total:p.totalPages}];
@@ -6927,7 +6952,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
                     try{
                         if(needsPanelPace())await waitForPanelPace(runController.signal);
                         aborted(runController.signal);
-                        const data=await todayLoader({url,delay:requestDelay,initialValues:todayValues,fetch:fetchToday,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,clock:()=>window.performance.now()});
+                        const data=await todayLoader({url,delay:requestDelay,initialValues:todayValues,fetch:fetchToday,onServerDay,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,clock:()=>window.performance.now()});
                         if(active()&&todayEpoch===todayToken)setToday('ready',data);
                     }catch(error){
                         if(runController.signal.aborted||stopsCollection(error))throw error;

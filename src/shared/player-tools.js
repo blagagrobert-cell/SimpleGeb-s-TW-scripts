@@ -145,14 +145,19 @@
             if(identityExpired&&!expired)dispose();
             const changed=source!==model;
             const wasOpen=!graph.hidden,wasHidden=block.hidden;
-            block.hidden=expired||view==='tribes'||!source?.complete;
+            const complete=!expired&&source?.complete===true;
+            block.hidden=!complete||view==='tribes';
             if(changed){
                 model=source;
-                roster=new Map(source?.complete&&!expired?source.rows.map(row=>[row.id,row]):[]);
-                for(const id of chosen)if(!roster.has(id))chosen.delete(id);
+                // Only a complete roster can establish that a selected player left.
+                if(complete){
+                    roster=new Map(source.rows.map(row=>[row.id,row]));
+                    for(const id of chosen)if(!roster.has(id))chosen.delete(id);
+                }
             }
+            // Favorites also filters partial rows when the toolbar is hidden.
+            if(!expired&&(view==='favorites'||!block.hidden))stars=new Set(favorites.ids());
             if(block.hidden){status.textContent='';if(wasOpen)hideGraph();return;}
-            stars=new Set(favorites.ids());
             const villages=gains.querySelector('[value="villages"]');
             villages.disabled=!model.includeVillages;
             if(villages.disabled&&gains.value==='villages')gains.value='';

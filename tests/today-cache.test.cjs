@@ -31,11 +31,11 @@ function fixture(t,source,options={}){
  w.fetch=async()=>{calls.push('network');throw Error('Network forbidden');};
  const cache={read:async()=>null,write:async()=>{throw Error('Unexpected public save');}};
  function mount(edition=source){
-  edition.mount(w,cache,options.loader||(()=>{throw Error('Unexpected load');}),async()=>{
+  edition.mount(w,cache,options.loader||(()=>{throw Error('Unexpected load');}),options.todayLoader||(async()=>{
    calls.push('today');
    if(options.fail)throw Error('Offline');
    return options.result||scores;
-  });
+  }));
   return w.document.querySelector('#sg-combined-records');
  }
  t.after(()=>w.close());
@@ -206,6 +206,59 @@ for(const [name,source] of [['development',development],['Library',library]]){
  const yesterday={...scores,time:'23:59:37',loot:400000,scavenge:300000,villages:99,total:700000};
  const today={date:'2026-12-16',time:'00:00:02',loot:12,scavenge:5,villages:1,total:17};
  const projection=p=>p.querySelector('[data-role=today-projection]').textContent;
+
+ for(const [mode,firstNew,expectedRequests,newPage] of [
+  ['Refresh today','loot_res',['scavenge','loot_res','loot_vil']],
+  ['Full','loot_res',[]],
+  ['Full without Villages','loot_vil',['loot_vil']],
+  ['Full without Villages with split resources','loot_res',[]],
+  ['Refresh today with a current cache','loot_res',['scavenge','loot_res','loot_vil'],true]
+ ]){
+  test(name+' handles mixed server days during '+mode,async t=>{
+   const types=['scavenge','loot_res','loot_vil'],requests=[];
+   const page=type=>{
+    const old=types.indexOf(type)<types.indexOf(firstNew);
+    return native(type,old?300000:0).replace('15/12',old?'15/12':'16/12')
+     .replace('09:17:00',old?'23:59:59':'00:00:00');
+   };
+   const f=fixture(t,source,{
+    loader:async({includeVillages,onFirstPage})=>{
+     for(const type of types.slice(0,includeVillages?3:2)){
+      onFirstPage({type,document:new f.w.DOMParser().parseFromString(page(type),'text/html')});
+     }
+     return [];
+    },
+    todayLoader:options=>{
+     let now=0;
+     return source.loadPersonalToday({...options,clock:()=>now,wait:async ms=>{now+=ms;},fetch:async url=>{
+      const type=new URL(url).searchParams.get('type');
+      requests.push(type);
+      return {ok:true,url,text:async()=>page(type)};
+     }});
+    }
+   });
+   const {document,localStorage}=f.w;
+   const key='sg-combined-records:today:v1:en1:42',cached=newPage?today:yesterday;
+   const saved=JSON.stringify({...cached,readAt:Date.now()});
+   localStorage.setItem(key,saved);
+   document.getElementById('serverDate').textContent=newPage?'16/12/2026':'15/12/2026';
+   document.getElementById('serverTime').textContent=cached.time;
+   const p=f.mount();
+   assert.equal(values(p)[0],cached.total.toLocaleString());
+   if(!newPage)assert.match(projection(p),/≈/);
+   if(mode.includes('without Villages'))p.querySelector('[data-field=include-villages]').click();
+   const action=act(p,mode.startsWith('Full')?'load':'refresh-today');
+   for(let i=0;i<100&&action.disabled;i++)await tick();
+   await action.onclick();
+   assert.deepEqual(requests,expectedRequests);
+   assert.equal(localStorage.getItem(key),saved,'mixed readings must not replace the complete cache');
+   const expected=newPage?['17','12','1','5']:['—','—','—','—'];
+   assert.deepEqual(values(p),expected);
+   assert.doesNotMatch(projection(p),/≈/);
+   f.close();
+   assert.deepEqual(values(f.mount()),expected,'relaunch on the same document');
+  });
+ }
 
  test(name+' hides yesterday’s values and estimate when Refresh today crosses midnight before the page clock',async t=>{
   const options={result:yesterday},f=fixture(t,source,options),doc=f.w.document;

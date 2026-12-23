@@ -10,9 +10,9 @@ const url='https://synthetic-world.invalid/game.php?screen=ranking&mode=in_a_day
 const ids=[1,2,3,4,5,6,7,8,9],hour=3600000;
 const record=id=>({id:String(id),name:'Player '+id,scavenge:100-id,loot:100-id,total:200-2*id,
     villages:100-id,points:100,scavengeDate:'today',lootDate:'today',villagesDate:'today'});
-function page(type,offset,players,next=null){
-    const rows=players.map((id,i)=>'<tr><td>'+(offset+i+1)+'</td><td><a href="?screen=info_player&id='+id+
-        '">Player '+id+'</a></td><td></td><td>'+(id===10&&offset===3?94:100-id)+'</td><td>today</td></tr>').join('');
+function page(type,offset,players,next=null,rank=(_,i)=>offset+i+1,score=id=>id===10&&offset===3?94:100-id){
+    const rows=players.map((id,i)=>'<tr><td>'+rank(id,i)+'</td><td><a href="?screen=info_player&id='+id+
+        '">Player '+id+'</a></td><td></td><td>'+score(id)+'</td><td>today</td></tr>').join('');
     const link=next?'<a href="?screen=ranking&mode=in_a_day&type='+type+'&offset='+next+'">Next</a>':'';
     return '<select><option selected value="'+type+'"></option></select><table id="in_a_day_ranking_table"><tr>'+
         '<th>x</th>'.repeat(5)+'</tr>'+rows+'</table><table><tr><td>'+link+'</td></tr></table>';
@@ -181,6 +181,36 @@ for(const [name,source] of [['development',development],['Library',library]]){
                 const score=100-id,plunder=id>other.length?0:score;
                 return [String(id),score,plunder,plunder,score+plunder];
             }));
+        });
+    }
+    // A newcomer fills the count gap. Equal scores share a dense rank,
+    // so the remaining entries keep their ranks when player 54 is missing.
+    for(const outcome of ['intact','recovered','mechanical Next','still missing','conflicting score']){
+        test(name+' verifies a missing player inside a tied final Villages group, '+outcome,async t=>{
+            const now=Date.now();
+            t.mock.method(Date,'now',()=>now);
+            const players=Array.from({length:75},(_,i)=>i+1);
+            const villages=id=>id<=50?100-id:5-Math.floor((id-51)/5);
+            const rank=id=>id<=50?id:56-villages(id);
+            const initialRows=players.filter(id=>id!==26).map(id=>({...record(id),villages:villages(id)}));
+            const result=await full(t,source,(type,offset,seen)=>{
+                const listed=players.slice(offset,offset+25);
+                let next=offset<50?offset+25:null;
+                if(type!=='loot_vil')return page(type,offset,listed,next);
+                if(offset===50){
+                    if(outcome==='mechanical Next')next=75;
+                    if(outcome!=='intact'&&(seen.length===3||outcome==='still missing'))listed.splice(3,1);
+                }
+                const score=id=>id===54&&outcome==='conflicting score'?6:villages(id);
+                return page(type,offset,listed,next,rank,score);
+            },{initialRows,trackedType:'loot_vil'});
+            assert.equal(result.deadline,now+hour);
+            const offsets=outcome==='intact'?[0,25,50]:outcome==='mechanical Next'?[0,25,50,75,50]:[0,25,50,50];
+            assert.deepEqual(result.offsets,offsets);
+            if(outcome==='still missing'||outcome==='conflicting score')return preserved(result);
+            assert.equal(result.quick,undefined);
+            assert.equal(result.saved.previous.loadedAt,result.before.loadedAt);
+            assert.deepEqual(result.saved.rows.map(row=>[row.id,row.villages]),players.map(id=>[String(id),villages(id)]));
         });
     }
     // A newcomer fills the old final page on the reread. Its previously

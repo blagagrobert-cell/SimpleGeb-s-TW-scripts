@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.14.24 submission packet](docs/submissions/tribal-chronicle-v0.14.24/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
+The [v0.14.25 submission packet](docs/submissions/tribal-chronicle-v0.14.25/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
 
 ## Tribal Chronicle
 
@@ -48,7 +48,7 @@ javascript:(async function(){if(document.getElementById('sg-combined-records')){
 
 Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
 
-This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.14.24, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.14.25, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
 
 ### Quickbar installation and use
 
@@ -72,7 +72,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel header shows **Made by Simple Geb** beside the running version, for example **Tribal Chronicle v0.14.24**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
+The panel header shows **Made by Simple Geb** beside the running version, for example **Tribal Chronicle v0.14.25**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
 
 Use **Update** in the header to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -157,11 +157,13 @@ A full replacement must keep the same link, with valid numbered ranks, scores in
 
 A short page can also lead to a blank page with no further **Next** link. If the last complete ranking had players at that offset, the panel checks the blank page first. If players return, it checks the short page too. If the blank page was beyond the previous ranking, fixing the short page can still reveal a missing player. The panel can then recheck the blank page if the player’s earlier score fits at the bottom. A blank page can still mark a genuine end when there is no evidence of missing players.
 
-If a newcomer joins while the last player disappears, the count can stay the same. After checking who moved across the page boundary, the panel can recheck the short last page if the missing player’s previous positive score fits at the bottom. Both checks use the same allowance. Only a fresh reading can restore a score.
+A newcomer can hide the loss of another player by keeping the count unchanged. The panel can recheck a short last page once if the missing player’s previous positive score fits at the bottom or matches a group sharing the same score and rank higher on the page. This uses the same allowance, even after checking a move across pages. Only a fresh reading can restore a score.
 
 When verified rows are available after an incomplete refresh, **View partial results** opens them separately. The summary groups known gaps by category. If positions changed or collection stopped early, the panel flags the affected rankings without guessing how many players are missing. A dash means unavailable and **≥** marks a minimum. For example, 600 plundered and an unverified scavenging score show as **≥ 600** combined.
 
-With no previous ranking the panel can show partial results directly. If a change in positions invalidates every preview row, the panel clears the table and explains why. If you have a saved ranking, **Back to complete ranking** returns to it. A successful Quick fallback can add fresh statistics for matching players. If it fails, the partial view shows dashes in those columns. Partial results stay in the open panel, outside saved rankings, history and comparisons. Switching views sends no requests.
+With no previous ranking the panel can show partial results directly. If a change in positions invalidates every preview row, the panel clears the table and explains why. If you have a saved ranking, **Back to complete ranking** returns to it. A successful Quick fallback can add fresh statistics for matching players. If it fails, the partial view shows dashes in those columns. Partial results stay in the open panel, outside saved rankings, history and comparisons.
+
+**Favorites** immediately shows starred players among the verified rows. **Compare players** stays unavailable in partial results. Your previous selections return with the complete ranking. Switching views sends no requests.
 
 If a listed player’s previous positive record disappears, the panel keeps the last complete ranking. A zero shown by the game is valid. Players who leave all rankings can drop off the list.
 
@@ -221,7 +223,7 @@ Only complete personal reads enter storage. If another tab saves a conflicting v
 
 If the panel detects a change of player, world or account-sitting status, it clears Today, player and tribe highlights and the **(you)** continent labels. Profile links and jumps to your own player or tribe are disabled. Reload the page to use those features again. Reopening the panel cannot reassign the previous account’s score.
 
-If a complete Today reading shows a later server day than the open game page, the panel hides the old scores and midnight estimate until the page catches up. Once the page shows the new date, use **Refresh today**. An older response leaves a valid newer saved reading intact. The panel checks the server date and each category’s time without extra requests.
+If a refresh spans server midnight, the panel discards the mixed-day reading. When the returned dates show the open game page is behind, the panel hides yesterday’s scores and midnight estimate until the page catches up. Once the page shows the new date, use **Refresh today**. An older response leaves a valid newer saved reading intact. The panel checks the server date and each category’s time without extra requests.
 
 The script skips known personal-best notices in English, French, Dutch and Japanese. Other wording or languages may need an additional check. If a record appears in place of today’s score, report the label without personal values or account details.
 

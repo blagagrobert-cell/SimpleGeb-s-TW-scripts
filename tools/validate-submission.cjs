@@ -55,7 +55,7 @@ const recordDates={scavenge:'01.12.2026',loot_res:'02.12.2026',loot_vil:'03.12.2
 function smallRanking(type,offset,count,next,defect,standings){
  const records=Array.from({length:count},(_,i)=>{
   const position=offset+i+1,id=standings?.[position-1].id??position;
-  const rank=defect==='tied successor'?offset+1:defect==='rank gap'&&i===1?position+1:position;
+  const rank=defect==='tied successor'?offset+1:defect==='rank gap'&&i===1?position+1:standings?.[position-1].rank??position;
   if(defect==='missing middle row'&&i===Math.floor(count/2))return '';
   return `<tr><td>${rank}</td><td><a href="?screen=info_player&id=${id}">Player ${id}</a></td><td></td><td>${standings?.[position-1].score??100-id}</td><td>${recordDates[type]}</td></tr>`;
  }).join('');
@@ -520,6 +520,29 @@ async function main(){
    results.push({villages,scenario,offsets,verificationAttempts:limit,minStartSpacingMs:minimumSpacing(starts)});
   }
   return {results};
+ });
+ await check('Library verifies a missing member of a tied final Villages group',async()=>{
+  const sim=scheduler(),starts=[],offsets=[];
+  const standings=Array.from({length:75},(_,i)=>{
+   const id=i+1,rank=id<=50?id:51+Math.floor((i-50)/5);
+   return {id,rank,score:id<=50?100-id:56-rank};
+  });
+  const previousRows=standings.filter(row=>row.id!==26).map(row=>({id:String(row.id),villages:row.score}));
+  const result=await sim.drive(source.loadRankings({url:base,allowPartial:true,previousRows,clock:sim.clock,wait:sim.wait,parseHTML,
+   fetch:async url=>{
+    starts.push(sim.clock());
+    const params=new URL(url).searchParams,type=params.get('type'),offset=Number(params.get('offset'));
+    const villages=type==='loot_vil',short=villages&&offset===50&&!offsets.includes(50);
+    if(villages)offsets.push(offset);
+    const list=short?standings.filter(row=>row.id!==54):standings;
+    const body=smallRanking(type,offset,short?24:25,offset<50?offset+25:null,null,villages?list:undefined);
+    return {ok:true,status:200,url,text:async()=>body};
+   }}));
+  assert.deepEqual(offsets,[0,25,50,50]);
+  assert.deepEqual(result.map(row=>[row.id,row.villages]),standings.map(row=>[String(row.id),row.score]));
+  assert.ok(minimumSpacing(starts)>=intervalMs);
+  return {offsets,players:result.length,priorPlayers:previousRows.length,verifiedVillages:result.find(row=>row.id==='54').villages,
+   minStartSpacingMs:minimumSpacing(starts)};
  });
  await check('Library covers consecutive defects with the existing two resource checks',async()=>{
   const results=[];
@@ -1236,7 +1259,11 @@ async function main(){
   const {window:w}=new JSDOM('<div id="content_value"></div>',{url:base});
   const action=name=>w.document.querySelector('[data-action="'+name+'"]');
   try{
-   w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={player:{id:1}};
+   w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={world:'synthetic',player:{id:1}};
+   w.localStorage.setItem('sg-combined-records:library-settings:v1:'+w.location.origin+':synthetic',
+    JSON.stringify({version:1,pageSize:25,view:'tribes',tribeOnly:false,selectedTribe:'',includeVillages:true}));
+   const favorites=source.createFavorites(w,'synthetic');
+   favorites.toggle('2');favorites.dispose();
    const cache=source.createRankingCache(w),sim=scheduler(),offsets=[],unexpected=[];
    await cache.write(base,[rows[0]],Date.now()-10800000,{complete:true});
    w.fetch=async url=>{
@@ -1260,14 +1287,30 @@ async function main(){
    assert.deepEqual(offsets,[0,2,4,2]);
    assert.deepEqual(unexpected,[],'no village ranking or cross-mode Quick');
    assert.equal(action('show-partial').disabled,false);
+   const view=w.document.querySelector('[data-field=view]');
+   assert.equal(view.value,'tribes');
    action('show-partial').click();
+   view.value='favorites';view.dispatchEvent(new w.Event('change'));
    const table=w.document.querySelector('[data-role=ranking-table]');
+   assert.equal(table.tBodies[0].rows.length,1);
    const player=[...table.tBodies[0].rows].find(row=>row.textContent.includes('Player 2'));
    assert.equal(player.cells[5].textContent,'—');
    assert.equal(player.cells[4].textContent,'≥ 98');
+   action('show-partial').click();
+   view.value='players';view.dispatchEvent(new w.Event('change'));
+   action('compare-players').click();
+   const selected=()=>w.document.querySelector('[data-field=compare-player]');
+   const id=selected().dataset.id;
+   selected().click();
+   action('show-partial').click();
+   action('show-partial').click();
+   assert.equal(selected().dataset.id,id);
+   assert.equal(selected().checked,true);
+   assert.deepEqual(offsets,[0,2,4,2]);
+   assert.deepEqual(unexpected,[]);
    assert.deepEqual(await cache.read(base),before);
    assert.ok(!await cache.read(base,{includeVillages:false}));
-   return {readNewerSharedRecords:true,scavengeOffsets:offsets,missingPlunder:player.cells[5].textContent,
+   return {readNewerSharedRecords:true,partialFavorites:true,comparisonRestored:true,scavengeOffsets:offsets,missingPlunder:player.cells[5].textContent,
     minimumTotal:player.cells[4].textContent,originalFullPreserved:true,crossModeQuickRequests:unexpected.length};
   }finally{action('close')?.click();w.close();}
  });
@@ -1435,7 +1478,7 @@ async function main(){
  }
  await check('Library Full Refresh recovers a transient short scavenging page at offset 2275 within one hourly collection',()=>checkShortPage(false));
  await check('Library keeps a persistent 24/25 gap separate from saved rankings and falls back to Quick in the same collection',()=>checkShortPage(true));
- await check('Library hides stale Today values and projection across a server day change and panel relaunch',async()=>{
+ async function checkStaleToday(split){
   const {window:w}=new JSDOM('<div id="content_value">'+ownHTML('scavenge','23:59:37')+'</div>',{url:base});
   w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={world:'synthetic',player:{id:42}};
   const find=selector=>w.document.querySelector(selector);
@@ -1447,7 +1490,8 @@ async function main(){
    w.fetch=async url=>{
     requests++;
     const type=new URL(url).searchParams.get('type');
-    const body=nextDay?ownHTML(type,'00:00:02','04/12/2026').replace(/<b>\d+<\/b>/,'<b>0</b>'):ownHTML(type,'23:59:37');
+    const afterMidnight=nextDay&&!(split&&requests===4);
+    const body=afterMidnight?ownHTML(type,'00:00:02','04/12/2026').replace(/<b>\d+<\/b>/,'<b>0</b>'):ownHTML(type,'23:59:37');
     return {ok:true,status:200,url,text:async()=>body};
    };
    source.mount(w);
@@ -1470,9 +1514,11 @@ async function main(){
    assert.equal(total(),'0');
    assert.equal(estimate(),null);
    assert.equal(requests,9);
-   return {manualReads:3,staleValuesHidden:true,relaunchRequests:0,confirmedNewTotal:0};
+   return {manualReads:3,mixedDays:split,staleValuesHidden:true,relaunchRequests:0,confirmedNewTotal:0};
   }finally{w.close();}
- });
+ }
+ await check('Library hides stale Today values and projection across a server day change and panel relaunch',()=>checkStaleToday(false));
+ await check('Library rejects mixed-day readings and hides stale Today values across relaunch',()=>checkStaleToday(true));
  await check('Today midnight estimate, private daily comparisons and independent cleanup',async()=>{
   const dom=new JSDOM('<div id="content_value">'+ownHTML('scavenge','16:00:00')+'</div>',{url:base});
   const w=dom.window;

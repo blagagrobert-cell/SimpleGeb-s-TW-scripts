@@ -249,6 +249,11 @@
         const pendingPageScores=new Map();
         // Remember a newer day across panel relaunches on the same stale page.
         const observedDay=Symbol.for('sg-combined-records:observed-server-day:v1');
+        // A validated category can establish midnight even if the three
+        // readings span two days and cannot form a complete personal row.
+        const onServerDay=(date,day=serverDay(document))=>{
+            if(day&&date>day&&date>(document[observedDay]||''))document[observedDay]=date;
+        };
         let priorToday=null,savedAtStart=null,todayContextExpired=false,todayUnsaved=false;
         let todayReadAt=null,todayEnabled=nativeTodayContext,todayData=null,todayPhase='idle',todayReason='',todayCells=null;
         const updateTodayAge=now=>{
@@ -373,9 +378,7 @@
         const setToday=(phase,data=null,reason='')=>{
             if(!checkTodayContext())return;
             const now=Date.now(),day=serverDay(document);
-            if(phase==='ready'&&!data.cached&&!data.pageOnly&&day&&data.date>day&&data.date>(document[observedDay]||'')){
-                document[observedDay]=data.date;
-            }
+            if(phase==='ready'&&!data.cached&&!data.pageOnly)onServerDay(data.date,day);
             const staleDay=day&&day<document[observedDay];
             // Only an interrupted read can restore the in-memory display. Never
             // revive it after a rejected server day or a superseding tab write.
@@ -1527,7 +1530,7 @@
                 aborted(runController.signal);
                 if(acquireCollection)await enterCollection(runController.signal);
                 if(!checkTodayContext())return;
-                const data=await todayLoader({url:window.location.href,delay:requestDelay,fetch:fetchToday,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,clock:()=>window.performance.now()});
+                const data=await todayLoader({url:window.location.href,delay:requestDelay,fetch:fetchToday,onServerDay,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,clock:()=>window.performance.now()});
                 if(current())setToday('ready',data);
             }catch(error){
                 // Cancel already settled the display and replayed the pending page score.
@@ -1584,8 +1587,12 @@
                 const previousRows=lastComplete?.includeVillages===runIncludeVillages?lastComplete.fullRows:undefined;
                 const options={url,allowPartial:true,previousRows,previousResources,includeVillages:runIncludeVillages,delay:requestDelay,concurrency:requestMaximum,fetch:sharedFetch,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,onFirstPage:({type,document:sourceDocument})=>{
                     if(!active()||todayEpoch!==todayToken||todayFailed||!TYPES.includes(type)||!checkTodayContext())return;
-                    try{todayValues.set(type,parsePersonalToday(sourceDocument,type));todayEnabled=true;updateToday();if(todayValues.size===TYPES.length)setToday('ready',pairPersonalToday(todayValues));}
-                    catch(error){todayFailed=true;setToday('unavailable',null,error.message);}
+                    try{
+                        const part=parsePersonalToday(sourceDocument,type);
+                        onServerDay(part.date);
+                        todayValues.set(type,part);todayEnabled=true;updateToday();
+                        if(todayValues.size===TYPES.length)setToday('ready',pairPersonalToday(todayValues));
+                    }catch(error){todayFailed=true;setToday('unavailable',null,error.message);}
                 },onProgress:p=>{
                     const count=(pages,total)=>total==null?pages+(pages===1?' page':' pages'):pages+' of '+total;
                     const sources=p.categoryProgress??[{type:p.type,pages:p.pages,total:p.totalPages}];
@@ -1602,7 +1609,7 @@
                     try{
                         if(needsPanelPace())await waitForPanelPace(runController.signal);
                         aborted(runController.signal);
-                        const data=await todayLoader({url,delay:requestDelay,initialValues:todayValues,fetch:fetchToday,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,clock:()=>window.performance.now()});
+                        const data=await todayLoader({url,delay:requestDelay,initialValues:todayValues,fetch:fetchToday,onServerDay,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,clock:()=>window.performance.now()});
                         if(active()&&todayEpoch===todayToken)setToday('ready',data);
                     }catch(error){
                         if(runController.signal.aborted||stopsCollection(error))throw error;
