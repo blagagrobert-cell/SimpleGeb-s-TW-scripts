@@ -45,31 +45,31 @@ TAP version 13
 # Subtest: checked Library generation is reproducible and contains no external/update code
 ok 1 - checked Library generation is reproducible and contains no external/update code
   ---
-  duration_ms: 7.230901
+  duration_ms: 8.456108
   type: 'test'
   ...
 # Subtest: Library opening is local-only, ignores development preferences and retains explicit in-game controls
 ok 2 - Library opening is local-only, ignores development preferences and retains explicit in-game controls
   ---
-  duration_ms: 593.251945
+  duration_ms: 593.981962
   type: 'test'
   ...
 # Subtest: actual Library Today reader clamps direct fast callers to 300 ms and reads same-origin pages
 ok 3 - actual Library Today reader clamps direct fast callers to 300 ms and reads same-origin pages
   ---
-  duration_ms: 87.04404
+  duration_ms: 86.762943
   type: 'test'
   ...
 # Subtest: Library reader rejects invalid intervals instead of bypassing the configured interval floor
 ok 4 - Library reader rejects invalid intervals instead of bypassing the configured interval floor
   ---
-  duration_ms: 1.910221
+  duration_ms: 1.546781
   type: 'test'
   ...
 # Subtest: actual Library ranking pool clamps fast direct callers and preserves complete output
 ok 5 - actual Library ranking pool clamps fast direct callers and preserves complete output
   ---
-  duration_ms: 311.024348
+  duration_ms: 304.098794
   type: 'test'
   ...
 1..5
@@ -80,7 +80,7 @@ ok 5 - actual Library ranking pool clamps fast direct callers and preserves comp
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 1502.361572
+# duration_ms 1499.456075
 
 
 PASS existing actual Library artifact tests

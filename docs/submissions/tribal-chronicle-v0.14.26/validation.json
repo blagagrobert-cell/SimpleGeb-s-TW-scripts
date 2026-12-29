@@ -3,8 +3,8 @@
   "candidateManifest": "docs/submissions/tribal-chronicle-v0.14.26/candidate.json",
   "artifact": {
     "path": "artifacts/submissions/tribal-chronicle-v0.14.26/combined-records.js",
-    "expectedSha256": "490a9a621659ef8c449b83aee1c51e017dac953206d2165a3f3c0d53e801e5f8",
-    "sha256": "490a9a621659ef8c449b83aee1c51e017dac953206d2165a3f3c0d53e801e5f8",
+    "expectedSha256": "00551833b070a9aa9929bc0f91781f91a6e99e987e09670c5cb5fefa6c088aff",
+    "sha256": "00551833b070a9aa9929bc0f91781f91a6e99e987e09670c5cb5fefa6c088aff",
     "sourceGitBlobVerified": true
   },
   "environment": {
@@ -21,7 +21,7 @@
       "name": "frozen artifact identity and external updater exclusion",
       "status": "passed",
       "offlineElapsedMs": 1,
-      "sha256": "490a9a621659ef8c449b83aee1c51e017dac953206d2165a3f3c0d53e801e5f8",
+      "sha256": "00551833b070a9aa9929bc0f91781f91a6e99e987e09670c5cb5fefa6c088aff",
       "externalHostAndUpdaterSignaturesAbsent": true
     },
     {
@@ -41,7 +41,7 @@
     {
       "name": "Library blocks a competing refresh across tabs before hourly admission",
       "status": "passed",
-      "offlineElapsedMs": 853,
+      "offlineElapsedMs": 833,
       "competingRequests": 0,
       "worldStartUsed": false,
       "personalReadAllowedAfterCancel": true
@@ -49,7 +49,7 @@
     {
       "name": "Library pools page verifications and isolates multiple unresolved gaps",
       "status": "passed",
-      "offlineElapsedMs": 187,
+      "offlineElapsedMs": 186,
       "results": [
         {
           "villages": false,
@@ -122,7 +122,7 @@
     {
       "name": "Library continues after four short pages and restores verified rows separately",
       "status": "passed",
-      "offlineElapsedMs": 263,
+      "offlineElapsedMs": 258,
       "pages": 21,
       "verificationAttempts": 3,
       "omittedOffset": 125,
@@ -134,7 +134,7 @@
     {
       "name": "Library verifies a missing member of a tied final Villages group",
       "status": "passed",
-      "offlineElapsedMs": 117,
+      "offlineElapsedMs": 152,
       "offsets": [
         0,
         25,
@@ -149,7 +149,7 @@
     {
       "name": "Library covers consecutive defects with the existing two resource checks",
       "status": "passed",
-      "offlineElapsedMs": 307,
+      "offlineElapsedMs": 349,
       "results": [
         {
           "scenario": "maskedTail",
@@ -256,7 +256,7 @@
     {
       "name": "Library removes a fully disputed preview on first load without a saved Full",
       "status": "passed",
-      "offlineElapsedMs": 389,
+      "offlineElapsedMs": 391,
       "offsets": [
         0,
         2,
@@ -269,7 +269,7 @@
     {
       "name": "Library verifies a single player crossing a boundary and prefers ready neighbouring pages",
       "status": "passed",
-      "offlineElapsedMs": 46,
+      "offlineElapsedMs": 35,
       "order": [
         "scavenge:0",
         "loot_res:0",
@@ -296,7 +296,7 @@
     {
       "name": "Library rejects early endings and a moved replacement beside an older successor",
       "status": "passed",
-      "offlineElapsedMs": 47,
+      "offlineElapsedMs": 32,
       "rejectedOffsets": {
         "empty": [
           0,
@@ -322,7 +322,7 @@
     {
       "name": "Library verifies a linked blank first page before publishing the ranking or Today",
       "status": "passed",
-      "offlineElapsedMs": 117,
+      "offlineElapsedMs": 108,
       "openingPageReads": {
         "firstLoad": [
           0,
@@ -358,7 +358,7 @@
     {
       "name": "Library verifies a linked empty middle page once before advancing",
       "status": "passed",
-      "offlineElapsedMs": 67,
+      "offlineElapsedMs": 73,
       "emptyMiddleOffsets": {
         "recovered": [
           0,
@@ -382,7 +382,7 @@
     {
       "name": "Library recovers linked empty pages on first load, after growth and when enabling Villages",
       "status": "passed",
-      "offlineElapsedMs": 127,
+      "offlineElapsedMs": 118,
       "linkedPageReads": {
         "firstLoad": [
           0,
@@ -419,7 +419,7 @@
     {
       "name": "Library recovers a missing final player at all 25 final page sizes",
       "status": "passed",
-      "offlineElapsedMs": 516,
+      "offlineElapsedMs": 519,
       "recoveredFinalPageSizes": [
         1,
         2,
@@ -451,7 +451,7 @@
     {
       "name": "Library rechecks the final offset and detects a replacement at the exact missing rank",
       "status": "passed",
-      "offlineElapsedMs": 160,
+      "offlineElapsedMs": 153,
       "scavengingOffsets": {
         "blank": [
           0,
@@ -478,7 +478,7 @@
     {
       "name": "Library preserves the hour on failed local recovery and a late access refusal",
       "status": "passed",
-      "offlineElapsedMs": 35,
+      "offlineElapsedMs": 33,
       "localReads": 2,
       "preflightChecks": 2,
       "requests": 0,
@@ -487,7 +487,7 @@
     {
       "name": "Library scores, favorites, gains, player comparison, shared hourly collection and local restore",
       "status": "passed",
-      "offlineElapsedMs": 5825,
+      "offlineElapsedMs": 5799,
       "rankingPages": 3,
       "worldExports": [
         "/map/player.txt",
@@ -572,7 +572,7 @@
     {
       "name": "Library Retry save persists a failed Full Refresh locally without further requests or cooldown changes",
       "status": "passed",
-      "offlineElapsedMs": 2804,
+      "offlineElapsedMs": 2813,
       "primaryWriteAttempts": 2,
       "previousSnapshotPreserved": true,
       "originalTimesPreserved": true,
@@ -583,7 +583,7 @@
     {
       "name": "Full Refresh stops at a verification page with village counts off",
       "status": "passed",
-      "offlineElapsedMs": 978,
+      "offlineElapsedMs": 1001,
       "requests": [
         "scavenge",
         "loot_res",
@@ -597,7 +597,7 @@
     {
       "name": "Library stops at a redirect on the personal village page without retrying or reading exports",
       "status": "passed",
-      "offlineElapsedMs": 956,
+      "offlineElapsedMs": 995,
       "requests": [
         "scavenge",
         "loot_res",
@@ -611,7 +611,7 @@
     {
       "name": "Library stops for verification before a world start and during a public export",
       "status": "passed",
-      "offlineElapsedMs": 1333,
+      "offlineElapsedMs": 1347,
       "preflightRequests": 0,
       "preflightUsedHour": false,
       "exportRequests": [
@@ -625,7 +625,7 @@
     {
       "name": "Library rejects an HTTP 302 on the first export without retrying or saving",
       "status": "passed",
-      "offlineElapsedMs": 1281,
+      "offlineElapsedMs": 1305,
       "preflightRequests": 0,
       "preflightUsedHour": false,
       "exportRequests": [
@@ -658,7 +658,7 @@
     {
       "name": "Library follows native ranking order with ID joins, ranks and fixed limits despite faster caller options",
       "status": "passed",
-      "offlineElapsedMs": 4004,
+      "offlineElapsedMs": 4420,
       "syntheticWorld": "synthetic-world.invalid",
       "htmlParser": "one jsdom DOMParser for all responses",
       "players": 3350,
@@ -700,7 +700,7 @@
     {
       "name": "Library filters players by one twentieth of own points before ranking by distance without requests",
       "status": "passed",
-      "offlineElapsedMs": 95,
+      "offlineElapsedMs": 96,
       "minimumPoints": 1000,
       "viewerPoints": 20000,
       "matchingNearbyPlayers": 1,
@@ -710,7 +710,7 @@
     {
       "name": "Library recovers a growing final page and unlocks world actions on a filter change at expiry",
       "status": "passed",
-      "offlineElapsedMs": 2384,
+      "offlineElapsedMs": 2460,
       "growingRankingOffsets": [
         0,
         25,
@@ -728,7 +728,7 @@
     {
       "name": "Library restores a missing last player masked by a newcomer",
       "status": "passed",
-      "offlineElapsedMs": 2381,
+      "offlineElapsedMs": 2394,
       "lastPlayerRecheck": [
         0,
         25,
@@ -746,7 +746,7 @@
     {
       "name": "Library accepts a confirmed departure when a newcomer replaces the last player",
       "status": "passed",
-      "offlineElapsedMs": 2368,
+      "offlineElapsedMs": 2402,
       "lastPlayerRecheck": [
         0,
         25,
@@ -764,7 +764,7 @@
     {
       "name": "Library rechecks shared scores against the newest Full despite a later Quick in the selected mode",
       "status": "passed",
-      "offlineElapsedMs": 2357,
+      "offlineElapsedMs": 2362,
       "sharedFullOffsets": [
         0,
         25,
@@ -796,8 +796,8 @@
     {
       "name": "Library Quick fallback waits for an overlapping HTTP 429 retry delay",
       "status": "passed",
-      "offlineElapsedMs": 3772,
-      "fallbackWaitMs": 1009,
+      "offlineElapsedMs": 3769,
+      "fallbackWaitMs": 1006,
       "quickExportCount": 6,
       "throttledFullPreserved": true
     },
@@ -817,7 +817,7 @@
     {
       "name": "Library Full Refresh recovers a transient short scavenging page at offset 2275 within one hourly collection",
       "status": "passed",
-      "offlineElapsedMs": 3972,
+      "offlineElapsedMs": 3756,
       "scavengeBoundaryRequests": [
         2275,
         2300,
@@ -835,7 +835,7 @@
     {
       "name": "Library keeps a persistent 24/25 gap separate from saved rankings and falls back to Quick in the same collection",
       "status": "passed",
-      "offlineElapsedMs": 4009,
+      "offlineElapsedMs": 3842,
       "scavengeBoundaryRequests": [
         2275,
         2300,
@@ -859,7 +859,7 @@
     {
       "name": "Library hides stale Today values and projection across a server day change and panel relaunch",
       "status": "passed",
-      "offlineElapsedMs": 2815,
+      "offlineElapsedMs": 2802,
       "manualReads": 3,
       "mixedDays": false,
       "staleValuesHidden": true,
@@ -869,7 +869,7 @@
     {
       "name": "Library rejects mixed-day readings and hides stale Today values across relaunch",
       "status": "passed",
-      "offlineElapsedMs": 2801,
+      "offlineElapsedMs": 2798,
       "manualReads": 3,
       "mixedDays": true,
       "staleValuesHidden": true,
@@ -879,7 +879,7 @@
     {
       "name": "Today midnight estimate, private daily comparisons and independent cleanup",
       "status": "passed",
-      "offlineElapsedMs": 1898,
+      "offlineElapsedMs": 1880,
       "completeDays": 2,
       "manualReads": 2,
       "additionalRequests": 0,
@@ -888,7 +888,7 @@
     {
       "name": "Native Today score and midnight estimate update while player history stays open",
       "status": "passed",
-      "offlineElapsedMs": 1015,
+      "offlineElapsedMs": 1010,
       "total": 624,
       "projectedTotal": 936,
       "fullProjectionVisible": true,
@@ -901,7 +901,7 @@
     {
       "name": "A failed Today refresh preserves a newer standalone score when another tab saved a complete reading",
       "status": "passed",
-      "offlineElapsedMs": 1308,
+      "offlineElapsedMs": 1300,
       "updatedTotal": 624,
       "projectedTotal": 936,
       "completeCacheUnchanged": true
@@ -909,7 +909,7 @@
     {
       "name": "actual Library Today fixed spacing, independent refresh during world cooldown and H:mm:ss normalization",
       "status": "passed",
-      "offlineElapsedMs": 1363,
+      "offlineElapsedMs": 1355,
       "date": "2026-12-03",
       "time": "00:08:43",
       "total": 579,
@@ -937,7 +937,7 @@
     {
       "name": "actual IndexedDB complete snapshot roundtrip and cancellation protection",
       "status": "passed",
-      "offlineElapsedMs": 172,
+      "offlineElapsedMs": 165,
       "cacheSchema": 1,
       "rows": 3350,
       "cancelledWritePreservedSnapshot": true,
@@ -946,7 +946,7 @@
     {
       "name": "actual Library mount local restore, player/tribe views, filters, own marks and cancelled refresh",
       "status": "passed",
-      "offlineElapsedMs": 705,
+      "offlineElapsedMs": 665,
       "restoredCancellationReason": true,
       "restoredRows": 3350,
       "sortedAcrossPages": true,
@@ -988,7 +988,7 @@
     "Virtual pacing excludes wall-clock network time; offline process elapsed/CPU measurements are separate."
   ],
   "version": "0.14.26",
-  "sourceCommit": "1e53d5a348f97ea2e98df0f12b0eb847736de77a",
+  "sourceCommit": "dfce7b3058d821651f155e8e9bd9d523b601d8d4",
   "guidelines": {
     "status": "recorded separately; not assessed by this offline tool",
     "observedOn": "2026-12-03",
@@ -999,9 +999,9 @@
   "realNetworkAttempts": 0,
   "status": "passed",
   "measurements": {
-    "offlineProcessElapsedMs": 59183,
-    "offlineCpuUserMs": 21137,
-    "offlineCpuSystemMs": 659,
+    "offlineProcessElapsedMs": 59328,
+    "offlineCpuUserMs": 21174,
+    "offlineCpuSystemMs": 603,
     "childCpuIncluded": false,
     "note": "Process elapsed includes jsdom parsing, IndexedDB/UI and existing test child; CPU covers this process only. Virtual pacing is recorded separately in ranking case."
   }

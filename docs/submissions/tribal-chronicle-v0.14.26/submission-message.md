@@ -4,10 +4,10 @@ I’m Simple Geb, the author of Tribal Chronicle. Please review this standalone 
 
 | File identity | Value |
 | --- | --- |
-| Source commit | `1e53d5a348f97ea2e98df0f12b0eb847736de77a` |
+| Source commit | `dfce7b3058d821651f155e8e9bd9d523b601d8d4` |
 | File in Git | `scripts/library/combined-records.js` |
 | File in ZIP | `combined-records.js` |
-| SHA-256 | `490a9a621659ef8c449b83aee1c51e017dac953206d2165a3f3c0d53e801e5f8` |
+| SHA-256 | `00551833b070a9aa9929bc0f91781f91a6e99e987e09670c5cb5fefa6c088aff` |
 
 This read-only script ranks players by the sum of their best single-day scavenging and resource-plunder records. The dates may differ. The tribe Records table sums listed contributors. The new Performance table ranks tribes by points from the public roster, including affiliated players absent from the resource ranking. Players can inspect record dates, compare saved readings, view personal Today scores and filter by player, tribe, continent or distance. Village counts, points and opponents defeated do not affect the combined ranking. No Premium dependency is intended.
 

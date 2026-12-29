@@ -4,10 +4,10 @@
   "author": "Simple Geb",
   "version": "0.14.26",
   "status": "unapproved_review_candidate",
-  "sourceCommit": "1e53d5a348f97ea2e98df0f12b0eb847736de77a",
+  "sourceCommit": "dfce7b3058d821651f155e8e9bd9d523b601d8d4",
   "artifact": {
     "path": "scripts/library/combined-records.js",
-    "sha256": "490a9a621659ef8c449b83aee1c51e017dac953206d2165a3f3c0d53e801e5f8"
+    "sha256": "00551833b070a9aa9929bc0f91781f91a6e99e987e09670c5cb5fefa6c088aff"
   },
   "requestProfile": {
     "defaultStartIntervalMs": 300,
