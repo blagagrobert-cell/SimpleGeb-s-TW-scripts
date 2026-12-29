@@ -350,7 +350,14 @@ for(const [name,edition] of [['Development',development],['Library',library]]){
 
  test(name+' rejects a persistent terminal rank gap after just one recheck',async t=>{
   const s=fixture(t,edition,offset=>offset===3?{ids:[4,6],ranks:[4,6],next:null}:undefined);
-  await assert.rejects(s.load({allowPartial:true}),strictFailure);
+  await assert.rejects(s.load({allowPartial:true}),error=>{
+   assert.equal(error.code,'INCOMPLETE_RANKING');
+   assert.match(error.message,/ranking position gap/i);
+   assert.equal(error.partial.complete,false);
+   assert.deepEqual(error.partial.rows.map(row=>row.id),['1','2','3']);
+   assert.equal(error.partial.gaps[0].offset,3);
+   return true;
+  });
   assert.deepEqual(s.offsets,[0,3,3]);
  });
 
@@ -635,6 +642,18 @@ test('a full interior replacement with unknown original positions cannot prove t
  assert.deepEqual(s.offsets,[0,3,6,3]);
 });
 
+function isolatedShortPage(error){
+ assert.equal(error.code,'INCOMPLETE_RANKING');
+ const p=error.partial;
+ assert.equal(p.complete,false);
+ assert.equal(p.completedSources.scavenge,false);
+ assert.equal(p.completedSources.loot_res,true);
+ assert.equal(p.totalPages,null);
+ assert.deepEqual(p.gaps.map(gap=>[gap.type,gap.offset,gap.reason]),[['scavenge',9,'incomplete']]);
+ assert.deepEqual(p.rows.map(row=>Number(row.id)),[1,2,3,4,5,6,7,8,9]);
+ return true;
+}
+
 for(const [problem,second] of [
  ['a different ID at a shared position',{ids:[11,99],ranks:[11,12]}],
  ['a player at two positions',{ids:[10,12],ranks:[11,12]}],
@@ -646,13 +665,43 @@ for(const [problem,second] of [
  ['unknown positions',{ids:[11,12],unknown:true}],
  ['no common record',{ids:[11],ranks:[11]}]
 ]){
- test('two short readings with '+problem+' cannot produce a ranking or partial result',async t=>{
+ test('two short readings with '+problem+' expose only earlier verified rows',async t=>{
   const s=fixture(t,library,(offset,visit)=>{
    if(offset===9)return visit===1?{ids:[10,12],ranks:[10,12]}:second;
   });
-  await assert.rejects(s.load({allowPartial:true}),strictFailure);
+  await assert.rejects(s.load({allowPartial:true}),isolatedShortPage);
   assert.equal(s.visits(9),2);
  });
+}
+
+for(const [name,edition] of [['Development',development],['Library',library]]){
+ for(const problem of ['tie before the short page','score changes during recheck']){
+  test(name+' isolates an uncertain village ranking after a scavenging gap and a '+problem,async t=>{
+   const villages=[];
+   const s=fixture(t,edition,offset=>offset===3?{ids:[4,5]}:undefined,(type,offset)=>{
+    if(type!=='loot_vil')return;
+    villages.push(offset);
+    if(offset===3&&problem.startsWith('tie'))return {ranks:[4,5,5],scores:[996,995,995]};
+    if(offset===6)return {ids:[7,8],scores:[993,problem.startsWith('score')&&villages.filter(o=>o===6).length>1?991:992]};
+   });
+   await assert.rejects(s.load({includeVillages:true,allowPartial:true,concurrency:1}),error=>{
+    assert.equal(error.code,'INCOMPLETE_RANKING');
+    const p=error.partial;
+    assert.deepEqual(p.completedSources,{scavenge:false,loot_res:true,loot_vil:false});
+    assert.deepEqual(p.gaps.map(gap=>[gap.type,gap.offset]),[['scavenge',3],['loot_vil',6]]);
+    assert.equal(p.totalPages,null);
+    assert.equal(p.rows.length,15);
+    const tail=p.rows.find(row=>row.id==='15');
+    assert.equal(tail.villages,null);
+    assert.equal(tail.total,1970);
+    assert.equal(tail.pending.total,false);
+    assert.equal(p.rows.filter(row=>row.villages!==null).length,6);
+    return true;
+   });
+   assert.deepEqual(villages,[0,3,6,9,6]);
+   assert.equal(s.starts.length,16);
+  });
+ }
 }
 
 test('reconstruction needs the next source rank immediately after the page',async t=>{
@@ -660,7 +709,7 @@ test('reconstruction needs the next source rank immediately after the page',asyn
   if(offset===9)return visit===1?{ids:[10,12],ranks:[10,12]}:{ids:[11,12],ranks:[11,12]};
   if(offset===12)return {ranks:[12,14,15]};
  });
- await assert.rejects(s.load({allowPartial:true}),strictFailure);
+ await assert.rejects(s.load({allowPartial:true}),isolatedShortPage);
 });
 
 // The short page is at offset 75, followed by two more occupied pages.

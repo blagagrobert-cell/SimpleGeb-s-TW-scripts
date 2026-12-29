@@ -57,6 +57,62 @@ function mechanicalNext(page,offset){
 
 const incomplete=error=>error.code==='INCOMPLETE_RANKING';
 for(const [name,edition] of [['Development',development],['Library',library]]){
+    for(const boundary of [25,50]){
+        test(name+' rechecks a score inversion at '+boundary+' without changing IDs or reading Today twice',async t=>{
+            const before=roster(boundary+25),after=roster(boundary+25);
+            after[boundary-1].score+=8;
+            after[boundary].score+=15;
+            const s=fixture(t,edition,{before,after,boundary});
+            const rows=await s.load({onPreview:p=>assert.equal(p.complete,false)});
+            assert.deepEqual(rows.map(row=>[row.id,row.scavenge]),after.map(row=>[String(row.id),row.score]));
+            assert.deepEqual(s.offsets,boundary===25?[0,25,0]:[0,25,50,25]);
+            assert.deepEqual(s.first,[1]);
+            assert.ok(s.starts.slice(1).every((time,i)=>time-s.starts[i]>=300));
+        });
+    }
+    for(const [problem,change] of [
+        ['still inverted',page=>{page.rows[24].score-=8;}],
+        ['changed player',page=>{page.rows[1].id=180;}],
+        ['changed navigation',page=>{page.next=null;}],
+        ['changed rank',page=>{page.rows[2].rank=27;}],
+        ['score went backwards',page=>{page.rows[2].score--;}],
+        ['new inversion above',page=>{page.rows[0].score=9999;}]
+    ]){
+        test(name+' rejects a disputed score boundary when the preceding page has '+problem,async t=>{
+            const before=roster(75),after=roster(75);
+            after[49].score+=8;
+            after[50].score+=15;
+            const s=fixture(t,edition,{before,after,loot:[{id:50,score:123}],edit(page,offset,visit){
+                if(offset===25&&visit===2)change(page);
+            }});
+            await assert.rejects(s.load(),error=>{
+                assert.equal(error.code,'INCOMPLETE_RANKING');
+                const p=error.partial;
+                assert.equal(p.completedSources.scavenge,false);
+                assert.equal(p.completedSources.loot_res,true);
+                assert.equal(p.rows.find(row=>row.id==='50').scavenge,null);
+                assert.equal(p.rows.find(row=>row.id==='50').total,123);
+                assert.equal(p.rows.filter(row=>row.scavenge!==null).length,25);
+                assert.match(p.gaps[0].detail,/score/i);
+                return true;
+            });
+            assert.deepEqual(s.offsets,[0,25,50,25]);
+        });
+    }
+    test(name+' never rereads the same preceding page twice for a score inversion',async t=>{
+        const before=roster(50),after=roster(50);
+        after[24].score+=8;after[25].score+=15;
+        const s=fixture(t,edition,{before,after,boundary:25,loot:[{id:25,score:200}],edit(page,offset,visit){
+            if(offset===0&&visit===1)page.rows.pop();
+        }});
+        await assert.rejects(s.load(),error=>{
+            assert.equal(error.partial?.gaps[0].reason,'budget');
+            assert.equal(error.partial.rows[0].scavenge,null);
+            return true;
+        });
+        assert.deepEqual(s.offsets,[0,0,25]);
+    });
+
     for(const [scenario,count,id,rank,boundary,expected,edit] of [
         ['a promotion into the first page',50,43,8,25,[0,25,0]],
         ['a newcomer on an interior page',76,77,39,50,[0,25,50,25,75]],

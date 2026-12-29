@@ -12,7 +12,8 @@ function server(data,{size=2,work=120}={}) {
  return {calls,clock:()=>time,wait:ms=>{time+=ms;},fetch:async(url)=>{const u=new URL(url),type=u.searchParams.get('type'),offset=Number(u.searchParams.get('offset'));calls.push(`${type}:${offset}`);time+=work;return {ok:true,url,text:async()=>page(type,offset,data[type]||[],size)};}};
 }
 const parseHTML=html=>new JSDOM(html).window.document;
-const data={scavenge:[['1',100],['2',0],['3',80],['4',70]],loot_res:[['3',30],['4',20],['1',10]],loot_vil:[['9',99],['1',5],['2',2]]};
+// Keep a real zero in the first preview without an impossible increase on page two.
+const data={scavenge:[['1',100],['2',0],['3',0],['4',0]],loot_res:[['3',30],['4',20],['1',10]],loot_vil:[['9',99],['1',5],['2',2]]};
 test('preview seeds all first pages before continuing, marks unknown components, and preserves definitive results without extra requests',async()=>{
  const s=server(data),previews=[];let callsAtFirst;
  const result=await loadRankings({url:base,fetch:s.fetch,parseHTML,clock:s.clock,wait:s.wait,onPreview:snapshot=>{if(!previews.length)callsAtFirst=s.calls.slice();previews.push(snapshot);}});

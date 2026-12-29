@@ -24,3 +24,21 @@
             return row.id===fresh.id&&row.score===fresh.score&&row.date===fresh.date;
         });
     }
+
+    // A best score can rise between page reads without moving any player.
+    // The preceding page must still describe the same positions and IDs.
+    function verifiedScoreBoundary(before,fresh,current,previous){
+        if(!before.next||before.next!==fresh.next||before.rows.length!==fresh.rows.length)return false;
+        for(const [i,row] of fresh.rows.entries()){
+            const prior=before.rows[i];
+            if(row.id!==prior.id||row.sourceRank!==prior.sourceRank||row.score<prior.score)return false;
+        }
+        for(const page of [fresh,current]){
+            for(const row of page.rows){
+                if(row.sourceRank==null||previous&&(row.score>previous.score||
+                    row.sourceRank===previous.sourceRank&&row.score!==previous.score))return false;
+                previous=row;
+            }
+        }
+        return true;
+    }

@@ -1,3 +1,27 @@
+    // Dense ties can hide a later missing row from absolute position checks.
+    // Competition ranks may jump by the size of the preceding tied group.
+    // Look back across the boundary only as far as a jump needs to explain.
+    function unexplainedRankJump(rows,priorRows=[]){
+        for(const [i,row] of rows.entries()){
+            const rank=row.sourceRank;
+            if(rank==null)continue;
+            const previous=i?rows[i-1]:priorRows.at(-1);
+            if(!previous){
+                if(rank>1)return true;
+                continue;
+            }
+            if(previous.sourceRank==null||rank<=previous.sourceRank+1)continue;
+            const jump=rank-previous.sourceRank;
+            for(let back=2;back<=jump;back++){
+                const tied=back<=i?rows[i-back]:priorRows.at(i-back);
+                if(!tied)return true;
+                if(tied.sourceRank==null)break; // Unknown positions cannot disprove a tie.
+                if(tied.sourceRank!==previous.sourceRank)return true;
+            }
+        }
+        return false;
+    }
+
     function followsMissingRank({type,pageSize,gaps},offset,previous){
         return previous?.sourceRank===offset-1&&gaps.some(gap=>
             gap.type===type&&gap.offset===offset-pageSize&&gap.missing===1&&gap.rank===offset);

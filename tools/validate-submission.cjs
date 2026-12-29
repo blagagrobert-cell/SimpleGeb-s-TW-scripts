@@ -566,6 +566,102 @@ async function main(){
   return {pages:partial.totalPages,verificationAttempts:3,omittedOffset:125,restoredPlayers:restored.rows.length,
    incompleteTotals:27,historyEntries:0,minStartSpacingMs:minimumSpacing(starts)};
  });
+ await check('Library detects missing ranks after dense ties and corrects inverted boundary scores',async()=>{
+  const results=[];
+  for(const scenario of ['dense gap','inversion','unresolved inversion']){
+   const sim=scheduler(),offsets=[],starts=[];
+   const job=source.loadRankings({url:base,allowPartial:true,includeVillages:false,
+    clock:sim.clock,wait:sim.wait,parseHTML,fetch:async url=>{
+     const params=new URL(url).searchParams,type=params.get('type'),offset=Number(params.get('offset'));
+     starts.push(sim.clock());
+     const standings=Array.from({length:50},(_,i)=>({id:i+1,score:9990-10*i,rank:i+1}));
+     if(type==='scavenge'){
+      const reread=offsets.includes(offset);
+      offsets.push(offset);
+      if(scenario==='dense gap'){
+       standings[8].score=standings[7].score;
+       for(const entry of standings.slice(8))entry.rank--;
+       if(offset===25&&!reread)standings.splice(35,1);
+      }else{
+       if(reread&&scenario==='inversion')standings[24].score=9758;
+       standings[25].score=9755;
+      }
+     }
+     const html=smallRanking(type,offset,Math.min(25,standings.length-offset),offset===0?25:null,null,standings);
+     return {ok:true,status:200,url,text:async()=>html};
+    }});
+   if(scenario==='unresolved inversion'){
+    await assert.rejects(sim.drive(job),error=>{
+     assert.equal(error.code,'INCOMPLETE_RANKING');
+     assert.equal(error.partial.rows.length,50);
+     assert.ok(error.partial.rows.every(row=>row.scavenge===null&&row.pending.total));
+     return true;
+    });
+   }else{
+    const rows=await sim.drive(job);
+    assert.equal(rows.length,50);
+    const scores=new Map(rows.map(row=>[row.id,row.scavenge]));
+    if(scenario==='dense gap')assert.equal(scores.get('36'),9640);
+    else assert.deepEqual([scores.get('25'),scores.get('26')],[9758,9755]);
+   }
+   assert.deepEqual(offsets,scenario==='dense gap'?[0,25,25]:[0,25,0]);
+   assert.ok(minimumSpacing(starts)>=intervalMs);
+   results.push({scenario,offsets,verificationAttempts:1,minStartSpacingMs:minimumSpacing(starts)});
+  }
+  return {results};
+ });
+ await check('Library isolates an uncertain village page and retains the partial after a throttled retry',async()=>{
+  const sim=scheduler(),starts=[],requests=[];
+  let partial;
+  await assert.rejects(sim.drive(source.loadRankings({url:base,includeVillages:true,allowPartial:true,
+   clock:sim.clock,wait:sim.wait,parseHTML,fetch:async url=>{
+    const params=new URL(url).searchParams,type=params.get('type'),offset=Number(params.get('offset'));
+    const standings=Array.from({length:100},(_,i)=>({id:i+1,rank:i+1,score:999-i}));
+    const villages=type==='loot_vil';
+    if(villages)Object.assign(standings[49],{score:951,rank:49});
+    starts.push(sim.clock());requests.push(type+':'+offset);
+    const count=villages&&offset===50?24:25;
+    const html=smallRanking(type,offset,count,offset<75?offset+25:null,null,standings);
+    return {ok:true,status:200,url,text:async()=>html};
+   }})),error=>{
+    assert.equal(error.code,'INCOMPLETE_RANKING');
+    partial=error.partial;
+    return true;
+   });
+  assert.deepEqual(partial.completedSources,{scavenge:true,loot_res:true,loot_vil:false});
+  assert.equal(partial.gaps[0].offset,50);
+  assert.equal(partial.rows.filter(row=>row.villages===null).length,50);
+  assert.equal(partial.rows.filter(row=>!row.pending.total).length,100);
+  assert.equal(requests.length,13);
+  assert.ok(minimumSpacing(starts)>=intervalMs);
+  const {window:w}=new JSDOM('<div id="content_value"></div>',{url:base});
+  w.indexedDB=new IDBFactory();w.confirm=()=>true;w.game_data={player:{id:1}};
+  const find=selector=>w.document.querySelector(selector);
+  try{
+   const cache=source.createRankingCache(w),gate=source.createWorldRefreshGate(w);
+   const loadedAt=Date.now()-7200000;
+   assert.equal(await cache.writePartial(base,{...partial,loadedAt}),true);
+   let fetches=0;
+   w.fetch=async url=>{
+    fetches++;
+    return {ok:false,status:429,headers:new Headers({'Retry-After':'120'}),url};
+   };
+   source.mount(w,cache);
+   const load=find('[data-action=load]');
+   await until(()=>!load.disabled&&find('[data-role=ranking-table]'));
+   const prior=find('[data-role=ranking-table]').textContent;
+   assert.equal(fetches,0);
+   await load.onclick();
+   assert.equal(fetches,1);
+   assert.equal(find('[data-role=ranking-table]').textContent,prior);
+   assert.match(find('[data-role=status-copy] [role=status]').textContent,/previous partial/i);
+   assert.equal((await cache.readPartial(base)).loadedAt,loadedAt);
+   assert.equal(await cache.read(base),null);
+   assert.ok((await gate.read()).nextAllowedAt>Date.now());
+   return {players:100,verifiedVillages:50,verificationAttempts:1,priorPartialVisible:true,
+    requestsAfterThrottle:fetches-1,minStartSpacingMs:minimumSpacing(starts)};
+  }finally{find('[data-action=close]')?.click();w.close();}
+ });
  await check('Library verifies a missing member of a tied final Villages group',async()=>{
   const sim=scheduler(),starts=[],offsets=[];
   const standings=Array.from({length:75},(_,i)=>{

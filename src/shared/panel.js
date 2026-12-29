@@ -566,6 +566,7 @@
         saveHelp.append(' Save locally before closing. No new requests.');
         // A separate local result can be reopened without changing the roster
         // used by Quick, comparisons or local history.
+        const unsavedPartials=new Map();
         let partialResult=null;
         const partialBar=add('div',undefined,statusCopy);
         partialBar.dataset.role='partial-ranking';
@@ -1252,6 +1253,7 @@
         const install=prepared=>{
             model=prepared;distanceOrder=null;
             if(model.complete){
+                if(model.loadedAt>=unsavedPartials.get(model.includeVillages)?.loadedAt)unsavedPartials.delete(model.includeVillages);
                 if(partialResult&&model.loadedAt>=partialResult.loadedAt&&model.includeVillages===partialResult.includeVillages)setPartial(null);
                 const target=pendingSave?.source;
                 if(target?.includeVillages===model.includeVillages&&
@@ -1568,7 +1570,30 @@
             const todayToken=++todayEpoch,todayValues=new Map();let todayFailed=false;setToday('loading');
             controller=new AbortController();const runController=controller,startedAt=window.performance.now();updateActions();updateSnapshotInfo();
             const elapsed=()=>formatDuration(window.performance.now()-startedAt);let progressText=refreshing?'Refreshing rankings; displaying the previous complete snapshot.':'Starting ranking load.';
-            const active=()=>panel.isConnected&&epoch===runEpoch&&controller===runController&&!runController.signal.aborted;
+            const ownsPanel=()=>panel.isConnected&&epoch===runEpoch&&controller===runController;
+            const active=()=>ownsPanel()&&!runController.signal.aborted;
+            // Keep the previous verified result separate from live previews.
+            // A retry can stop before it produces a replacement.
+            let priorPartial=null;
+            const stopped=(error,discardPreview=false)=>{
+                refreshReport.finish(error);
+                if(!ownsPanel())return;
+                if(!lastComplete&&priorPartial){
+                    setPartial(priorPartial);
+                    displayPartial();
+                }else if(!lastComplete&&discardPreview){
+                    model=null;distanceOrder=null;
+                    diagnostics.show(null);render();
+                }else if(model&&!model.complete)model.stopped=true;
+                updateSnapshotInfo();
+                const retained=lastComplete?' Previous complete snapshot remains displayed.':
+                    model?.partial?' Previous partial results remain displayed.':
+                    model?' Incomplete preview remains displayed. No complete snapshot was saved.':'';
+                const reason=runController.signal.aborted?`Cancelled after ${elapsed()}.`:
+                    discardPreview?'No verified rows remain after checking the ranking. No ranking was saved.':
+                    `No ranking produced after ${elapsed()}. ${error.message}`;
+                status.textContent=reason+retained;
+            };
             const updateStatus=()=>{if(active())status.textContent=`${progressText} Elapsed: ${elapsed()}.`;};
             clearTicker();ticker=window.setInterval(updateStatus,1000);updateStatus();
             try {
@@ -1591,7 +1616,10 @@
                     refreshing=Boolean(lastComplete);
                     await claimWorldRefresh(signal,'full');
                 }
-                if(!lastComplete){setPartial(null);model=null;render();snapshotInfo.hidden=true;}
+                if(!lastComplete){
+                    priorPartial=partialResult;
+                    setPartial(null);model=null;render();snapshotInfo.hidden=true;
+                }
                 const previousRows=lastComplete?.includeVillages===runIncludeVillages?lastComplete.fullRows:undefined;
                 const options={url,allowPartial:true,previousRows,previousResources,includeVillages:runIncludeVillages,delay:requestDelay,concurrency:requestMaximum,fetch:sharedFetch,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,onFirstPage:({type,document:sourceDocument})=>{
                     if(!active()||todayEpoch!==todayToken||todayFailed||!TYPES.includes(type)||!checkTodayContext())return;
@@ -1679,16 +1707,23 @@
                         let saved=false;
                         try{saved=await cache.writePartial?.(currentURL,partial,{signal:runController.signal});}
                         catch{/* Keep the verified rows available in this panel. */}
-                        if(!active())return;
-                        setPartial({...partial,saved});
+                        if(!ownsPanel())return;
+                        // Cancel can race the IndexedDB commit. Only a committed
+                        // result may replace the old one after cancellation.
+                        if(runController.signal.aborted&&!saved)return stopped(error,true);
+                        const result={...partial,saved};
+                        if(saved)unsavedPartials.delete(runIncludeVillages);
+                        else unsavedPartials.set(runIncludeVillages,result);
+                        setPartial(result);
                         if(!lastComplete)displayPartial();
+                        if(runController.signal.aborted){
+                            updateSnapshotInfo();
+                            status.textContent='Cancelled after saving partial results.';
+                            return;
+                        }
                     }else if(error.unverified&&!lastComplete){
                         // The boundary check discarded every row in the live preview.
-                        model=null;distanceOrder=null;
-                        diagnostics.show(null);updateSnapshotInfo();render();
-                        refreshReport.finish(error);
-                        status.textContent='No verified rows remain after checking the ranking. No ranking was saved.';
-                        return;
+                        return stopped(error,true);
                     }
                     updateSnapshotInfo();
                     if(quickReady()&&!serverPause.blocked()&&checkTodayContext()){
@@ -1701,8 +1736,7 @@
                         return;
                     }
                 }
-                refreshReport.finish(error);
-                if(panel.isConnected&&epoch===runEpoch){if(model&&!model.complete)model.stopped=true;updateSnapshotInfo();const retained=lastComplete?' Previous complete snapshot remains displayed.':model?' Incomplete preview remains displayed; no complete snapshot was saved.':' No ranking produced.';status.textContent=runController.signal.aborted?`Cancelled after ${elapsed()}.${retained}`:`No ranking produced after ${elapsed()}: ${error.message}.${retained}`;}
+                stopped(error);
             } finally {
                 clearTicker();
                 if(collection)await leaveCollection();
@@ -1775,7 +1809,7 @@
                 if(!current())return;
                 // A failed partial read cannot block a Full or change the hourly gate.
                 const readPartial=async mode=>{
-                    const local=partialResult?.includeVillages===mode?partialResult:null;
+                    const local=partialResult?.includeVillages===mode?partialResult:unsavedPartials.get(mode)??null;
                     try{
                         const stored=await cache.readPartial?.(currentURL,{includeVillages:mode,signal:owner?.signal});
                         if(stored&&(!local||stored.loadedAt>local.loadedAt))return {...stored,saved:true};
@@ -1983,7 +2017,7 @@
         let disposed=false;
         const dispose=()=>{
             if(disposed)return;
-            disposed=true;pendingSave=null;partialResult=null;saveController?.abort();epoch++;todayEpoch++;
+            disposed=true;pendingSave=null;partialResult=null;unsavedPartials.clear();saveController?.abort();epoch++;todayEpoch++;
             playerDetails.close();playerTools.dispose();tribeView.invalidate();daily.dispose();columns.close();dates.hide();stop();
             if(worldTimer!==null)window.clearTimeout(worldTimer);
             worldTimer=null;cancelRadius();tabs.close();serverPause.close();refreshReport.close();tableFit.close();stopToday?.();

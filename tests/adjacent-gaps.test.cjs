@@ -79,7 +79,10 @@ test('a tie at #49 alone does not establish a missing #50',async t=>{
  await assert.rejects(s.load(),error=>{
   assert.equal(error.code,'INCOMPLETE_RANKING');
   assert.match(error.message,/Neighbouring positions/);
-  assert.equal(error.partial,undefined);
+  assert.equal(error.partial.complete,false);
+  assert.equal(error.partial.gaps[0].offset,50);
+  assert.equal(error.partial.rows.filter(row=>row.scavenge!==null).length,50);
+  assert.equal(error.partial.rows.find(row=>row.id==='75').scavenge,null);
   return true;
  });
  assert.deepEqual(s.offsets,[0,25,50,75,50]);

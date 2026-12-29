@@ -124,6 +124,7 @@
             const worker=async()=>{
                 while(index<states.length) {
                     const state=states[index++];
+                    if(state.stopped)continue;
                     try {aborted(runSignal);await work(state);}
                     catch(error) {
                         // Only an explicit category-local integrity stop may
@@ -134,6 +135,7 @@
                         if(allowPartial&&!runSignal.aborted&&cooldownUntil<=clock()&&
                             error?.code==='INCOMPLETE_RANKING'&&error.unverified?.type===state.type){
                             if(!state.pages)state.previewRows.clear();
+                            state.stopped=true;
                             state.gaps.push(error.unverified);
                             localStop??=error;
                             continue;
@@ -144,7 +146,6 @@
             };
             await Promise.allSettled(Array.from({length:Math.min(limit,states.length)},()=>worker()));
             if(failure) throw failure;
-            if(localStop)throw localStop;
         }
         // A worker waits for the current page before requesting its native
         // successor. Only transport retries and the bounded recheck repeat reads.
@@ -243,11 +244,17 @@
                     // Verify the same IDs and positions before preview or Today.
                     if(!parsed.next&&parsed.rows.at(-1)?.sourceRank===parsed.rows.length+1)state.pageSize++;
                     const needsRecheck=parsed.empty?parsed.followingOffset!=null:
-                        parsed.rows.length<state.pageSize||!verification&&!parsed.next&&possibleMissingAtEnd(state,parsed.rows);
+                        parsed.rows.length<state.pageSize||!verification&&!parsed.next&&
+                            (unexplainedRankJump(parsed.rows)||possibleMissingAtEnd(state,parsed.rows));
                     if(needsRecheck){
                         if(verification)throw incompleteRanking('Incomplete ranking [category='+state.type+'; short first page on recheck].');
                         return recheck(state,0,{original:parsed});
                     }
+                }
+                // A dense tie can hide a hole even in a single-page ranking.
+                // Keep a disputed recheck out of the first preview and Today.
+                if(!parsed.next&&unexplainedRankJump(parsed.rows)){
+                    throw partialStop(state,0,'Ranking position gap on the first page after verification.');
                 }
                 if((!parsed.ordinal||parsed.actualOffset===0)&&typeof onFirstPage==='function'){
                     try{onFirstPage({type:state.type,document});}
@@ -387,7 +394,7 @@
                 return end;
             }
             state.successor=successor;
-            const incomplete=reason=>unconfirmedPage(state,offset,shortPageMessage(state,offset,original.rows.length,nextOffset)+reason);
+            const problem=reason=>shortPageMessage(state,offset,original.rows.length,nextOffset)+reason;
             if(allowPartial&&!remainingChecks&&!state.rechecked.has(offset)){
                 if(!canSkipShortPage(state,offset,original,nextOffset,previous,successor)){
                     throw partialStop(state,offset,shortPageMessage(state,offset,original.rows.length,nextOffset)+
@@ -402,13 +409,17 @@
             // Spend at most one extra attempt on this page. Do not append
             // either version to the result until the whole page is accounted for.
             const fresh=await recheck(state,offset);
-            if(fresh.next!==original.next)throw incomplete('The next page changed on recheck');
+            if(fresh.next!==original.next)throw unconfirmedPage(state,offset,problem('The next page changed on recheck'));
             if(fresh.rows.length===state.pageSize){
                 // The successor predates this replacement. A new entrant can
                 // displace a player onto it without duplicating any observed ID.
-                if(!confirmedReplacement(original,fresh,true))throw incomplete('The recheck could not confirm the same players and positions');
+                if(!confirmedReplacement(original,fresh,true))throw unconfirmedPage(state,offset,problem('The recheck could not confirm the same players and positions'));
                 return fresh;
             }
+            // Both readings stayed short. Neither page nor its lookahead has
+            // been staged. An unresolved tie or disagreement is local to this
+            // ranking even if this is its first recheck of the collection.
+            const incomplete=reason=>partialStop(state,offset,problem(reason));
             const following=successor.rows[0];
             const sameRecord=(a,b)=>a.id===b.id&&a.sourceRank===b.sourceRank&&a.score===b.score&&a.date===b.date&&
                 a.name===b.name&&a.tribe?.id===b.tribe?.id&&a.tribe?.name===b.tribe?.name;
@@ -445,6 +456,19 @@
             const ordered=[previous,...rows,following];
             if(ordered.some((row,i)=>i>0&&row.score>=ordered[i-1].score))throw incomplete('Scores are tied or out of order');
             return {...original,rows,ordinal:true,actualOffset:offset};
+        }
+        async function repairScoreBoundary(state,offset,rows,before,current){
+            const start=offset-state.pageSize;
+            const conflict=()=>partialStop(state,offset,'Scores are out of order across offsets '+start+' and '+offset+'.');
+            // Neither side of the inversion can be exposed until verified.
+            // Reuse the same allowance and skip Today when rereading offset 0.
+            for(const row of before.rows)state.previewRows.delete(row.id);
+            if(before.rows.length!==state.pageSize||start<0)throw conflict();
+            const fresh=await recheck(state,start,{movement:true});
+            const prefix=rows.length-before.rows.length;
+            if(!verifiedScoreBoundary(before,fresh,current,rows[prefix-1]))throw conflict();
+            rows.length=prefix;
+            appendPage(state,rows,fresh);
         }
         async function repairMovement(state,offset,rows,before,current){
             const start=offset-state.pageSize;
@@ -526,10 +550,11 @@
                     const linkedEmpty=parsed.empty&&parsed.followingOffset===offset+state.pageSize;
                     // Growth can hide a missing row from the count check. Ties
                     // may trail the row position but cannot legitimately exceed it.
-                    const suspectEnd=offset>0&&!emptySuccessor&&!state.rechecked.has(offset)&&parsed.rows.length<state.pageSize&&
-                        (linkedEmpty||offset+parsed.rows.length<previousCount||
+                    const suspectEnd=offset>0&&!emptySuccessor&&!state.rechecked.has(offset)&&
+                        (parsed.rows.length<state.pageSize&&(linkedEmpty||offset+parsed.rows.length<previousCount||
                          parsed.rows.some((row,i)=>row.sourceRank!==null&&row.sourceRank>offset+i+1)||
-                         possibleMissingAtEnd(state,parsed.rows,rows.at(-1)));
+                         possibleMissingAtEnd(state,parsed.rows,rows.at(-1)))||
+                         !state.gaps.length&&unexplainedRankJump(parsed.rows,rows));
                     let boundaryChecked=false;
                     if(parsed.next){
                         if(state.pages+1>=MAX_PAGES_PER_CATEGORY)throw new Error('Excessive ranking pages.');
@@ -545,6 +570,12 @@
                         }
                         parsed=await recheckEnd(state,offset,parsed);
                     }
+                    // The short-page path already accounts for known holes.
+                    // A rank jump beyond a preceding tie is still evidence of
+                    // missing records even when all ranks fit the row counts.
+                    if(!state.gaps.length&&unexplainedRankJump(parsed.rows,rows)){
+                        throw partialStop(state,offset,'Ranking position gap after checking neighbouring ranks.');
+                    }
                     // A dense ranking can trail the row index after a tie, even on a page of distinct ranks.
                     const previousRank=rows.at(-1)?.sourceRank,firstRank=parsed.rows[0]?.sourceRank;
                     const followsTie=previousRank!=null && firstRank!=null && !players.has(parsed.rows[0].id) &&
@@ -554,6 +585,9 @@
                     if(parsed.rows.some(row=>players.has(row.id)||state.omitted?.has(row.id))){
                         parsed=await repairMovement(state,offset,rows,before,parsed);
                         lastRank=rows.at(-1).sourceRank;
+                    }else if(previousRank!=null&&firstRank!=null&&firstRank>=previousRank&&
+                        parsed.rows[0].score>rows.at(-1).score){
+                        await repairScoreBoundary(state,offset,rows,before,parsed);
                     }
                     // Stage the entire page before exposing any row. Use its native
                     // offset, since earlier pages may each have a verified hole.
@@ -590,6 +624,7 @@
             });
             if(failure)throw failure;
             aborted(runSignal);
+            if(localStop)throw localStop;
             const gaps=states.flatMap(state=>state.gaps);
             checkCoverage(gaps.length>0);
             if(gaps.length){
