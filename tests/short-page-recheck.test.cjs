@@ -90,9 +90,15 @@ for(const [reason,replacement] of [
    if(!offset)return visit===1?{ids:[1,2]}:replacement;
    if(offset===3)return {ids:[4,5]};
   });
-  await assert.rejects(s.load({allowPartial:true}),error=>error.code==='INCOMPLETE_RANKING'&&!error.partial);
-  assert.equal(s.visits(0),2);
-  assert.ok(s.visits(3)<=1);
+  const first=[];
+  await assert.rejects(s.load({allowPartial:true,onFirstPage:({type})=>first.push(type)}),error=>{
+   assert.equal(error.code,'INCOMPLETE_RANKING');
+   assert.deepEqual(error.partial.rows.map(row=>[row.id,row.scavenge,row.loot]),[['1',null,999]]);
+   assert.equal(error.partial.gaps[0].offset,0);
+   return true;
+  });
+  assert.deepEqual(first,['loot_res']);
+  assert.deepEqual(s.offsets,[0,0]);
  });
 }
 for(const [name,edition,short] of [['Development',development,3],['Library',library,9]]){
@@ -472,7 +478,14 @@ for(const [name,edition] of [['Development',development],['Library',library]]){
  test(name+' never probes for a missing last row when the prior score exceeds the tail',async t=>{
   const prior=previousRows.map(row=>row.id==='75'?{...row,scavenge:980}:row);
   const s=fixture(t,edition,shortEnd,()=>({ids:[75],next:null}));
-  await assert.rejects(s.load({allowPartial:true,previousRows:prior}),strictFailure);
+  await assert.rejects(s.load({allowPartial:true,previousRows:prior}),error=>{
+   assert.equal(error.code,'INCOMPLETE_RANKING');
+   const p=error.partial,player=p.rows.find(row=>row.id==='75');
+   assert.equal(p.rows.length,75);
+   assert.deepEqual(p.gaps.map(gap=>[gap.reason,gap.offset]),[['coverage',null]]);
+   assert.deepEqual([player.scavenge,player.total,player.pending.total],[null,925,true]);
+   return true;
+  });
   assert.deepEqual(s.offsets,[0,25,50]);
  });
 }
@@ -538,7 +551,15 @@ for(const [name,edition] of [['Development',development],['Library',library]]){
    if(offset===25&&visit===1)ids.pop();
    return {ids,next:offset+25<roster.length?offset+25:null,scores:ids.map(id=>id===76?1921:2000-2*id)};
   },()=>({ids:[50],next:null}));
-  await assert.rejects(s.load({allowPartial:true,previousCounts:{scavenge:75}}),strictFailure);
+  await assert.rejects(s.load({allowPartial:true,previousCounts:{scavenge:75}}),error=>{
+   assert.equal(error.code,'INCOMPLETE_RANKING');
+   const p=error.partial,player=p.rows.find(row=>row.id==='50');
+   assert.equal(p.gaps[0].offset,25);
+   assert.equal(p.rows.length,26);
+   assert.ok(p.rows.every(r=>Number(r.id)<=25||r.id==='50'));
+   assert.deepEqual([player.scavenge,player.loot,player.pending.total],[null,950,true]);
+   return true;
+  });
   assert.deepEqual(s.offsets,[0,25,50,25]);
  });
 }
@@ -638,7 +659,12 @@ test('a shorter single page and an empty native successor still form a complete 
 
 test('a full interior replacement with unknown original positions cannot prove the cached successor',async t=>{
  const s=fixture(t,library,(offset,visit)=>offset===3&&visit===1?{ids:[4,5],unknown:true}:undefined);
- await assert.rejects(s.load({allowPartial:true}),strictFailure);
+ await assert.rejects(s.load({allowPartial:true}),error=>{
+  assert.equal(error.code,'INCOMPLETE_RANKING');
+  assert.equal(error.partial.gaps[0].offset,3);
+  assert.deepEqual(error.partial.rows.map(row=>row.id),['1','2','3']);
+  return true;
+ });
  assert.deepEqual(s.offsets,[0,3,6,3]);
 });
 
@@ -675,6 +701,37 @@ for(const [problem,second] of [
 }
 
 for(const [name,edition] of [['Development',development],['Library',library]]){
+ test(name+' isolates a 24/25 page restored after two players exchanged ranks',async t=>{
+  const villages=[];
+  const data=offset=>({ids:Array.from({length:25},(_,i)=>offset+i+1),next:offset<100?offset+25:null});
+  const s=fixture(t,edition,data,(type,offset)=>{
+   const page=data(offset);
+   if(type!=='loot_vil')return page;
+   const repeat=villages.includes(offset);
+   villages.push(offset);
+   if(offset===50){
+    if(!repeat)page.ids.pop();
+    else{
+     // Player 56 improves and overtakes player 55 during the recheck.
+     [page.ids[4],page.ids[5]]=[56,55];
+    }
+   }
+   page.scores=page.ids.map(id=>repeat&&id===56?1891:2000-2*id);
+   return page;
+  });
+  await assert.rejects(s.load({includeVillages:true,allowPartial:true}),error=>{
+   assert.equal(error.code,'INCOMPLETE_RANKING');
+   const p=error.partial;
+   assert.deepEqual(p.completedSources,{scavenge:true,loot_res:true,loot_vil:false});
+   assert.deepEqual(p.gaps.map(gap=>[gap.type,gap.offset]),[['loot_vil',50]]);
+   assert.equal(p.rows.length,125);
+   assert.ok(p.rows.every(r=>!r.pending.total&&r.total===2*(1000-Number(r.id))));
+   assert.ok(p.rows.every(r=>Number(r.id)<=50?r.villages===2000-2*Number(r.id):r.villages===null));
+   return true;
+  });
+  assert.deepEqual(villages,[0,25,50,75,50]);
+  assert.equal(s.starts.length,15);
+ });
  for(const problem of ['tie before the short page','score changes during recheck']){
   test(name+' isolates an uncertain village ranking after a scavenging gap and a '+problem,async t=>{
    const villages=[];

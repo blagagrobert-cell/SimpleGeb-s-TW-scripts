@@ -40,7 +40,59 @@ function fixture(t,edition,{count=50,missing=36,persistent=false,change}={}){
  return {load,offsets,first,roster};
 }
 
+function tie(rank,size,dense){
+ return rows=>{
+  for(const row of rows.slice(rank,rank+size-1))Object.assign(row,{rank,score:rows[rank-1].score});
+  if(dense)for(const row of rows.slice(rank+size-1))row.rank-=size-1;
+ };
+}
+
 for(const [name,edition] of [['Development',development],['Library',library]]){
+ // After three players share 31, the next rank can be 32 or 34. A
+ // missing dense #32 leaves a jump to #33 that neither system explains.
+ for(const [rank,size,count] of [[31,3,50],[24,3,40],[8,5,20]]){
+  test(name+' rechecks a missing dense rank immediately after '+size+' players share #'+rank,async t=>{
+   const missing=rank+size;
+   const s=fixture(t,edition,{count,missing,change:tie(rank,size,true)});
+   const rows=await s.load();
+   assert.deepEqual(s.offsets,count>25?[0,25,25]:[0,0]);
+   assert.equal(rows.length,count);
+   const player=rows.find(p=>p.id===String(missing));
+   assert.equal(player.scavenge,s.roster[missing-1].score);
+   assert.equal(player.total,player.scavenge+400);
+  });
+ }
+ test(name+' keeps a persistent 31,31,31,33 jump out of the completed ranking',async t=>{
+  const s=fixture(t,edition,{missing:34,change:tie(31,3,true),persistent:true});
+  await assert.rejects(s.load(),error=>{
+   assert.equal(error.code,'INCOMPLETE_RANKING');
+   const p=error.partial;
+   assert.equal(p.completedSources.scavenge,false);
+   assert.ok(p.gaps.some(g=>g.type==='scavenge'&&g.offset===25));
+   const player=p.rows.find(row=>row.id==='34');
+   assert.equal(player.scavenge,null);
+   assert.equal(player.pending.total,true);
+   assert.equal(player.total,400);
+   return true;
+  });
+  assert.deepEqual(s.offsets,[0,25,25]);
+ });
+ for(const [label,change] of [
+  ['31,31,31,34 competition ranks',tie(31,3,false)],
+  ['31,31,31,32 dense ranks',tie(31,3,true)],
+  ['a four-way competition tie across pages',tie(23,4,false)],
+  ['an unnumbered player within a tie across pages',rows=>{
+   tie(24,3,false)(rows);
+   rows[24].rank='?';
+  }]
+ ]){
+  test(name+' accepts '+label+' without a recheck',async t=>{
+   const s=fixture(t,edition,{count:40,missing:null,change});
+   assert.equal((await s.load()).length,40);
+   assert.deepEqual(s.offsets,[0,25]);
+  });
+ }
+
  for(const [count,missing] of [[50,26],[50,36],[20,15]]){
   test(name+' rechecks a missing player '+missing+' after a dense tie on first load',async t=>{
    const s=fixture(t,edition,{count,missing});

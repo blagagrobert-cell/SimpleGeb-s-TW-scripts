@@ -56,6 +56,60 @@ function mechanicalNext(page,offset){
 }
 
 const incomplete=error=>error.code==='INCOMPLETE_RANKING';
+
+// The dense tie is entirely before the disputed pair. Only the displayed
+// ranks lag the native positions. The promotion and page offsets are unchanged.
+function densePromotion(t,edition,edit,lag=1){
+    const players=roster(100);
+    for(let i=8;i<8+lag;i++)players[i].score=players[7].score;
+    function numbered(rows){
+        let rank=0;
+        return rows.map((row,i)=>{
+            if(row.score!==rows[i-1]?.score)rank++;
+            return {...row,rank};
+        });
+    }
+    const before=numbered(players),after=numbered(insert(players,63,40));
+    return {...fixture(t,edition,{before,after,edit}),after};
+}
+
+for(const [name,edition] of [['Development',development],['Library',library]]){
+    for(const lag of [1,2]){
+        test(name+' verifies a promotion after an earlier dense tie with rank lag '+lag,async t=>{
+            const s=densePromotion(t,edition,undefined,lag);
+            const rows=await s.load();
+            assert.deepEqual(s.offsets,[0,25,50,25,75]);
+            assert.deepEqual(rows.map(row=>[row.id,row.sourceRank,row.scavenge]),
+                s.after.map(row=>[String(row.id),row.rank,row.score]));
+            assert.ok(s.starts.slice(1).every((time,i)=>time-s.starts[i]>=300));
+        });
+    }
+    for(const [problem,change] of [
+        ['a different old player at the boundary',(page,offset)=>{if(offset===50)page.rows[0].id=49;}],
+        ['a repeated position instead of the next rank',(page,offset)=>{if(offset===50)for(const row of page.rows)row.rank--;}],
+        ['a false tie in the prefix',(page,offset)=>{if(offset===0)page.rows[8].score--;}]
+    ]){
+        test(name+' keeps the wrong-page guard after an earlier dense tie with '+problem,async t=>{
+            const s=densePromotion(t,edition,change);
+            await assert.rejects(s.load(),error=>incomplete(error)&&/different page position/i.test(error.message));
+            assert.deepEqual(s.offsets,[0,25,50]);
+        });
+    }
+    test(name+' rejects a changed retained score when verifying a promotion after an earlier dense tie',async t=>{
+        const s=densePromotion(t,edition,(page,offset,visit)=>{
+            if(offset===25&&visit===2)page.rows[4].score++;
+        });
+        await assert.rejects(s.load(),error=>{
+            assert.ok(incomplete(error));
+            assert.equal(error.partial?.gaps[0].reason,'movement');
+            assert.equal(error.partial.rows.length,25);
+            assert.ok(error.partial.rows.every(row=>+row.id<=25));
+            return true;
+        });
+        assert.deepEqual(s.offsets,[0,25,50,25]);
+    });
+}
+
 for(const [name,edition] of [['Development',development],['Library',library]]){
     for(const boundary of [25,50]){
         test(name+' rechecks a score inversion at '+boundary+' without changing IDs or reading Today twice',async t=>{

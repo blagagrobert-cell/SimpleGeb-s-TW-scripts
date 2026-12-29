@@ -210,17 +210,23 @@ for(const [edition,source] of [['development',development],['Library',library]])
         action('show-partial').click();
         assert.match(role('ranking-table').textContent,/New player 5/);
     });
+    test(edition+' isolates a persistent short first page before preview and keeps the Quick fallback',async t=>{
+        const {button,action,calls,cache,before,gate,role}=await setup(t,source,{firstGap:true});
+        await button.onclick();
+        assert.deepEqual(calls.filter(call=>call.startsWith('scavenge:')),['scavenge:0','scavenge:0']);
+        assert.deepEqual(calls.filter(call=>call.startsWith('/map/')),Object.keys(files));
+        const {quick,...full}=await cache.read(url);
+        assert.deepEqual(full,before);
+        assert.equal(quick.rows[0].points,152);
+        assert.equal((await gate.read()).nextAllowedAt,now+hour);
+        const partial=await cache.readPartial(url);
+        assert.deepEqual(partial.completedSources,{scavenge:false,loot_res:true,loot_vil:true});
+        assert.deepEqual(partial.rows.map(r=>[r.id,r.loot,r.scavenge,r.pending.total]),[['1',99,null,true],['4',96,null,true]]);
+        assert.equal(action('show-partial').hidden,false);
+        action('show-partial').click();
+        assert.match(role('ranking-table').textContent,/≥ 96/);
+    });
 }
-test('a persistent short first page gets one recheck then falls back to Quick without partial rows',async t=>{
-    const {button,action,calls,cache,before}=await setup(t,development,{firstGap:true});
-    await button.onclick();
-    assert.deepEqual(calls.filter(call=>call.startsWith('scavenge:')),['scavenge:0','scavenge:0']);
-    assert.equal(action('show-partial').hidden,true);
-    assert.deepEqual(calls.filter(call=>call.startsWith('/map/')),Object.keys(files));
-    const {quick,...full}=await cache.read(url);
-    assert.deepEqual(full,before);
-    assert.equal(quick.rows[0].points,152);
-});
 test('Retry save recovers a fallback write without another download or a new hourly start',async t=>{
     const {button,cache,before,action,calls,role,gate}=await setup(t,library);
     const write=cache.writeQuick;

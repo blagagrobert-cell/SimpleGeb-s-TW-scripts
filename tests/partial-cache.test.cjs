@@ -118,6 +118,8 @@ for(const [name,edition] of [['Development',development],['Library',library]]){
   const data=sample(200),[row]=data.rows;
   for(const changes of [{world:new URL(other).origin},{complete:true},{loadedAt:NaN},{completedSources:{}},
    {totalPages:1},{gaps:[]},{gaps:[{...data.gaps[0],type:'bad'}]},{gaps:[{...data.gaps[0],detail:'x'.repeat(257)}]},
+   {gaps:[{...data.gaps[0],offset:null}]},{gaps:[{...data.gaps[0],reason:'coverage'}]},
+   {gaps:[{...data.gaps[1],offset:null,reason:'coverage'}]},
    {rows:[]},{rows:[row,row]},...['id','pending','scavenge','total'].map((key,i)=>({rows:[{...row,[key]:['bad',{},0,55][i]}]}))]){
    await assert.rejects(cache.writePartial(base,{...data,...changes}));
   }

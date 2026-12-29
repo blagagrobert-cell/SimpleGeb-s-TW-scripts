@@ -585,7 +585,7 @@
             const issues=expanded?add('details',undefined,partialLabel):partialLabel;
             if(expanded){
                 issues.style.display='inline-block';
-                add('summary',gaps.length+' page issue'+(gaps.length===1?'':'s'),issues);
+                add('summary',gaps.length+' ranking issue'+(gaps.length===1?'':'s'),issues);
             }
             for(const type of TYPES){
                 if(type==='loot_vil'&&!includeVillages)continue;
@@ -596,6 +596,10 @@
                 if(!pages.length)label.append(' · incomplete');
                 if(missing>1)label.append(' · '+(totalPages===null||missing<pages.length?'at least ':'')+missing+' missing records');
                 for(const gap of pages){
+                    if(gap.reason==='coverage'){
+                        label.append(' · previously listed record missing');
+                        continue;
+                    }
                     const reason=gap.missing===1?(gap.rank?'missing rank '+gap.rank:'missing record'):
                         gap.reason==='movement'?'ranking positions changed':
                         gap.reason==='budget'?'verification limit reached'+(gap.skipped?', page omitted':', ranking stopped'):'incomplete page';

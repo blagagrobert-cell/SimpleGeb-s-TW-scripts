@@ -12,11 +12,13 @@
             }
             if(previous.sourceRank==null||rank<=previous.sourceRank+1)continue;
             const jump=rank-previous.sourceRank;
-            for(let back=2;back<=jump;back++){
+            // A competition jump must match the entire tie. Inspect one
+            // extra row to catch smaller jumps such as 31,31,31,33.
+            for(let back=2;back<=jump+1;back++){
                 const tied=back<=i?rows[i-back]:priorRows.at(i-back);
-                if(!tied)return true;
-                if(tied.sourceRank==null)break; // Unknown positions cannot disprove a tie.
-                if(tied.sourceRank!==previous.sourceRank)return true;
+                if(tied&&tied.sourceRank==null)break; // Unknown positions cannot disprove a tie.
+                const sameRank=tied?.sourceRank===previous.sourceRank;
+                if(sameRank!==(back<=jump))return true;
             }
         }
         return false;

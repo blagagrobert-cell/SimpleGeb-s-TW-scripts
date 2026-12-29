@@ -568,7 +568,7 @@ async function main(){
  });
  await check('Library detects missing ranks after dense ties and corrects inverted boundary scores',async()=>{
   const results=[];
-  for(const scenario of ['dense gap','inversion','unresolved inversion']){
+  for(const scenario of ['dense gap','three-way tie gap','inversion','unresolved inversion']){
    const sim=scheduler(),offsets=[],starts=[];
    const job=source.loadRankings({url:base,allowPartial:true,includeVillages:false,
     clock:sim.clock,wait:sim.wait,parseHTML,fetch:async url=>{
@@ -582,6 +582,10 @@ async function main(){
        standings[8].score=standings[7].score;
        for(const entry of standings.slice(8))entry.rank--;
        if(offset===25&&!reread)standings.splice(35,1);
+      }else if(scenario==='three-way tie gap'){
+       for(const entry of standings.slice(31,33))Object.assign(entry,{score:9690,rank:31});
+       for(const entry of standings.slice(33))entry.rank-=2;
+       if(offset===25&&!reread)standings.splice(33,1);
       }else{
        if(reread&&scenario==='inversion')standings[24].score=9758;
        standings[25].score=9755;
@@ -602,13 +606,38 @@ async function main(){
     assert.equal(rows.length,50);
     const scores=new Map(rows.map(row=>[row.id,row.scavenge]));
     if(scenario==='dense gap')assert.equal(scores.get('36'),9640);
+    else if(scenario==='three-way tie gap')assert.equal(scores.get('34'),9660);
     else assert.deepEqual([scores.get('25'),scores.get('26')],[9758,9755]);
    }
-   assert.deepEqual(offsets,scenario==='dense gap'?[0,25,25]:[0,25,0]);
+   assert.deepEqual(offsets,scenario.endsWith('gap')?[0,25,25]:[0,25,0]);
    assert.ok(minimumSpacing(starts)>=intervalMs);
    results.push({scenario,offsets,verificationAttempts:1,minStartSpacingMs:minimumSpacing(starts)});
   }
   return {results};
+ });
+ await check('Library verifies a promotion across a page boundary following a dense tie',async()=>{
+  const sim=scheduler(),offsets=[],starts=[];
+  const standings=Array.from({length:100},(_,i)=>({id:i+1,score:9990-10*i}));
+  standings[8].score=standings[7].score;
+  const rows=await sim.drive(source.loadRankings({url:base,allowPartial:true,includeVillages:false,
+   clock:sim.clock,wait:sim.wait,parseHTML,fetch:async url=>{
+    starts.push(sim.clock());
+    const params=new URL(url).searchParams,type=params.get('type'),offset=Number(params.get('offset'));
+    if(type!=='scavenge')return singlePlayerResponse(url);
+    offsets.push(offset);
+    if(offset===50){
+     const [player]=standings.splice(62,1);
+     player.score=9605;
+     standings.splice(39,0,player);
+    }
+    standings.forEach((row,i)=>row.rank=i<8?i+1:i);
+    const html=smallRanking(type,offset,25,offset<75?offset+25:null,null,standings);
+    return {ok:true,status:200,url,text:async()=>html};
+   }}));
+  assert.deepEqual(offsets,[0,25,50,25,75]);
+  assert.deepEqual(rows.map(row=>[row.id,row.scavenge]),standings.map(row=>[String(row.id),row.score]));
+  assert.ok(minimumSpacing(starts)>=intervalMs);
+  return {players:rows.length,promotedPlayer:63,position:40,offsets,verificationAttempts:1,minStartSpacingMs:minimumSpacing(starts)};
  });
  await check('Library isolates an uncertain village page and retains the partial after a throttled retry',async()=>{
   const sim=scheduler(),starts=[],requests=[];
@@ -803,9 +832,9 @@ async function main(){
   assert.ok(minimumSpacing(starts)>=intervalMs);
   return {order,firstPages:first,verifiedPlayers:rows.length,minStartSpacingMs:minimumSpacing(starts)};
  });
- await check('Library rejects early endings and a moved replacement beside an older successor',async()=>{
+ await check('Library rejects early endings and isolates a short opening or moved replacement',async()=>{
   const observed={};
-  for(const [issue,expected] of [['empty',[0,0]],['missingNext',[0,3]],['shortEnd',[0,3,6]],['moved',[0,3,6,3]]]){
+  for(const [issue,expected] of [['empty',[0,0]],['missingNext',[0,3]],['shortEnd',[0,3,6]],['shortOpening',[0,0]],['moved',[0,3,6,3]]]){
    const sim=scheduler(),offsets=[];
    const job=source.loadRankings({url:base,allowPartial:true,previousCounts:{scavenge:9},includeVillages:false,
     clock:sim.clock,wait:sim.wait,parseHTML,fetch:async url=>{
@@ -816,6 +845,7 @@ async function main(){
      if(issue==='empty')page=smallRanking(type,0,0,null);
      if(issue==='missingNext'&&offset===0)page=smallRanking(type,0,3,null);
      if(issue==='shortEnd'&&offset===3)page=smallRanking(type,3,2,null);
+     if(issue==='shortOpening'&&offset===0)page=smallRanking(type,0,2,3);
      if(issue==='moved'&&offset===3){
       // Missing #6 moves onto the already-read successor when #10 enters at #5.
       page=offsets.length===2?smallRanking(type,3,2,6):page.replace('id=6','id=5').replace('Player 6','Player 5')
@@ -823,7 +853,17 @@ async function main(){
      }
      return {ok:true,status:200,url,text:async()=>page};
     }});
-   await assert.rejects(sim.drive(job),error=>error.code==='INCOMPLETE_RANKING'&&!error.partial);
+   await assert.rejects(sim.drive(job),error=>{
+    assert.equal(error.code,'INCOMPLETE_RANKING');
+    if(issue==='moved'||issue==='shortOpening'){
+     const p=error.partial;
+     assert.deepEqual(p.completedSources,{scavenge:false,loot_res:true,loot_vil:false});
+     assert.equal(p.gaps[0].offset,issue==='moved'?3:0);
+     assert.deepEqual(p.rows.map(row=>row.scavenge),issue==='moved'?[99,98,97]:[null]);
+     assert.equal(p.rows[0].loot,99);
+    }else assert.equal(error.partial,undefined);
+    return true;
+   });
    assert.deepEqual(offsets,expected);
    observed[issue]=offsets;
   }
@@ -972,7 +1012,17 @@ async function main(){
      return {ok:true,status:200,url,text:async()=>body};
     }});
    if(issue==='replacement'){
-    await assert.rejects(sim.drive(job),error=>error.code==='INCOMPLETE_RANKING'&&/previously listed/.test(error.message));
+    await assert.rejects(sim.drive(job),error=>{
+     assert.equal(error.code,'INCOMPLETE_RANKING');
+     assert.match(error.message,/previously listed/);
+     const p=error.partial;
+     assert.deepEqual(p.gaps,[{type:'scavenge',reason:'coverage',offset:null,rank:null,missing:null}]);
+     assert.equal(p.rows.length,76);
+     const player=p.rows.find(row=>row.id==='50');
+     assert.deepEqual([player.scavenge,player.total,player.pending.total],[null,50,true]);
+     assert.equal(p.rows.filter(row=>row.pending.total).length,1);
+     return true;
+    });
     assert.deepEqual(offsets,[0,25,50,25]);
    }else{
     const recovered=await sim.drive(job);

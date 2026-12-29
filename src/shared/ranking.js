@@ -235,7 +235,7 @@
                     // suspected missing last row can return, or stay absent.
                     const appended=!original.next&&original.rows.length===state.pageSize&&parsed.rows.length===state.pageSize+1;
                     if((parsed.rows.length!==state.pageSize&&!appended)||!confirmedReplacement(original,parsed,!original.next)){
-                        throw incompleteRanking(shortPageMessage(state,0,original.rows.length,state.pageSize)+'First page could not be confirmed.');
+                        throw partialStop(state,0,shortPageMessage(state,0,original.rows.length,state.pageSize)+'First page could not be confirmed.');
                     }
                     if(appended)state.pageSize++;
                 }else{
@@ -409,17 +409,16 @@
             // Spend at most one extra attempt on this page. Do not append
             // either version to the result until the whole page is accounted for.
             const fresh=await recheck(state,offset);
-            if(fresh.next!==original.next)throw unconfirmedPage(state,offset,problem('The next page changed on recheck'));
+            // Neither reading nor the lookahead is staged. A disagreement
+            // here can stop this category without discarding the other scores.
+            const incomplete=reason=>partialStop(state,offset,problem(reason));
+            if(fresh.next!==original.next)throw incomplete('The next page changed on recheck');
             if(fresh.rows.length===state.pageSize){
                 // The successor predates this replacement. A new entrant can
                 // displace a player onto it without duplicating any observed ID.
-                if(!confirmedReplacement(original,fresh,true))throw unconfirmedPage(state,offset,problem('The recheck could not confirm the same players and positions'));
+                if(!confirmedReplacement(original,fresh,true))throw incomplete('The recheck could not confirm the same players and positions');
                 return fresh;
             }
-            // Both readings stayed short. Neither page nor its lookahead has
-            // been staged. An unresolved tie or disagreement is local to this
-            // ranking even if this is its first recheck of the collection.
-            const incomplete=reason=>partialStop(state,offset,problem(reason));
             const following=successor.rows[0];
             const sameRecord=(a,b)=>a.id===b.id&&a.sourceRank===b.sourceRank&&a.score===b.score&&a.date===b.date&&
                 a.name===b.name&&a.tribe?.id===b.tribe?.id&&a.tribe?.name===b.tribe?.name;
@@ -516,16 +515,20 @@
         }
         // A missing formerly positive score is unknown when the player still
         // appears elsewhere, even if a different category caused the stop.
-        function checkCoverage(partial){
+        function checkCoverage(){
+            const gaps=states.flatMap(state=>state.gaps);
             for(const state of states){
                 if(!state.done||state.gaps.length)continue;
                 for(const prior of state.previous||[]){
                     if(!(prior[state.field]>0)||state.players.has(prior.id))continue;
                     if(!states.some(other=>other.players.has(prior.id)))continue;
-                    if(!partial)throw incompleteRanking('A previously listed '+CATEGORY_NAMES[state.type]+' record is missing for a player still in the rankings.');
                     (state.missingPlayers??=new Set()).add(prior.id);
                 }
+                // A missing ID cannot identify a page. Keep this separate
+                // from state.gaps so other verified absences stay zero.
+                if(state.missingPlayers)gaps.push({type:state.type,offset:null,missing:null,rank:null,reason:'coverage'});
             }
+            return gaps;
         }
         try {
             // A first-load preview uses the same first pages as traversal.
@@ -581,7 +584,10 @@
                     const followsTie=previousRank!=null && firstRank!=null && !players.has(parsed.rows[0].id) &&
                         (firstRank===previousRank || previousRank<rows.length && firstRank===previousRank+1);
                     const gap=state.gaps.find(item=>item.offset===offset);
-                    if(parsed.ordinal && parsed.actualOffset!==offset && !followsTie && !gap)throw incompleteRanking(`Ranking returned a different page position [category=${state.type}; requested offset=${offset}; returned offset=${parsed.actualOffset}]; no complete ranking can be produced.`);
+                    if(parsed.ordinal&&parsed.actualOffset!==offset&&!followsTie&&!gap&&
+                        (state.gaps.length||!denseBoundaryOverlap(rows,parsed,offset,state.pageSize))){
+                        throw incompleteRanking(`Ranking returned a different page position [category=${state.type}; requested offset=${offset}; returned offset=${parsed.actualOffset}]; no complete ranking can be produced.`);
+                    }
                     if(parsed.rows.some(row=>players.has(row.id)||state.omitted?.has(row.id))){
                         parsed=await repairMovement(state,offset,rows,before,parsed);
                         lastRank=rows.at(-1).sourceRank;
@@ -625,14 +631,19 @@
             if(failure)throw failure;
             aborted(runSignal);
             if(localStop)throw localStop;
-            const gaps=states.flatMap(state=>state.gaps);
-            checkCoverage(gaps.length>0);
+            const gaps=checkCoverage();
             if(gaps.length){
-                const message=states.map(state=>state.gaps.map(gap=>gap.skipped
-                    ?'Recheck limit reached. Unverified page omitted [category='+state.type+'; offset='+gap.offset+']. '
-                    :shortPageMessage(state,gap.offset,state.pageSize-1,gap.offset+state.pageSize)).join('')).join('');
+                const message=gaps.map(gap=>{
+                    if(gap.reason==='coverage')return 'A previously listed '+CATEGORY_NAMES[gap.type]+' record is missing for a player still in the rankings. ';
+                    if(gap.skipped)return 'Recheck limit reached. Unverified page omitted [category='+gap.type+'; offset='+gap.offset+']. ';
+                    const state=states.find(item=>item.type===gap.type);
+                    return shortPageMessage(state,gap.offset,state.pageSize-1,gap.offset+state.pageSize);
+                }).join('');
                 const error=incompleteRanking(message+'Missing records. Totals may be incomplete.');
-                error.partial={...previewSnapshot(),gaps};
+                if(allowPartial){
+                    const partial=previewSnapshot();
+                    if(partial.rows.length)error.partial={...partial,gaps};
+                }
                 throw error;
             }
             return combine(...TYPES.map(type=>lists.get(type) || []));
@@ -643,8 +654,7 @@
             if(allowPartial&&failure.unverified&&!signal?.aborted){
                 // First-page previews can precede the per-page integrity checks.
                 for(const state of states)if(!state.pages)state.previewRows.clear();
-                checkCoverage(true);
-                const gaps=states.flatMap(state=>state.gaps);
+                const gaps=checkCoverage();
                 if(!gaps.includes(failure.unverified))gaps.push(failure.unverified);
                 const partial=previewSnapshot();
                 if(partial.rows.length)failure.partial={...partial,gaps};

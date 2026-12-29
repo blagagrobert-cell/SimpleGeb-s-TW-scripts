@@ -74,10 +74,13 @@
                 !includeVillages&&value.completedSources.loot_vil)throw new Error('Invalid partial ranking.');
             const completedSources=Object.fromEntries(TYPES.map(type=>[type,value.completedSources[type]]));
             const gaps=Array.from(value.gaps,({type,offset,missing,rank,reason,skipped,detail})=>{
+                const coverage=reason==='coverage';
+                const validPosition=coverage?offset===null&&missing===null&&rank===null&&skipped===undefined:
+                    Number.isSafeInteger(offset)&&offset>=0;
                 if(!TYPES.includes(type)||completedSources[type]||!includeVillages&&type==='loot_vil'||
-                    !Number.isSafeInteger(offset)||offset<0||missing!==1&&missing!==null||
+                    !validPosition||missing!==1&&missing!==null||
                     rank!==null&&(!Number.isSafeInteger(rank)||rank<=offset||missing!==1)||
-                    reason!==undefined&&!['incomplete','movement','budget'].includes(reason)||
+                    reason!==undefined&&!coverage&&!['incomplete','movement','budget'].includes(reason)||
                     skipped!==undefined&&skipped!==true||detail!==undefined&&!validText(detail,256)){
                     throw new Error('Invalid partial ranking gap.');
                 }

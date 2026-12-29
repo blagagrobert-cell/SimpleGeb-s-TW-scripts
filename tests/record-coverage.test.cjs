@@ -83,7 +83,8 @@ async function full(t,source,ranking,{
     const {quick,...saved}=await read(url,{includeVillages})||{};
     const originalMode=await read(url,{includeVillages:seedVillages});
     const status=w.document.querySelector('[data-role=status-copy]').textContent;
-    return {before,saved,originalMode,quick,offsets,exports,reads,status,deadline:(await gate.read()).nextAllowedAt};
+    const partial=await cache.readPartial(url,{includeVillages});
+    return {before,saved,originalMode,quick,offsets,exports,reads,status,partial,deadline:(await gate.read()).nextAllowedAt};
 }
 function preserved(result){
     assert.equal(result.saved.loadedAt,result.before.loadedAt,'a missing entry must not become a new Full');
@@ -413,6 +414,34 @@ for(const [name,source] of [['development',development],['Library',library]]){
         preserved(result);
         assert.equal(result.saved.rows.find(row=>row.id==='9').villages,91);
     });
+    for(const category of ['loot_vil','loot_res']){
+        test(name+' keeps verified rows when only a prior '+category+' record is missing',async t=>{
+            const players=Array.from({length:74},(_,i)=>i+1),initialRows=players.map(record),calls=[];
+            // Player 73 really had no record. Only player 74 lost a known positive score.
+            const field=category==='loot_vil'?'villages':'loot';
+            initialRows[72][field]=0;
+            initialRows[72].total=initialRows[72].loot+initialRows[72].scavenge;
+            const result=await full(t,source,(type,offset)=>{
+                if(type===category)calls.push(offset);
+                const roster=type===category?players.slice(0,-2):players;
+                return page(type,offset,roster.slice(offset,offset+25),offset<50?offset+25:null);
+            },{initialRows});
+            preserved(result);
+            assert.deepEqual(calls,[0,25,50,50,75]);
+            const p=result.partial;
+            assert.equal(p.rows.length,74);
+            assert.equal(p.completedSources[category],false);
+            assert.deepEqual(p.gaps,[{type:category,offset:null,missing:null,rank:null,reason:'coverage'}]);
+            assert.ok(p.rows.every(row=>row.pending[field]===(row.id==='74')));
+            assert.equal(p.rows.find(row=>row.id==='73')[field],0);
+            const missing=p.rows.find(row=>row.id==='74');
+            assert.equal(missing[field],null);
+            assert.equal(missing.pending.total,field==='loot');
+            assert.equal(missing.total,field==='loot'?26:52);
+            assert.match(result.status,/previously listed record missing/i);
+            assert.doesNotMatch(result.status,/offset null/i);
+        });
+    }
     test(name+' protects a newer Full after a missed tab notification',async t=>{
         const result=await full(t,source,type=>page(type,0,type==='scavenge'?[1,2,3,4,5,6,7,8,10]:ids),{missedUpdate:true});
         preserved(result);
