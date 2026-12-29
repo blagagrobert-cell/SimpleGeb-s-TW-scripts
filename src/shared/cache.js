@@ -17,15 +17,28 @@
             }
             return scores;
         }
-        function normalizeRows(rows,base) {
+        function partialPending(row,{includeVillages,completedSources}) {
+            const {scavenge,loot,villages,total}=row.pending||{};
+            if(![scavenge,loot,villages,total].every(value=>typeof value==='boolean') ||
+                scavenge&&loot || total!==(scavenge||loot) || !includeVillages&&(!villages||row.villages!==0) ||
+                TYPES.some(type=>completedSources[type]&&row.pending[RECORD_FIELDS[type]])){
+                throw new Error('Invalid partial ranking flags.');
+            }
+            return {scavenge,loot,villages,total};
+        }
+        function normalizeRows(rows,base,partial) {
             if(!Array.isArray(rows) || rows.length>500000) throw new Error('Invalid ranking cache rows.');
             const ids=new Set();
             const result=Array.from(rows,row=>{
                 if(!row || !validId(row.id) || !validText(row.name,256) || ids.has(row.id)) throw new Error('Invalid or duplicate ranking cache player.');
                 ids.add(row.id);
-                if(row.pending && Object.values(row.pending).some(Boolean)) throw new Error('Incomplete preview cannot be cached.');
-                for(const key of ['scavenge','loot','villages']) if(!Number.isSafeInteger(row[key]) || row[key]<0) throw new Error('Invalid ranking cache value.');
-                const total=row.scavenge+row.loot;
+                if(!partial && row.pending && Object.values(row.pending).some(Boolean)) throw new Error('Incomplete preview cannot be cached.');
+                const pending=partial?partialPending(row,partial):null;
+                for(const key of ['scavenge','loot','villages']){
+                    const missing=pending?.[key]&&(key!=='villages'||partial.includeVillages);
+                    if(missing?row[key]!==null:!validSnapshotScore(row[key]))throw new Error('Invalid ranking cache value.');
+                }
+                const total=(row.scavenge??0)+(row.loot??0);
                 if(!Number.isSafeInteger(total) || row.total!==total) throw new Error('Invalid ranking cache total.');
                 for(const key of ['scavengeDate','lootDate','villagesDate']) if(!validText(row[key],128)) throw new Error('Invalid ranking cache record date.');
                 if(row.classes !== undefined && (!Array.isArray(row.classes) || row.classes.length>16 || row.classes.some(name=>typeof name!=='string'))) throw new Error('Invalid ranking cache classes.');
@@ -35,17 +48,65 @@
                     if(!validId(row.tribe.id) || !validText(row.tribe.name,256)) throw new Error('Invalid ranking cache tribe.');
                     tribe={id:row.tribe.id,name:row.tribe.name,href:base?gameURL(base,{screen:'info_ally',id:row.tribe.id}):undefined};
                 }
-                return {id:row.id,name:row.name,...playerScores(row),classes,tribe,href:base?gameURL(base,{screen:'info_player',id:row.id}):undefined,scavenge:row.scavenge,loot:row.loot,villages:row.villages,total,scavengeDate:row.scavengeDate,lootDate:row.lootDate,villagesDate:row.villagesDate};
+                return {id:row.id,name:row.name,...(partial?{pending}:playerScores(row)),classes,tribe,href:base?gameURL(base,{screen:'info_player',id:row.id}):undefined,scavenge:row.scavenge,loot:row.loot,villages:row.villages,total,scavengeDate:row.scavengeDate,lootDate:row.lootDate,villagesDate:row.villagesDate};
             }).sort((a,b)=>b.total-a.total || numericIDs.compare(a.id,b.id));
             result.forEach((row,index)=>{row.rank=index && row.total===result[index-1].total ? result[index-1].rank : index+1;});
             return result;
         }
         const validTime=value=>Number.isSafeInteger(value) && value>0 && !Number.isNaN(new Date(value).getTime());
-        const publicRecords=rows=>rows.map(row=>({id:row.id,name:row.name,...playerScores(row),classes:row.classes,tribe:row.tribe ? {id:row.tribe.id,name:row.tribe.name} : null,scavenge:row.scavenge,loot:row.loot,villages:row.villages,total:row.total,scavengeDate:row.scavengeDate,lootDate:row.lootDate,villagesDate:row.villagesDate}));
+        const publicRecords=rows=>rows.map(row=>({id:row.id,name:row.name,...(row.pending?{pending:row.pending}:playerScores(row)),classes:row.classes,tribe:row.tribe ? {id:row.tribe.id,name:row.tribe.name} : null,scavenge:row.scavenge,loot:row.loot,villages:row.villages,total:row.total,scavengeDate:row.scavengeDate,lootDate:row.lootDate,villagesDate:row.villagesDate}));
         function normalizedSnapshot(snapshot,base,world,includeVillages) {
             if(!snapshot || snapshot.schema!==schema || snapshot.complete!==true || snapshot.world!==world || !validTime(snapshot.loadedAt))return undefined;
             if((snapshot.includeVillages===undefined?true:snapshot.includeVillages)!==includeVillages)return undefined;
             try{return {rows:normalizeRows(snapshot.rows,base),loadedAt:snapshot.loadedAt,includeVillages};}catch{return undefined;}
+        }
+        // A partial has no export overlay or history. Only its known record
+        // values contribute to totals. Missing records must stay unknown.
+        function normalizePartial(value,base,world){
+            const {loadedAt,includeVillages,loadedPages,totalPages}=value;
+            const maxPages=(includeVillages?3:2)*MAX_PAGES_PER_CATEGORY;
+            if(value.complete!==false||typeof includeVillages!=='boolean'||!validTime(loadedAt)||
+                value.world!==undefined&&value.world!==world||!value.rows?.length||
+                !Number.isInteger(loadedPages)||loadedPages<1||loadedPages>maxPages||
+                totalPages!==null&&(!Number.isInteger(totalPages)||totalPages<loadedPages||totalPages>maxPages)||
+                !Array.isArray(value.gaps)||!value.gaps.length||value.gaps.length>maxPages||
+                TYPES.some(type=>typeof value.completedSources?.[type]!=='boolean')||
+                !includeVillages&&value.completedSources.loot_vil)throw new Error('Invalid partial ranking.');
+            const completedSources=Object.fromEntries(TYPES.map(type=>[type,value.completedSources[type]]));
+            const gaps=Array.from(value.gaps,({type,offset,missing,rank,reason,skipped,detail})=>{
+                if(!TYPES.includes(type)||completedSources[type]||!includeVillages&&type==='loot_vil'||
+                    !Number.isSafeInteger(offset)||offset<0||missing!==1&&missing!==null||
+                    rank!==null&&(!Number.isSafeInteger(rank)||rank<=offset||missing!==1)||
+                    reason!==undefined&&!['incomplete','movement','budget'].includes(reason)||
+                    skipped!==undefined&&skipped!==true||detail!==undefined&&!validText(detail,256)){
+                    throw new Error('Invalid partial ranking gap.');
+                }
+                const gap={type,offset,missing,rank};
+                if(reason)gap.reason=reason;
+                if(skipped)gap.skipped=true;
+                if(detail)gap.detail=detail;
+                return gap;
+            });
+            const rows=normalizeRows(value.rows,base,{includeVillages,completedSources});
+            return {world,complete:false,includeVillages,loadedAt,loadedPages,totalPages,completedSources,gaps,rows:base?rows:publicRecords(rows)};
+        }
+        function storedPartial(value,base,world,includeVillages){
+            if(value?.schema!==schema||value.world!==world||value.includeVillages!==includeVillages)return null;
+            try{return normalizePartial(value,base,world);}catch{return null;}
+        }
+        // Cleanup is optional. Suppress only errors for the partial key, so
+        // losing or failing to delete a preview cannot abort a Full save.
+        function expirePartial(store,key,loadedAt){
+            const ignore=event=>event.preventDefault();
+            try{
+                const request=store.get(key+'|partial');
+                request.onerror=ignore;
+                request.onsuccess=()=>{
+                    if(request.result?.loadedAt<=loadedAt){
+                        try{store.delete(key+'|partial').onerror=ignore;}catch{/* Read checks the Full timestamp too. */}
+                    }
+                };
+            }catch{/* Leave the separate partial key alone. */}
         }
         function openDatabase(signal) {
             return new Promise((resolve,reject)=>{
@@ -485,6 +546,27 @@
                     };
                 });
             },
+            async readPartial(base,{includeVillages=true,signal}={}) {
+                return access(base,includeVillages,'readonly',signal,({world,key,entries,snapshot,get,done})=>{
+                    const fullAt=entries[0]?.fullLoadedAt??snapshot?.loadedAt??0;
+                    get(key+'|partial',saved=>done(saved?.loadedAt>fullAt?storedPartial(saved,base,world,includeVillages):null));
+                },true);
+            },
+            async writePartial(base,partial,{signal}={}) {
+                aborted(signal);
+                const saved=normalizePartial(partial,null,worldFor(base));
+                const {includeVillages,loadedAt}=saved;
+                // Check both dates in the same transaction. Quick may have
+                // finished after this partial, but it does not replace records.
+                return access(base,includeVillages,'readwrite',signal,({world,key,entries,snapshot,get,store,done})=>{
+                    if((entries[0]?.fullLoadedAt??snapshot?.loadedAt??0)>=loadedAt)return done(false);
+                    get(key+'|partial',prior=>{
+                        if(prior?.loadedAt>=loadedAt&&storedPartial(prior,null,world,includeVillages))return done(false);
+                        store.put({schema,...saved},key+'|partial');
+                        done(true);
+                    });
+                },true);
+            },
             async read(base,{includeVillages=true,signal,fullAfter}={}) {
                 return access(base,includeVillages,'readonly',signal,({snapshot,world,key,entries,get,done})=>{
                     // A coverage check only needs a more recent Full. Skip
@@ -524,6 +606,7 @@
                     if(previous)saved.previous={schema,world,complete:true,loadedAt:previous.loadedAt,includeVillages,rows:publicRecords(previous.rows)};
                     saveObservation(context,next,[previous,embeddedPrevious(context,includeVillages)],previous?.loadedAt,startedAt);
                     store.put(saved,key);
+                    expirePartial(store,key,loadedAt);
                     done({previous});
                 });
             },

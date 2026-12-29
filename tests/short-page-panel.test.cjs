@@ -143,7 +143,18 @@ for(const [edition,source] of [['development',development],['Library',library]])
         assert.match(role('ranking-table').textContent,/Saved player/);
         assert.equal(role('player-points').firstChild.textContent,'152');
         assert.match(role('refresh-warning').textContent,/incomplete.*Quick Refresh/i);
-        assert.equal(action('show-partial').hidden,true);
+        assert.equal(action('show-partial').hidden,false);
+        assert.match(role('partial-ranking').textContent,/saved.*scavenging.*offset 2.*missing rank 4/i);
+        action('show-partial').click();
+        assert.match(role('ranking-table').textContent,/New player 5/);
+        const restored=[...role('ranking-table').tBodies[0].rows].find(row=>row.textContent.includes('New player 4'));
+        assert.equal(restored.cells[7].textContent,'—');
+        assert.equal(restored.cells[4].textContent,'≥ 96');
+        assert.doesNotMatch(role('snapshot').textContent,/not saved/i);
+        action('show-partial').click();
+        assert.match(role('ranking-table').textContent,/Saved player/);
+        assert.equal(action('refresh').disabled,true);
+        assert.equal((await gate.read()).nextAllowedAt,now+hour);
         assert.equal(calls.length,count);
     });
     test(edition+' going offline before fallback exports preserves the Full cooldown and reports it accurately',async t=>{
@@ -168,7 +179,7 @@ for(const [edition,source] of [['development',development],['Library',library]])
         assert.match(role('refresh-warning').textContent,/incomplete.*Quick Refresh.*offline.*hourly/i);
     });
     test(edition+' first partial collection cannot create a saved roster or start Quick',async t=>{
-        const {button,role,action,cache,calls,gate}=await setup(t,source,{seed:false});
+        const {button,role,action,cache,calls,gate,w}=await setup(t,source,{seed:false});
         await button.onclick();
         assert.match(role('snapshot').textContent,/partial/i);
         assert.match(role('ranking-table').textContent,/New player 5/);
@@ -176,6 +187,28 @@ for(const [edition,source] of [['development',development],['Library',library]])
         assert.equal(await cache.read(url),null);
         assert.equal(calls.some(path=>path.startsWith('/map/')),false);
         assert.equal((await gate.read()).nextAllowedAt,now+hour);
+        const count=calls.length;
+        action('close').click();
+        source.mount(w,source.createRankingCache(w));
+        for(let i=0;i<200&&!role('ranking-table');i++)await new Promise(resolve=>setImmediate(resolve));
+        assert.match(role('snapshot').textContent,/partial/i);
+        assert.match(role('ranking-table').textContent,/New player 5/);
+        assert.equal(action('show-partial').hidden,true);
+        assert.equal(action('quick-refresh').hidden,true);
+        assert.equal(action('load').disabled,true);
+        assert.equal(calls.length,count);
+    });
+    test(edition+' keeps a panel-only result and still runs Quick when partial storage fails',async t=>{
+        const {button,role,action,cache,calls,before}=await setup(t,source);
+        cache.writePartial=async()=>{throw new Error('Storage quota reached');};
+        await button.onclick();
+        assert.match(role('partial-ranking').textContent,/this panel only/i);
+        assert.deepEqual(calls.filter(path=>path.startsWith('/map/')),Object.keys(files));
+        const {quick,...full}=await cache.read(url);
+        assert.deepEqual(full,before);
+        assert.equal(quick.rows[0].points,152);
+        action('show-partial').click();
+        assert.match(role('ranking-table').textContent,/New player 5/);
     });
 }
 test('a persistent short first page gets one recheck then falls back to Quick without partial rows',async t=>{

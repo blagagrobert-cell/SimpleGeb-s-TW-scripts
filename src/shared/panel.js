@@ -564,34 +564,44 @@
         retrySave.type='button';
         retrySave.dataset.action='retry-save';
         saveHelp.append(' Save locally before closing. No new requests.');
-        // A partial ranking lives only in this panel. Switching views never
-        // changes the full roster used by Quick, comparisons or local history.
+        // A separate local result can be reopened without changing the roster
+        // used by Quick, comparisons or local history.
         let partialResult=null;
         const partialBar=add('div',undefined,statusCopy);
         partialBar.dataset.role='partial-ranking';
-        const partialLabel=add('span',undefined,partialBar);
+        const partialLabel=add('div',undefined,partialBar);
+        partialLabel.style.display='inline';
         const showPartial=add('button','View partial results',partialBar);
         showPartial.type='button';showPartial.dataset.action='show-partial';
-        function partialSummary({gaps,completedSources,includeVillages,loadedAt,totalPages}){
-            const categories=[];
+        function setPartial(result){
+            partialResult=result;
+            partialLabel.replaceChildren();
+            if(!result)return;
+            const {gaps,completedSources,includeVillages,loadedAt,totalPages,saved}=result;
+            partialLabel.append('Partial · '+(saved?'Saved ':'This panel only · ')+new Date(loadedAt).toLocaleString()+
+                (includeVillages?' · Villages on':' · Villages off')+(totalPages===null?' · Stopped early':'')+' · ');
+            const expanded=gaps.length>1||gaps.some(gap=>gap.detail);
+            const issues=expanded?add('details',undefined,partialLabel):partialLabel;
+            if(expanded){
+                issues.style.display='inline-block';
+                add('summary',gaps.length+' page issue'+(gaps.length===1?'':'s'),issues);
+            }
             for(const type of TYPES){
                 if(type==='loot_vil'&&!includeVillages)continue;
-                const issues=gaps.filter(gap=>gap.type===type);
-                if(!issues.length&&completedSources?.[type]!==false)continue;
-                const details=[];
-                const missing=issues.filter(gap=>gap.missing===1);
-                if(missing.length===1&&missing[0].rank)details.push('missing rank '+missing[0].rank);
-                else if(missing.length){
-                    const minimum=totalPages===null||missing.length!==issues.length;
-                    details.push((minimum?'at least ':'')+missing.length+' missing record'+(missing.length===1?'':'s'));
+                const pages=gaps.filter(gap=>gap.type===type);
+                if(!pages.length&&completedSources?.[type]!==false)continue;
+                const missing=pages.filter(gap=>gap.missing===1).length;
+                const label=add(expanded?'div':'span',CATEGORY_NAMES[type],issues);
+                if(!pages.length)label.append(' · incomplete');
+                if(missing>1)label.append(' · '+(totalPages===null||missing<pages.length?'at least ':'')+missing+' missing records');
+                for(const gap of pages){
+                    const reason=gap.missing===1?(gap.rank?'missing rank '+gap.rank:'missing record'):
+                        gap.reason==='movement'?'ranking positions changed':
+                        gap.reason==='budget'?'verification limit reached'+(gap.skipped?', page omitted':', ranking stopped'):'incomplete page';
+                    label.append(' · offset '+gap.offset+' · '+reason+(gap.detail?' ('+gap.detail+')':''));
                 }
-                if(issues.some(gap=>gap.reason==='movement'))details.push('ranking positions changed');
-                if(!issues.length||issues.some(gap=>gap.reason==='incomplete'))details.push('incomplete');
-                const location=issues.length===1?' at offset '+issues[0].offset:'';
-                categories.push(CATEGORY_NAMES[type]+location+' · '+details.join(', '));
             }
-            return 'Partial · '+new Date(loadedAt).toLocaleTimeString()+
-                (totalPages===null?' · Stopped early':'')+' · '+categories.join(' / ')+' ';
+            partialLabel.append(' ');
         }
         const modeMatches=()=>lastComplete?.includeVillages===includeVillages.checked;
         const quickReady=()=>!restoring&&modeMatches()&&lastComplete.saved&&lastComplete.rows.length>0;
@@ -643,7 +653,6 @@
             const toggle=Boolean(partialResult&&lastComplete);
             showPartial.hidden=!toggle;showPartial.style.display=toggle?'':'none';
             showPartial.disabled=!toggle||busy||restoring;
-            if(!partialResult)partialLabel.textContent='';
             showPartial.textContent=!toggle?'':model?.partial?'Back to complete ranking':'View partial results';
             diagnostics.setLocked(busy||restoring||!modeMatches()||!model?.complete);
             todayRefresh.disabled=busy||serverPause.remaining()>0;
@@ -726,7 +735,6 @@
                 const startedAt=state.nextAllowedAt-EDITION.worldRefreshInterval;
                 if(EDITION.worldRefreshInterval)collectionStarts.set(signal,startedAt);
                 pendingSave=null;
-                if(action==='full')partialResult=null;
                 refreshReport.start(action,startedAt);
                 if(signal.aborted)refreshReport.cancel();
                 tabs.send('gate');
@@ -753,7 +761,7 @@
             const mode=model.includeVillages?'Villages on':'Villages off';
             const nextMode=model.includeVillages!==includeVillages.checked?` Next refresh: village counts ${includeVillages.checked?'included':'not loaded'}. Use Full Refresh for this setting.`:'';
             if(model.partial){
-                snapshotInfo.textContent=' · Partial results · '+mode+' · Not saved. Dashes mark unavailable values. ≥ shows a minimum. Ranks and comparisons are unavailable.';
+                snapshotInfo.textContent=' · Partial results · '+mode+' · Dashes mark unavailable values. ≥ shows a minimum. Ranks and comparisons are unavailable.';
                 recordInfoText.textContent='One or more ranking pages were incomplete. This view may omit players or scores. Only the complete ranking can be used for history and comparisons.';
                 return;
             }
@@ -1244,7 +1252,7 @@
         const install=prepared=>{
             model=prepared;distanceOrder=null;
             if(model.complete){
-                if(partialResult&&model.loadedAt>=partialResult.loadedAt&&model.includeVillages===partialResult.includeVillages)partialResult=null;
+                if(partialResult&&model.loadedAt>=partialResult.loadedAt&&model.includeVillages===partialResult.includeVillages)setPartial(null);
                 const target=pendingSave?.source;
                 if(target?.includeVillages===model.includeVillages&&
                     (model.loadedAt>target.loadedAt||model.loadedAt===target.loadedAt&&model.statsLoadedAt>target.statsLoadedAt))pendingSave=null;
@@ -1583,7 +1591,7 @@
                     refreshing=Boolean(lastComplete);
                     await claimWorldRefresh(signal,'full');
                 }
-                if(!lastComplete){model=null;render();snapshotInfo.hidden=true;}
+                if(!lastComplete){setPartial(null);model=null;render();snapshotInfo.hidden=true;}
                 const previousRows=lastComplete?.includeVillages===runIncludeVillages?lastComplete.fullRows:undefined;
                 const options={url,allowPartial:true,previousRows,previousResources,includeVillages:runIncludeVillages,delay:requestDelay,concurrency:requestMaximum,fetch:sharedFetch,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,onFirstPage:({type,document:sourceDocument})=>{
                     if(!active()||todayEpoch!==todayToken||todayFailed||!TYPES.includes(type)||!checkTodayContext())return;
@@ -1666,8 +1674,13 @@
                 clearTicker();refreshing=false;
                 if(error.code==='INCOMPLETE_RANKING'&&active()&&collectionStarts.has(runController.signal)){
                     if(error.partial?.rows.length){
-                        partialResult={...error.partial,loadedAt:Date.now()};
-                        partialLabel.textContent=partialSummary(partialResult);
+                        const partial={...error.partial,loadedAt:Date.now()};
+                        // A storage failure must never prevent the admitted Quick fallback.
+                        let saved=false;
+                        try{saved=await cache.writePartial?.(currentURL,partial,{signal:runController.signal});}
+                        catch{/* Keep the verified rows available in this panel. */}
+                        if(!active())return;
+                        setPartial({...partial,saved});
                         if(!lastComplete)displayPartial();
                     }else if(error.unverified&&!lastComplete){
                         // The boundary check discarded every row in the live preview.
@@ -1682,7 +1695,7 @@
                         await refreshSavedPlayers(runController,runEpoch,true,error.retryIn);
                         return;
                     }
-                    if(partialResult){
+                    if(error.partial?.rows.length){
                         refreshReport.finish(error);
                         status.textContent=lastComplete?'Ranking incomplete. Previous complete snapshot remains displayed.':'Partial results only. No complete ranking was saved.';
                         return;
@@ -1760,12 +1773,25 @@
             try {
                 let saved=await cache.read(currentURL,{includeVillages:requested,signal:owner?.signal});
                 if(!current())return;
+                // A failed partial read cannot block a Full or change the hourly gate.
+                const readPartial=async mode=>{
+                    const local=partialResult?.includeVillages===mode?partialResult:null;
+                    try{
+                        const stored=await cache.readPartial?.(currentURL,{includeVillages:mode,signal:owner?.signal});
+                        if(stored&&(!local||stored.loadedAt>local.loadedAt))return {...stored,saved:true};
+                    }catch{/* Complete rankings are independently usable. */}
+                    return local;
+                };
+                let partial=await readPartial(requested);
+                if(!current())return;
                 // The selected mode can be an empty preference for the next Full
                 // Refresh. Continue synchronizing the ranking still on screen.
                 const fallback=lastComplete?.includeVillages??!requested;
                 if(!cleanup&&(startup||fromTab)&&!saved&&!unsavedRankings.has(requested)&&requested!==fallback){
                     requested=fallback;
                     saved=await cache.read(currentURL,{includeVillages:requested,signal:owner?.signal});
+                    if(!current())return;
+                    if(!partial)partial=await readPartial(requested);
                     if(!current())return;
                 }
                 if(rankingReadError&&cacheNotice.textContent===rankingReadError)notice(lastComplete?.saveNotice||'');
@@ -1799,6 +1825,19 @@
                     unsavedRankings.delete(requested);
                     const memory=unsavedBaselines.get(requested);
                     if(memory&&memory.loadedAt===saved.loadedAt)saved={...saved,previous:memory.previous};
+                }
+                const fullForPartial=partial?.includeVillages===requested?saved:lastComplete;
+                if(partial&&fullForPartial?.includeVillages===partial.includeVillages&&fullForPartial.loadedAt>=partial.loadedAt)partial=null;
+                if(saved||partial){
+                    const changed=partialResult!==partial;
+                    if(changed)setPartial(partial);
+                    if(!saved&&!lastComplete&&partial&&(changed||!model?.partial)){
+                        displayPartial();
+                        status.textContent='Partial results only. No complete ranking was saved.';
+                    }else if(changed&&model?.partial&&lastComplete){
+                        // Never leave an old partial on screen under another result's timestamp.
+                        install(lastComplete);
+                    }
                 }
                 if(!saved)return;
                 if(lastComplete&&lastComplete.includeVillages===(saved.includeVillages!==false)){

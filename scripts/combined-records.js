@@ -1,4 +1,4 @@
-/* Simple Geb — Tribal Chronicle v0.14.25
+/* Simple Geb — Tribal Chronicle v0.14.26
  * Development build. The optional hosted entry resolves a public GitHub release and loads it through jsDelivr.
  * Same-origin game reads cover rankings, personal scores and public map exports.
  * At least 300 ms between starts, up to 3 concurrent requests. Limits pending review.
@@ -8,7 +8,7 @@
  */
 (function () {
     'use strict';
-    const VERSION='0.14.25';
+    const VERSION='0.14.26';
     const EDITION=Object.freeze({"maximumConcurrency":3,"minimumDelay":300,"settingsNamespace":"sg-combined-records:settings:v1","worldRefreshInterval":3600000});
     // Source: src/development/bootstrap.js
     const UPDATE_LAUNCH_KEY='__sgCombinedRecordsUpdateV1';
@@ -521,15 +521,19 @@
         return error;
     }
     // Source: src/shared/ranking-gaps.js
+    function followsMissingRank({type,pageSize,gaps},offset,previous){
+        return previous?.sourceRank===offset-1&&gaps.some(gap=>
+            gap.type===type&&gap.offset===offset-pageSize&&gap.missing===1&&gap.rank===offset);
+    }
+
     // Matching short readings can support a partial preview only. A hole at
     // the end of the preceding page leaves the last observed rank one short.
     function stableRankingGap(state,offset,original,fresh,nextOffset,previous,following,sameRecord){
-        const {type,pageSize,gaps}=state;
+        const {type,pageSize}=state;
         if(!previous||following?.sourceRank!==nextOffset+1||original.rows.length!==pageSize-1||
             fresh.rows.length!==original.rows.length||!original.rows.every((row,i)=>sameRecord(row,fresh.rows[i])))return null;
 
-        const adjacent=previous.sourceRank===offset-1&&gaps.some(gap=>
-            gap.type===type&&gap.offset===offset-pageSize&&gap.missing===1&&gap.rank===offset);
+        const adjacent=followsMissingRank(state,offset,previous);
         if(previous.sourceRank!==offset&&!adjacent)return null;
 
         // Count from this page's native offset, excluding the previous hole.
@@ -541,6 +545,28 @@
         if(adjacent&&!ordinal)return null;
         const rank=ordinal?offset+1+rows.findIndex((row,i)=>row.sourceRank!==offset+i+1):null;
         return {type,offset,missing:1,rank};
+    }
+
+    // A single short reading never proves which score is missing. Require
+    // unambiguous native positions on both sides before omitting the whole page.
+    function canSkipShortPage(state,offset,original,nextOffset,previous,successor){
+        const {pageSize,players,omitted}=state;
+        if(previous?.sourceRank!==offset&&!followsMissingRank(state,offset,previous))return false;
+        if(nextOffset!==offset+pageSize||
+            !original.rows.length||original.rows.length!==pageSize-1||
+            !successor.rows.length||successor.rows.length>pageSize)return false;
+        const seen=new Set();
+        for(const page of [original,successor]){
+            for(const [i,row] of page.rows.entries()){
+                const position=(page===original?offset:nextOffset)+i+1;
+                if(row.sourceRank!==position&&!(page===original&&row.sourceRank===position+1))return false;
+                if(row.sourceRank<=previous.sourceRank||row.score>=previous.score||
+                    players.has(row.id)||omitted?.has(row.id)||seen.has(row.id))return false;
+                seen.add(row.id);
+                previous=row;
+            }
+        }
+        return true;
     }
     // Source: src/shared/ranking-movement.js
     // The last player on the old page also opens the next page. Only accept
@@ -603,7 +629,7 @@
         let remainingChecks=states.length;
         function partialStop(state,offset,message,reason='incomplete'){
             const error=incompleteRanking(message);
-            error.unverified={type:state.type,offset,missing:null,rank:null,reason};
+            error.unverified={type:state.type,offset,missing:null,rank:null,reason,detail:message.slice(0,256)};
             return error;
         }
         function unconfirmedPage(state,offset,message){
@@ -614,7 +640,8 @@
         }
         function recheck(state,offset,options={}){
             if(!remainingChecks||state.rechecked.has(offset)){
-                throw partialStop(state,offset,'No further page verification available [category='+state.type+'; offset='+offset+'].');
+                const detail=state.rechecked.has(offset)?'This page was already rechecked.':'The shared page recheck limit was reached.';
+                throw partialStop(state,offset,detail+' No further verification available [category='+state.type+'; offset='+offset+'].','budget');
             }
             remainingChecks--;
             state.rechecked.add(offset);
@@ -691,15 +718,28 @@
         }
         runSignal.addEventListener('abort',pump,{once:true});
         async function phase(work) {
-            let index=0;
+            let index=0,localStop=null;
             const worker=async()=>{
                 while(index<states.length) {
-                    try {aborted(runSignal);await work(states[index++]);}
-                    catch(error) {stop(error);throw error;}
+                    const state=states[index++];
+                    try {aborted(runSignal);await work(state);}
+                    catch(error) {
+                        // Only an explicit category-local integrity stop may
+                        // leave other rankings running. Transport and access
+                        // errors, cancellation and unexpected errors still win.
+                        if(allowPartial&&!runSignal.aborted&&error?.code==='INCOMPLETE_RANKING'&&error.unverified?.type===state.type){
+                            if(!state.pages)state.previewRows.clear();
+                            state.gaps.push(error.unverified);
+                            localStop??=error;
+                            continue;
+                        }
+                        stop(error);throw error;
+                    }
                 }
             };
             await Promise.allSettled(Array.from({length:Math.min(limit,states.length)},()=>worker()));
             if(failure) throw failure;
+            if(localStop)throw localStop;
         }
         // A worker waits for the current page before requesting its native
         // successor. Only transport retries and the bounded recheck repeat reads.
@@ -941,6 +981,17 @@
             }
             state.successor=successor;
             const incomplete=reason=>unconfirmedPage(state,offset,shortPageMessage(state,offset,original.rows.length,nextOffset)+reason);
+            if(allowPartial&&!remainingChecks&&!state.rechecked.has(offset)){
+                if(!canSkipShortPage(state,offset,original,nextOffset,previous,successor)){
+                    throw partialStop(state,offset,shortPageMessage(state,offset,original.rows.length,nextOffset)+
+                        'Recheck limit reached. Could not verify the page boundaries.','budget');
+                }
+                // Follow only the already-loaded native successor. Remember
+                // discarded IDs for duplicate checks, never for score lookup.
+                for(const row of original.rows)(state.omitted??=new Set()).add(row.id);
+                state.gaps.push({type:state.type,offset,missing:null,rank:null,reason:'budget',skipped:true});
+                return {...original,rows:[],ordinal:false,actualOffset:null};
+            }
             // Spend at most one extra attempt on this page. Do not append
             // either version to the result until the whole page is accounted for.
             const fresh=await recheck(state,offset);
@@ -1002,7 +1053,6 @@
                 throw conflict();
             }
             for(const row of before.rows)state.previewRows.delete(row.id);
-            if(!remainingChecks||state.rechecked.has(start))throw conflict();
             const replacement=await recheck(state,start,{movement:true});
             if(!verifiedBoundaryShift(before,replacement,current,offset,state.pageSize,rows[start-1],confirmedEnd))throw conflict();
             // The one insertion must not duplicate a player further up the ranking.
@@ -1094,7 +1144,7 @@
                         (firstRank===previousRank || previousRank<rows.length && firstRank===previousRank+1);
                     const gap=state.gaps.find(item=>item.offset===offset);
                     if(parsed.ordinal && parsed.actualOffset!==offset && !followsTie && !gap)throw incompleteRanking(`Ranking returned a different page position [category=${state.type}; requested offset=${offset}; returned offset=${parsed.actualOffset}]; no complete ranking can be produced.`);
-                    if(parsed.rows.some(row=>players.has(row.id))){
+                    if(parsed.rows.some(row=>players.has(row.id)||state.omitted?.has(row.id))){
                         parsed=await repairMovement(state,offset,rows,before,parsed);
                         lastRank=rows.at(-1).sourceRank;
                     }
@@ -1136,7 +1186,9 @@
             const gaps=states.flatMap(state=>state.gaps);
             checkCoverage(gaps.length>0);
             if(gaps.length){
-                const message=states.map(state=>state.gaps.map(gap=>shortPageMessage(state,gap.offset,state.pageSize-1,gap.offset+state.pageSize)).join('')).join('');
+                const message=states.map(state=>state.gaps.map(gap=>gap.skipped
+                    ?'Recheck limit reached. Unverified page omitted [category='+state.type+'; offset='+gap.offset+']. '
+                    :shortPageMessage(state,gap.offset,state.pageSize-1,gap.offset+state.pageSize)).join('')).join('');
                 const error=incompleteRanking(message+'Missing records. Totals may be incomplete.');
                 error.partial={...previewSnapshot(),gaps};
                 throw error;
@@ -1150,7 +1202,8 @@
                 // First-page previews can precede the per-page integrity checks.
                 for(const state of states)if(!state.pages)state.previewRows.clear();
                 checkCoverage(true);
-                const gaps=[...states.flatMap(state=>state.gaps),failure.unverified];
+                const gaps=states.flatMap(state=>state.gaps);
+                if(!gaps.includes(failure.unverified))gaps.push(failure.unverified);
                 const partial=previewSnapshot();
                 if(partial.rows.length)failure.partial={...partial,gaps};
             }
@@ -1185,15 +1238,28 @@
             }
             return scores;
         }
-        function normalizeRows(rows,base) {
+        function partialPending(row,{includeVillages,completedSources}) {
+            const {scavenge,loot,villages,total}=row.pending||{};
+            if(![scavenge,loot,villages,total].every(value=>typeof value==='boolean') ||
+                scavenge&&loot || total!==(scavenge||loot) || !includeVillages&&(!villages||row.villages!==0) ||
+                TYPES.some(type=>completedSources[type]&&row.pending[RECORD_FIELDS[type]])){
+                throw new Error('Invalid partial ranking flags.');
+            }
+            return {scavenge,loot,villages,total};
+        }
+        function normalizeRows(rows,base,partial) {
             if(!Array.isArray(rows) || rows.length>500000) throw new Error('Invalid ranking cache rows.');
             const ids=new Set();
             const result=Array.from(rows,row=>{
                 if(!row || !validId(row.id) || !validText(row.name,256) || ids.has(row.id)) throw new Error('Invalid or duplicate ranking cache player.');
                 ids.add(row.id);
-                if(row.pending && Object.values(row.pending).some(Boolean)) throw new Error('Incomplete preview cannot be cached.');
-                for(const key of ['scavenge','loot','villages']) if(!Number.isSafeInteger(row[key]) || row[key]<0) throw new Error('Invalid ranking cache value.');
-                const total=row.scavenge+row.loot;
+                if(!partial && row.pending && Object.values(row.pending).some(Boolean)) throw new Error('Incomplete preview cannot be cached.');
+                const pending=partial?partialPending(row,partial):null;
+                for(const key of ['scavenge','loot','villages']){
+                    const missing=pending?.[key]&&(key!=='villages'||partial.includeVillages);
+                    if(missing?row[key]!==null:!validSnapshotScore(row[key]))throw new Error('Invalid ranking cache value.');
+                }
+                const total=(row.scavenge??0)+(row.loot??0);
                 if(!Number.isSafeInteger(total) || row.total!==total) throw new Error('Invalid ranking cache total.');
                 for(const key of ['scavengeDate','lootDate','villagesDate']) if(!validText(row[key],128)) throw new Error('Invalid ranking cache record date.');
                 if(row.classes !== undefined && (!Array.isArray(row.classes) || row.classes.length>16 || row.classes.some(name=>typeof name!=='string'))) throw new Error('Invalid ranking cache classes.');
@@ -1203,17 +1269,65 @@
                     if(!validId(row.tribe.id) || !validText(row.tribe.name,256)) throw new Error('Invalid ranking cache tribe.');
                     tribe={id:row.tribe.id,name:row.tribe.name,href:base?gameURL(base,{screen:'info_ally',id:row.tribe.id}):undefined};
                 }
-                return {id:row.id,name:row.name,...playerScores(row),classes,tribe,href:base?gameURL(base,{screen:'info_player',id:row.id}):undefined,scavenge:row.scavenge,loot:row.loot,villages:row.villages,total,scavengeDate:row.scavengeDate,lootDate:row.lootDate,villagesDate:row.villagesDate};
+                return {id:row.id,name:row.name,...(partial?{pending}:playerScores(row)),classes,tribe,href:base?gameURL(base,{screen:'info_player',id:row.id}):undefined,scavenge:row.scavenge,loot:row.loot,villages:row.villages,total,scavengeDate:row.scavengeDate,lootDate:row.lootDate,villagesDate:row.villagesDate};
             }).sort((a,b)=>b.total-a.total || numericIDs.compare(a.id,b.id));
             result.forEach((row,index)=>{row.rank=index && row.total===result[index-1].total ? result[index-1].rank : index+1;});
             return result;
         }
         const validTime=value=>Number.isSafeInteger(value) && value>0 && !Number.isNaN(new Date(value).getTime());
-        const publicRecords=rows=>rows.map(row=>({id:row.id,name:row.name,...playerScores(row),classes:row.classes,tribe:row.tribe ? {id:row.tribe.id,name:row.tribe.name} : null,scavenge:row.scavenge,loot:row.loot,villages:row.villages,total:row.total,scavengeDate:row.scavengeDate,lootDate:row.lootDate,villagesDate:row.villagesDate}));
+        const publicRecords=rows=>rows.map(row=>({id:row.id,name:row.name,...(row.pending?{pending:row.pending}:playerScores(row)),classes:row.classes,tribe:row.tribe ? {id:row.tribe.id,name:row.tribe.name} : null,scavenge:row.scavenge,loot:row.loot,villages:row.villages,total:row.total,scavengeDate:row.scavengeDate,lootDate:row.lootDate,villagesDate:row.villagesDate}));
         function normalizedSnapshot(snapshot,base,world,includeVillages) {
             if(!snapshot || snapshot.schema!==schema || snapshot.complete!==true || snapshot.world!==world || !validTime(snapshot.loadedAt))return undefined;
             if((snapshot.includeVillages===undefined?true:snapshot.includeVillages)!==includeVillages)return undefined;
             try{return {rows:normalizeRows(snapshot.rows,base),loadedAt:snapshot.loadedAt,includeVillages};}catch{return undefined;}
+        }
+        // A partial has no export overlay or history. Only its known record
+        // values contribute to totals. Missing records must stay unknown.
+        function normalizePartial(value,base,world){
+            const {loadedAt,includeVillages,loadedPages,totalPages}=value;
+            const maxPages=(includeVillages?3:2)*MAX_PAGES_PER_CATEGORY;
+            if(value.complete!==false||typeof includeVillages!=='boolean'||!validTime(loadedAt)||
+                value.world!==undefined&&value.world!==world||!value.rows?.length||
+                !Number.isInteger(loadedPages)||loadedPages<1||loadedPages>maxPages||
+                totalPages!==null&&(!Number.isInteger(totalPages)||totalPages<loadedPages||totalPages>maxPages)||
+                !Array.isArray(value.gaps)||!value.gaps.length||value.gaps.length>maxPages||
+                TYPES.some(type=>typeof value.completedSources?.[type]!=='boolean')||
+                !includeVillages&&value.completedSources.loot_vil)throw new Error('Invalid partial ranking.');
+            const completedSources=Object.fromEntries(TYPES.map(type=>[type,value.completedSources[type]]));
+            const gaps=Array.from(value.gaps,({type,offset,missing,rank,reason,skipped,detail})=>{
+                if(!TYPES.includes(type)||completedSources[type]||!includeVillages&&type==='loot_vil'||
+                    !Number.isSafeInteger(offset)||offset<0||missing!==1&&missing!==null||
+                    rank!==null&&(!Number.isSafeInteger(rank)||rank<=offset||missing!==1)||
+                    reason!==undefined&&!['incomplete','movement','budget'].includes(reason)||
+                    skipped!==undefined&&skipped!==true||detail!==undefined&&!validText(detail,256)){
+                    throw new Error('Invalid partial ranking gap.');
+                }
+                const gap={type,offset,missing,rank};
+                if(reason)gap.reason=reason;
+                if(skipped)gap.skipped=true;
+                if(detail)gap.detail=detail;
+                return gap;
+            });
+            const rows=normalizeRows(value.rows,base,{includeVillages,completedSources});
+            return {world,complete:false,includeVillages,loadedAt,loadedPages,totalPages,completedSources,gaps,rows:base?rows:publicRecords(rows)};
+        }
+        function storedPartial(value,base,world,includeVillages){
+            if(value?.schema!==schema||value.world!==world||value.includeVillages!==includeVillages)return null;
+            try{return normalizePartial(value,base,world);}catch{return null;}
+        }
+        // Cleanup is optional. Suppress only errors for the partial key, so
+        // losing or failing to delete a preview cannot abort a Full save.
+        function expirePartial(store,key,loadedAt){
+            const ignore=event=>event.preventDefault();
+            try{
+                const request=store.get(key+'|partial');
+                request.onerror=ignore;
+                request.onsuccess=()=>{
+                    if(request.result?.loadedAt<=loadedAt){
+                        try{store.delete(key+'|partial').onerror=ignore;}catch{/* Read checks the Full timestamp too. */}
+                    }
+                };
+            }catch{/* Leave the separate partial key alone. */}
         }
         function openDatabase(signal) {
             return new Promise((resolve,reject)=>{
@@ -1653,6 +1767,27 @@
                     };
                 });
             },
+            async readPartial(base,{includeVillages=true,signal}={}) {
+                return access(base,includeVillages,'readonly',signal,({world,key,entries,snapshot,get,done})=>{
+                    const fullAt=entries[0]?.fullLoadedAt??snapshot?.loadedAt??0;
+                    get(key+'|partial',saved=>done(saved?.loadedAt>fullAt?storedPartial(saved,base,world,includeVillages):null));
+                },true);
+            },
+            async writePartial(base,partial,{signal}={}) {
+                aborted(signal);
+                const saved=normalizePartial(partial,null,worldFor(base));
+                const {includeVillages,loadedAt}=saved;
+                // Check both dates in the same transaction. Quick may have
+                // finished after this partial, but it does not replace records.
+                return access(base,includeVillages,'readwrite',signal,({world,key,entries,snapshot,get,store,done})=>{
+                    if((entries[0]?.fullLoadedAt??snapshot?.loadedAt??0)>=loadedAt)return done(false);
+                    get(key+'|partial',prior=>{
+                        if(prior?.loadedAt>=loadedAt&&storedPartial(prior,null,world,includeVillages))return done(false);
+                        store.put({schema,...saved},key+'|partial');
+                        done(true);
+                    });
+                },true);
+            },
             async read(base,{includeVillages=true,signal,fullAfter}={}) {
                 return access(base,includeVillages,'readonly',signal,({snapshot,world,key,entries,get,done})=>{
                     // A coverage check only needs a more recent Full. Skip
@@ -1692,6 +1827,7 @@
                     if(previous)saved.previous={schema,world,complete:true,loadedAt:previous.loadedAt,includeVillages,rows:publicRecords(previous.rows)};
                     saveObservation(context,next,[previous,embeddedPrevious(context,includeVillages)],previous?.loadedAt,startedAt);
                     store.put(saved,key);
+                    expirePartial(store,key,loadedAt);
                     done({previous});
                 });
             },
@@ -6055,34 +6191,44 @@ ${scope} [data-sign=loss] { color:#982d21; }
         retrySave.type='button';
         retrySave.dataset.action='retry-save';
         saveHelp.append(' Save locally before closing. No new requests.');
-        // A partial ranking lives only in this panel. Switching views never
-        // changes the full roster used by Quick, comparisons or local history.
+        // A separate local result can be reopened without changing the roster
+        // used by Quick, comparisons or local history.
         let partialResult=null;
         const partialBar=add('div',undefined,statusCopy);
         partialBar.dataset.role='partial-ranking';
-        const partialLabel=add('span',undefined,partialBar);
+        const partialLabel=add('div',undefined,partialBar);
+        partialLabel.style.display='inline';
         const showPartial=add('button','View partial results',partialBar);
         showPartial.type='button';showPartial.dataset.action='show-partial';
-        function partialSummary({gaps,completedSources,includeVillages,loadedAt,totalPages}){
-            const categories=[];
+        function setPartial(result){
+            partialResult=result;
+            partialLabel.replaceChildren();
+            if(!result)return;
+            const {gaps,completedSources,includeVillages,loadedAt,totalPages,saved}=result;
+            partialLabel.append('Partial · '+(saved?'Saved ':'This panel only · ')+new Date(loadedAt).toLocaleString()+
+                (includeVillages?' · Villages on':' · Villages off')+(totalPages===null?' · Stopped early':'')+' · ');
+            const expanded=gaps.length>1||gaps.some(gap=>gap.detail);
+            const issues=expanded?add('details',undefined,partialLabel):partialLabel;
+            if(expanded){
+                issues.style.display='inline-block';
+                add('summary',gaps.length+' page issue'+(gaps.length===1?'':'s'),issues);
+            }
             for(const type of TYPES){
                 if(type==='loot_vil'&&!includeVillages)continue;
-                const issues=gaps.filter(gap=>gap.type===type);
-                if(!issues.length&&completedSources?.[type]!==false)continue;
-                const details=[];
-                const missing=issues.filter(gap=>gap.missing===1);
-                if(missing.length===1&&missing[0].rank)details.push('missing rank '+missing[0].rank);
-                else if(missing.length){
-                    const minimum=totalPages===null||missing.length!==issues.length;
-                    details.push((minimum?'at least ':'')+missing.length+' missing record'+(missing.length===1?'':'s'));
+                const pages=gaps.filter(gap=>gap.type===type);
+                if(!pages.length&&completedSources?.[type]!==false)continue;
+                const missing=pages.filter(gap=>gap.missing===1).length;
+                const label=add(expanded?'div':'span',CATEGORY_NAMES[type],issues);
+                if(!pages.length)label.append(' · incomplete');
+                if(missing>1)label.append(' · '+(totalPages===null||missing<pages.length?'at least ':'')+missing+' missing records');
+                for(const gap of pages){
+                    const reason=gap.missing===1?(gap.rank?'missing rank '+gap.rank:'missing record'):
+                        gap.reason==='movement'?'ranking positions changed':
+                        gap.reason==='budget'?'verification limit reached'+(gap.skipped?', page omitted':', ranking stopped'):'incomplete page';
+                    label.append(' · offset '+gap.offset+' · '+reason+(gap.detail?' ('+gap.detail+')':''));
                 }
-                if(issues.some(gap=>gap.reason==='movement'))details.push('ranking positions changed');
-                if(!issues.length||issues.some(gap=>gap.reason==='incomplete'))details.push('incomplete');
-                const location=issues.length===1?' at offset '+issues[0].offset:'';
-                categories.push(CATEGORY_NAMES[type]+location+' · '+details.join(', '));
             }
-            return 'Partial · '+new Date(loadedAt).toLocaleTimeString()+
-                (totalPages===null?' · Stopped early':'')+' · '+categories.join(' / ')+' ';
+            partialLabel.append(' ');
         }
         const modeMatches=()=>lastComplete?.includeVillages===includeVillages.checked;
         const quickReady=()=>!restoring&&modeMatches()&&lastComplete.saved&&lastComplete.rows.length>0;
@@ -6134,7 +6280,6 @@ ${scope} [data-sign=loss] { color:#982d21; }
             const toggle=Boolean(partialResult&&lastComplete);
             showPartial.hidden=!toggle;showPartial.style.display=toggle?'':'none';
             showPartial.disabled=!toggle||busy||restoring;
-            if(!partialResult)partialLabel.textContent='';
             showPartial.textContent=!toggle?'':model?.partial?'Back to complete ranking':'View partial results';
             diagnostics.setLocked(busy||restoring||!modeMatches()||!model?.complete);
             todayRefresh.disabled=busy||serverPause.remaining()>0;
@@ -6217,7 +6362,6 @@ ${scope} [data-sign=loss] { color:#982d21; }
                 const startedAt=state.nextAllowedAt-EDITION.worldRefreshInterval;
                 if(EDITION.worldRefreshInterval)collectionStarts.set(signal,startedAt);
                 pendingSave=null;
-                if(action==='full')partialResult=null;
                 refreshReport.start(action,startedAt);
                 if(signal.aborted)refreshReport.cancel();
                 tabs.send('gate');
@@ -6244,7 +6388,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
             const mode=model.includeVillages?'Villages on':'Villages off';
             const nextMode=model.includeVillages!==includeVillages.checked?` Next refresh: village counts ${includeVillages.checked?'included':'not loaded'}. Use Full Refresh for this setting.`:'';
             if(model.partial){
-                snapshotInfo.textContent=' · Partial results · '+mode+' · Not saved. Dashes mark unavailable values. ≥ shows a minimum. Ranks and comparisons are unavailable.';
+                snapshotInfo.textContent=' · Partial results · '+mode+' · Dashes mark unavailable values. ≥ shows a minimum. Ranks and comparisons are unavailable.';
                 recordInfoText.textContent='One or more ranking pages were incomplete. This view may omit players or scores. Only the complete ranking can be used for history and comparisons.';
                 return;
             }
@@ -6735,7 +6879,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
         const install=prepared=>{
             model=prepared;distanceOrder=null;
             if(model.complete){
-                if(partialResult&&model.loadedAt>=partialResult.loadedAt&&model.includeVillages===partialResult.includeVillages)partialResult=null;
+                if(partialResult&&model.loadedAt>=partialResult.loadedAt&&model.includeVillages===partialResult.includeVillages)setPartial(null);
                 const target=pendingSave?.source;
                 if(target?.includeVillages===model.includeVillages&&
                     (model.loadedAt>target.loadedAt||model.loadedAt===target.loadedAt&&model.statsLoadedAt>target.statsLoadedAt))pendingSave=null;
@@ -7074,7 +7218,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
                     refreshing=Boolean(lastComplete);
                     await claimWorldRefresh(signal,'full');
                 }
-                if(!lastComplete){model=null;render();snapshotInfo.hidden=true;}
+                if(!lastComplete){setPartial(null);model=null;render();snapshotInfo.hidden=true;}
                 const previousRows=lastComplete?.includeVillages===runIncludeVillages?lastComplete.fullRows:undefined;
                 const options={url,allowPartial:true,previousRows,previousResources,includeVillages:runIncludeVillages,delay:requestDelay,concurrency:requestMaximum,fetch:sharedFetch,parseHTML:html=>new window.DOMParser().parseFromString(html,'text/html'),signal:runController.signal,onFirstPage:({type,document:sourceDocument})=>{
                     if(!active()||todayEpoch!==todayToken||todayFailed||!TYPES.includes(type)||!checkTodayContext())return;
@@ -7157,8 +7301,13 @@ ${scope} [data-sign=loss] { color:#982d21; }
                 clearTicker();refreshing=false;
                 if(error.code==='INCOMPLETE_RANKING'&&active()&&collectionStarts.has(runController.signal)){
                     if(error.partial?.rows.length){
-                        partialResult={...error.partial,loadedAt:Date.now()};
-                        partialLabel.textContent=partialSummary(partialResult);
+                        const partial={...error.partial,loadedAt:Date.now()};
+                        // A storage failure must never prevent the admitted Quick fallback.
+                        let saved=false;
+                        try{saved=await cache.writePartial?.(currentURL,partial,{signal:runController.signal});}
+                        catch{/* Keep the verified rows available in this panel. */}
+                        if(!active())return;
+                        setPartial({...partial,saved});
                         if(!lastComplete)displayPartial();
                     }else if(error.unverified&&!lastComplete){
                         // The boundary check discarded every row in the live preview.
@@ -7173,7 +7322,7 @@ ${scope} [data-sign=loss] { color:#982d21; }
                         await refreshSavedPlayers(runController,runEpoch,true,error.retryIn);
                         return;
                     }
-                    if(partialResult){
+                    if(error.partial?.rows.length){
                         refreshReport.finish(error);
                         status.textContent=lastComplete?'Ranking incomplete. Previous complete snapshot remains displayed.':'Partial results only. No complete ranking was saved.';
                         return;
@@ -7251,12 +7400,25 @@ ${scope} [data-sign=loss] { color:#982d21; }
             try {
                 let saved=await cache.read(currentURL,{includeVillages:requested,signal:owner?.signal});
                 if(!current())return;
+                // A failed partial read cannot block a Full or change the hourly gate.
+                const readPartial=async mode=>{
+                    const local=partialResult?.includeVillages===mode?partialResult:null;
+                    try{
+                        const stored=await cache.readPartial?.(currentURL,{includeVillages:mode,signal:owner?.signal});
+                        if(stored&&(!local||stored.loadedAt>local.loadedAt))return {...stored,saved:true};
+                    }catch{/* Complete rankings are independently usable. */}
+                    return local;
+                };
+                let partial=await readPartial(requested);
+                if(!current())return;
                 // The selected mode can be an empty preference for the next Full
                 // Refresh. Continue synchronizing the ranking still on screen.
                 const fallback=lastComplete?.includeVillages??!requested;
                 if(!cleanup&&(startup||fromTab)&&!saved&&!unsavedRankings.has(requested)&&requested!==fallback){
                     requested=fallback;
                     saved=await cache.read(currentURL,{includeVillages:requested,signal:owner?.signal});
+                    if(!current())return;
+                    if(!partial)partial=await readPartial(requested);
                     if(!current())return;
                 }
                 if(rankingReadError&&cacheNotice.textContent===rankingReadError)notice(lastComplete?.saveNotice||'');
@@ -7290,6 +7452,19 @@ ${scope} [data-sign=loss] { color:#982d21; }
                     unsavedRankings.delete(requested);
                     const memory=unsavedBaselines.get(requested);
                     if(memory&&memory.loadedAt===saved.loadedAt)saved={...saved,previous:memory.previous};
+                }
+                const fullForPartial=partial?.includeVillages===requested?saved:lastComplete;
+                if(partial&&fullForPartial?.includeVillages===partial.includeVillages&&fullForPartial.loadedAt>=partial.loadedAt)partial=null;
+                if(saved||partial){
+                    const changed=partialResult!==partial;
+                    if(changed)setPartial(partial);
+                    if(!saved&&!lastComplete&&partial&&(changed||!model?.partial)){
+                        displayPartial();
+                        status.textContent='Partial results only. No complete ranking was saved.';
+                    }else if(changed&&model?.partial&&lastComplete){
+                        // Never leave an old partial on screen under another result's timestamp.
+                        install(lastComplete);
+                    }
                 }
                 if(!saved)return;
                 if(lastComplete&&lastComplete.includeVillages===(saved.includeVillages!==false)){

@@ -12,7 +12,7 @@ Project home: [blagagrobert-cell/SimpleGeb-s-TW-scripts](https://github.com/blag
 
 The [approval workflow](docs/approval-workflow.md) explains candidate freezing, evidence and manual promotion. A candidate is never promoted to `live` automatically.
 
-The [v0.14.25 submission packet](docs/submissions/tribal-chronicle-v0.14.25/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
+The [v0.14.26 submission packet](docs/submissions/tribal-chronicle-v0.14.26/README.md) identifies the exact Library file on this branch, its checksum and offline validation. Build the ZIP with `python3 tools/prepare-submission.py`. The acceptance launcher still follows the separate `acceptance` branch. Live testing, licence acceptance and submission remain pending.
 
 ## Tribal Chronicle
 
@@ -48,7 +48,7 @@ javascript:(async function(){if(document.getElementById('sg-combined-records')){
 
 Each launch resolves the current `acceptance` commit through the public GitHub API and loads that exact commit's `scripts/library/combined-records.js` from jsDelivr. It avoids branch-CDN cache delays and never falls back to an older bundled version. Close the existing panel or reload before launching to adopt an update; an active panel is never replaced. Repeated clicks while loading share the current attempt. API/network/rate-limit or CDN failures show an alert; the game must permit these external hosts.
 
-This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.14.25, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
+This external launcher is only for acceptance testing. The standalone Library submission file remains free of external loading/updating code. For a reproducible test of v0.14.26, use the pinned file in the review ZIP. The acceptance launcher follows only the version published to that channel.
 
 ### Quickbar installation and use
 
@@ -72,7 +72,7 @@ This is the recommended **latest-version launcher**. Its loader file is immutabl
 
 To adopt an update, **close the existing panel and launch again**, or reload the game before launching. An open panel keeps running its current code; the launcher does not interrupt an ongoing ranking load to replace it.
 
-The panel header shows **Made by Simple Geb** beside the running version, for example **Tribal Chronicle v0.14.25**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
+The panel header shows **Made by Simple Geb** beside the running version, for example **Tribal Chronicle v0.14.26**. The version identifies the loaded code. The freshness indicators show when the displayed data was collected.
 
 Use **Update** in the header to check the latest validated release. It reports **Already latest** when the version matches, or replaces the idle panel and reports **Updated to v…** after a successful update. Checks and failures appear beside the button. Updates are disabled while rankings or Today values load; loading actions are locked during an update. A failed update keeps the existing panel. This explicit action uses the same public GitHub release ref and immutable CDN host, including when you originally launched a fixed version.
 
@@ -102,7 +102,7 @@ javascript:(function(){var s=document.createElement('script');s.src='https://cdn
 
 The fixed-runtime option omits `sg_latest=1` and does not receive automatic updates. Use the recommended marked loader for latest-on-reload behavior.
 
-If loading fails, check the error message. A CDN/network error or browser content-security restriction may prevent the launcher from running; do not disable browser security controls. An unavailable category or unsupported game layout stops the script without producing a partial ranking. If your account has no quickbar editor, this installation method is unavailable for that account. If collection stops on a pagination error, report the full panel message: it includes the category, collection/discovery phase, offset and row count without account tokens. Browser-extension messaging errors and blocked ad requests may be unrelated to the script.
+If loading fails, check the error message. A CDN/network error or browser content-security restriction may prevent the launcher from running; do not disable browser security controls. An unavailable category or unsupported game layout can prevent a complete ranking. If your account has no quickbar editor, this installation method is unavailable for that account. If collection stops on a pagination error, report the full panel message: it includes the category, collection/discovery phase, offset and row count without account tokens. Browser-extension messaging errors and blocked ad requests may be unrelated to the script.
 
 The player table starts with **Rank**, **Points**, **Player** and **Tribe**, followed by resource records, villages plundered and four opponents defeated scores. Hover over, focus or tap an underlined record to see the date it was achieved. Press Escape to dismiss the date.
 
@@ -159,11 +159,17 @@ A short page can also lead to a blank page with no further **Next** link. If the
 
 A newcomer can hide the loss of another player by keeping the count unchanged. The panel can recheck a short last page once if the missing player’s previous positive score fits at the bottom or matches a group sharing the same score and rank higher on the page. This uses the same allowance, even after checking a move across pages. Only a fresh reading can restore a score.
 
-When verified rows are available after an incomplete refresh, **View partial results** opens them separately. The summary groups known gaps by category. If positions changed or collection stopped early, the panel flags the affected rankings without guessing how many players are missing. A dash means unavailable and **≥** marks a minimum. For example, 600 plundered and an unverified scavenging score show as **≥ 600** combined.
+### When a Full Refresh is incomplete
 
-With no previous ranking the panel can show partial results directly. If a change in positions invalidates every preview row, the panel clears the table and explains why. If you have a saved ranking, **Back to complete ranking** returns to it. A successful Quick fallback can add fresh statistics for matching players. If it fails, the partial view shows dashes in those columns. Partial results stay in the open panel, outside saved rankings, history and comparisons.
+If the panel uses its last recheck and finds another page with 24 of 25 records, it can still follow the game’s links. It skips that entire page when the ranks, scores and player IDs on both sides confirm where the next page starts. If the boundary is unclear, the panel stops that ranking. Other rankings can continue where safe. These results always stay partial.
 
-**Favorites** immediately shows starred players among the verified rows. **Compare players** stays unavailable in partial results. Your previous selections return with the complete ranking. Switching views sends no requests.
+Choose **View partial results** to inspect the verified rows. Expand **page issues** to see each affected category, page offset and reason. A missing rank identifies a known gap. A skipped page or early stop can leave an unknown number of records missing. A dash means unavailable and **≥** marks a minimum. For example, 600 plundered and an unknown scavenging score give **≥ 600** combined.
+
+Both editions try to save the latest partial result separately in this browser for each game origin and **Villages** setting. A newer complete ranking clears the partial result for that setting. When you reopen the panel, it shows the complete ranking first if you have one. Use **View partial results** and **Back to complete ranking** to switch locally. With only a partial result available, you can inspect it directly. A storage failure can leave the new partial result available only until you close the panel.
+
+Partial results never supply a player list for Quick Refresh or a baseline for history, graphs or comparisons. A successful Quick fallback can add fresh statistics for matching players. If it fails, those columns show dashes.
+
+**Favorites** immediately shows starred players among the verified rows. **Compare players** stays unavailable in partial results. Your previous selections return with the complete ranking.
 
 If a listed player’s previous positive record disappears, the panel keeps the last complete ranking. A zero shown by the game is valid. Players who leave all rankings can drop off the list.
 
@@ -199,7 +205,7 @@ Preferences such as page size, view, tribe selection and village counts are loca
 
 Without a saved snapshot, the script shows an **incomplete preview** after loading the first page of each selected source category, while the remaining pages continue loading. Preview updates are throttled to avoid unnecessary rendering work. You can change views or browse already loaded entries.
 
-Preview ranks are not final world ranks: rank cells show an em dash, leader percentages are withheld, missing components display as pending, and incomplete totals use a lower-bound marker. Tribe sums and loaded-player counts are provisional too. Only the complete final result is saved. Cancelling leaves any preview visibly incomplete.
+Preview ranks are not final world ranks: rank cells show an em dash, leader percentages are withheld, missing components display as pending, and incomplete totals use a lower-bound marker. Tribe sums and loaded-player counts are provisional too. An in-progress preview stays in the panel. Cancelling leaves it visibly incomplete. If a change in positions invalidates every preview row, the panel clears the table and explains why.
 
 With a saved snapshot, the panel keeps the complete ranking visible during a full load. Cancel or Close stops unfinished work. If the browser has already saved the ranking or Quick statistics, that result stands. The panel reports what was saved and skips any remaining map work. A completed map save also stands.
 
@@ -459,4 +465,4 @@ The Players and Favorites views group the view, tribe, continent and distance co
 
 Both editions enforce the same hourly world collection limit described under [Saved world rankings and Refresh](#saved-world-rankings-and-refresh). This reflects the Script Library Rules observed on Beta zz1 on 3 December 2026. Passing offline checks does not grant game approval.
 
-Each ranking attempt has a 20-second timeout. A run stops at 10,000 pages per category, or sooner at the end of each ranking. A full collection also permits two verification reads, or three with **Villages** enabled. Each category and offset combination can be rechecked once. The adjacent boundary check counts toward the page limit. Cancellation, category mismatches, malformed records, unresolved gaps, duplicate players and request failures prevent saving an incomplete ranking. The table defaults to 25 players per output page, with 50, 100 and 250 also available. Page changes use the loaded results and do not request rankings again. These limits are implementation choices pending team review.
+Each ranking attempt has a 20-second timeout. A run stops at 10,000 pages per category, or sooner at the end of each ranking. A full collection also permits two verification reads, or three with **Villages** enabled. Each category and offset combination can be rechecked once. The adjacent boundary check counts toward the page limit. Cancellation, category mismatches, malformed records, unresolved gaps, duplicate players and request failures prevent an incomplete ranking from replacing the last complete one. The table defaults to 25 players per output page, with 50, 100 and 250 also available. Page changes use the loaded results and do not request rankings again. These limits are implementation choices pending team review.

@@ -31,7 +31,7 @@
         let remainingChecks=states.length;
         function partialStop(state,offset,message,reason='incomplete'){
             const error=incompleteRanking(message);
-            error.unverified={type:state.type,offset,missing:null,rank:null,reason};
+            error.unverified={type:state.type,offset,missing:null,rank:null,reason,detail:message.slice(0,256)};
             return error;
         }
         function unconfirmedPage(state,offset,message){
@@ -42,7 +42,8 @@
         }
         function recheck(state,offset,options={}){
             if(!remainingChecks||state.rechecked.has(offset)){
-                throw partialStop(state,offset,'No further page verification available [category='+state.type+'; offset='+offset+'].');
+                const detail=state.rechecked.has(offset)?'This page was already rechecked.':'The shared page recheck limit was reached.';
+                throw partialStop(state,offset,detail+' No further verification available [category='+state.type+'; offset='+offset+'].','budget');
             }
             remainingChecks--;
             state.rechecked.add(offset);
@@ -119,15 +120,28 @@
         }
         runSignal.addEventListener('abort',pump,{once:true});
         async function phase(work) {
-            let index=0;
+            let index=0,localStop=null;
             const worker=async()=>{
                 while(index<states.length) {
-                    try {aborted(runSignal);await work(states[index++]);}
-                    catch(error) {stop(error);throw error;}
+                    const state=states[index++];
+                    try {aborted(runSignal);await work(state);}
+                    catch(error) {
+                        // Only an explicit category-local integrity stop may
+                        // leave other rankings running. Transport and access
+                        // errors, cancellation and unexpected errors still win.
+                        if(allowPartial&&!runSignal.aborted&&error?.code==='INCOMPLETE_RANKING'&&error.unverified?.type===state.type){
+                            if(!state.pages)state.previewRows.clear();
+                            state.gaps.push(error.unverified);
+                            localStop??=error;
+                            continue;
+                        }
+                        stop(error);throw error;
+                    }
                 }
             };
             await Promise.allSettled(Array.from({length:Math.min(limit,states.length)},()=>worker()));
             if(failure) throw failure;
+            if(localStop)throw localStop;
         }
         // A worker waits for the current page before requesting its native
         // successor. Only transport retries and the bounded recheck repeat reads.
@@ -369,6 +383,17 @@
             }
             state.successor=successor;
             const incomplete=reason=>unconfirmedPage(state,offset,shortPageMessage(state,offset,original.rows.length,nextOffset)+reason);
+            if(allowPartial&&!remainingChecks&&!state.rechecked.has(offset)){
+                if(!canSkipShortPage(state,offset,original,nextOffset,previous,successor)){
+                    throw partialStop(state,offset,shortPageMessage(state,offset,original.rows.length,nextOffset)+
+                        'Recheck limit reached. Could not verify the page boundaries.','budget');
+                }
+                // Follow only the already-loaded native successor. Remember
+                // discarded IDs for duplicate checks, never for score lookup.
+                for(const row of original.rows)(state.omitted??=new Set()).add(row.id);
+                state.gaps.push({type:state.type,offset,missing:null,rank:null,reason:'budget',skipped:true});
+                return {...original,rows:[],ordinal:false,actualOffset:null};
+            }
             // Spend at most one extra attempt on this page. Do not append
             // either version to the result until the whole page is accounted for.
             const fresh=await recheck(state,offset);
@@ -430,7 +455,6 @@
                 throw conflict();
             }
             for(const row of before.rows)state.previewRows.delete(row.id);
-            if(!remainingChecks||state.rechecked.has(start))throw conflict();
             const replacement=await recheck(state,start,{movement:true});
             if(!verifiedBoundaryShift(before,replacement,current,offset,state.pageSize,rows[start-1],confirmedEnd))throw conflict();
             // The one insertion must not duplicate a player further up the ranking.
@@ -522,7 +546,7 @@
                         (firstRank===previousRank || previousRank<rows.length && firstRank===previousRank+1);
                     const gap=state.gaps.find(item=>item.offset===offset);
                     if(parsed.ordinal && parsed.actualOffset!==offset && !followsTie && !gap)throw incompleteRanking(`Ranking returned a different page position [category=${state.type}; requested offset=${offset}; returned offset=${parsed.actualOffset}]; no complete ranking can be produced.`);
-                    if(parsed.rows.some(row=>players.has(row.id))){
+                    if(parsed.rows.some(row=>players.has(row.id)||state.omitted?.has(row.id))){
                         parsed=await repairMovement(state,offset,rows,before,parsed);
                         lastRank=rows.at(-1).sourceRank;
                     }
@@ -564,7 +588,9 @@
             const gaps=states.flatMap(state=>state.gaps);
             checkCoverage(gaps.length>0);
             if(gaps.length){
-                const message=states.map(state=>state.gaps.map(gap=>shortPageMessage(state,gap.offset,state.pageSize-1,gap.offset+state.pageSize)).join('')).join('');
+                const message=states.map(state=>state.gaps.map(gap=>gap.skipped
+                    ?'Recheck limit reached. Unverified page omitted [category='+state.type+'; offset='+gap.offset+']. '
+                    :shortPageMessage(state,gap.offset,state.pageSize-1,gap.offset+state.pageSize)).join('')).join('');
                 const error=incompleteRanking(message+'Missing records. Totals may be incomplete.');
                 error.partial={...previewSnapshot(),gaps};
                 throw error;
@@ -578,7 +604,8 @@
                 // First-page previews can precede the per-page integrity checks.
                 for(const state of states)if(!state.pages)state.previewRows.clear();
                 checkCoverage(true);
-                const gaps=[...states.flatMap(state=>state.gaps),failure.unverified];
+                const gaps=states.flatMap(state=>state.gaps);
+                if(!gaps.includes(failure.unverified))gaps.push(failure.unverified);
                 const partial=previewSnapshot();
                 if(partial.rows.length)failure.partial={...partial,gaps};
             }

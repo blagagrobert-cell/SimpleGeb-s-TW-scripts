@@ -66,7 +66,8 @@ async function open(t,source,{seed=true,failedQuick=false,stopped=false,nearby=f
             [{type:'loot_res',offset:25,missing:null,rank:null,reason:'incomplete'}]:
             [{type:'scavenge',offset:25,missing:1,rank:28},
              {type:'scavenge',offset:75,missing:1,rank:null},
-             {type:'loot_res',offset:50,missing:null,rank:null,reason:'movement'}];
+             {type:'loot_res',offset:50,missing:null,rank:null,reason:'movement'},
+             {type:'loot_res',offset:125,missing:null,rank:null,reason:'budget',skipped:true}];
         const partial={rows,complete:false,includeVillages:true,loadedPages:10,totalPages:stopped?null:10,
             completedSources:{scavenge:false,loot_res:false,loot_vil:false},gaps};
         throw Object.assign(new Error('Ranking incomplete.'),{code:'INCOMPLETE_RANKING',partial});
@@ -130,7 +131,8 @@ for(const [edition,source] of [['development',development],['Library',library]])
         const summary=role('partial-ranking').textContent;
         assert.match(summary,/scavenging.*2 missing records/i);
         assert.equal(summary.match(/scavenging/gi).length,1);
-        assert.match(summary,/plundered resources.*positions changed/i);
+        assert.match(summary,/offset 25.*missing rank 28.*offset 75.*missing record/i);
+        assert.match(summary,/plundered resources.*offset 50.*positions changed.*offset 125.*verification limit.*omitted/i);
         assert.doesNotMatch(summary,/1 missing record/i);
         assert.match(role('ranking-table').textContent,/Saved player/);
         const {quick,...full}=await cache.read(url);

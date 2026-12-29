@@ -780,7 +780,7 @@ test('cancellation after a confirmed gap never exposes a partial payload',async 
 for(const [name,edition] of [['Development',development],['Library',library]]){
  for(const villages of [false,true]){
   const budget=villages?3:2;
-  test(name+' pools '+budget+' verifications across active rankings and stops on exhaustion',async t=>{
+  test(name+' pools '+budget+' verifications across active rankings and skips an unverified page on exhaustion',async t=>{
    for(const excess of [false,true]){
     const broken=budget+Number(excess);
     const s=fixture(t,edition,(offset,visit)=>{
@@ -792,9 +792,11 @@ for(const [name,edition] of [['Development',development],['Library',library]]){
      await assert.rejects(load,error=>{
       assert.equal(error.code,'INCOMPLETE_RANKING');
       const partial=error.partial;
-      assert.deepEqual(partial.gaps,[{type:'scavenge',offset:broken*3,rank:null,missing:null,reason:'incomplete'}]);
+      assert.deepEqual(partial.gaps,[{type:'scavenge',offset:broken*3,rank:null,missing:null,reason:'budget',skipped:true}]);
       assert.equal(partial.completedSources.scavenge,false);
-      assert.equal(partial.rows.length,broken*3);
+      assert.equal(partial.totalPages,6+budget-1);
+      const kept=Array.from({length:18},(_,i)=>i+1).filter(id=>id<=broken*3||id>broken*3+3);
+      assert.deepEqual(partial.rows.map(row=>Number(row.id)),kept);
       return true;
      });
     }else{
@@ -834,7 +836,14 @@ for(const [name,edition] of [['Development',development],['Library',library]]){
    return {ids:Array.from({length:first&&[3,9].includes(offset)?2:3},(_,i)=>offset+1+i)};
   };
   const s=fixture(t,edition,offset=>data('scavenge',offset),data);
-  await assert.rejects(s.load({includeVillages:true,allowPartial:true}),error=>error.partial?.gaps.some(g=>g.reason==='incomplete'));
+  await assert.rejects(s.load({includeVillages:true,allowPartial:true}),error=>{
+   const p=error.partial;
+   assert.equal(p.totalPages,15);
+   assert.equal(p.gaps.length,3);
+   assert.ok(p.gaps.every(g=>g.reason==='budget'&&g.skipped&&g.offset===9));
+   assert.deepEqual(p.rows.map(row=>Number(row.id)),[1,2,3,4,5,6,7,8,9,13,14,15]);
+   return true;
+  });
   assert.equal(seen.length-new Set(seen).size,3);
   assert.ok(seen.every(key=>seen.filter(item=>item===key).length<=2));
  });

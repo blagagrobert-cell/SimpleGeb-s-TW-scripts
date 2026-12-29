@@ -431,7 +431,7 @@ async function main(){
  assert.equal(profile.attemptsPerRecheck,1);
  assert.equal(profile.maximumAttemptsPerExport,2);
  assert.equal(profile.localSaveRetryRequests,0);
- assert.equal(profile.partialRankingStorage,false);
+ assert.equal(profile.partialRankingStorage,true);
  assert.equal(profile.quickFallbackWithinCollection,true);
  assert.ok(artifact.startsWith('/* Simple Geb — Tribal Chronicle v'+version+'\n'));
  await check('frozen artifact identity and external updater exclusion',async()=>{assert.match(artifact,/UNAPPROVED/);assert.doesNotMatch(artifact,/api\.github|cdn\.jsdelivr|UPDATE_LAUNCH|LATEST_LAUNCH|updateLaunch|createElement\(['"]script/);return {sha256:expected,externalHostAndUpdaterSignaturesAbsent:true};});
@@ -508,8 +508,9 @@ async function main(){
       assert.deepEqual(partial.gaps.map(gap=>gap.rank),[5,8]);
       assert.equal(partial.rows.length,16);
      }else{
-      assert.equal(partial.gaps[0].reason,'incomplete');
-      assert.equal(partial.rows.length,12);
+      assert.deepEqual(partial.gaps,[{type:'scavenge',offset:12,reason:'budget',skipped:true,missing:null,rank:null}]);
+      assert.equal(partial.rows.length,15);
+      assert.equal(partial.rows.at(-1).id,'18');
      }
      return true;
     });
@@ -520,6 +521,50 @@ async function main(){
    results.push({villages,scenario,offsets,verificationAttempts:limit,minStartSpacingMs:minimumSpacing(starts)});
   }
   return {results};
+ });
+ await check('Library continues after four short pages and restores verified rows separately',async()=>{
+  const sim=scheduler(),requests=[],starts=[],browser={indexedDB:new IDBFactory(),setTimeout,clearTimeout};
+  const standings=Array.from({length:175},(_,i)=>({id:i+1,score:999-i}));
+  const holes=new Set(['scavenge:25','loot_res:75','loot_res:125','loot_vil:50']);
+  let partial;
+  const job=source.loadRankings({url:base,allowPartial:true,includeVillages:true,clock:sim.clock,wait:sim.wait,parseHTML,
+   fetch:async url=>{
+    const params=new URL(url).searchParams,type=params.get('type'),offset=Number(params.get('offset'));
+    const key=type+':'+offset;
+    requests.push(key);starts.push(sim.clock());
+    const body=smallRanking(type,offset,holes.has(key)?24:25,offset<150?offset+25:null,null,standings);
+    return {ok:true,status:200,url,text:async()=>body};
+   }});
+  await assert.rejects(sim.drive(job),error=>{
+   assert.equal(error.code,'INCOMPLETE_RANKING');
+   partial=error.partial;
+   return true;
+  });
+  assert.equal(partial.loadedPages,21);
+  assert.equal(partial.totalPages,21);
+  assert.deepEqual(partial.gaps.map(gap=>gap.type+':'+gap.offset).sort(),[...holes].sort());
+  assert.deepEqual(partial.gaps.filter(gap=>gap.skipped).map(gap=>gap.offset),[125]);
+  assert.equal(new Set(requests).size,21);
+  assert.equal(requests.length,24);
+  assert.ok(minimumSpacing(starts)>=intervalMs);
+  const cache=source.createRankingCache(browser);
+  assert.equal(await cache.writePartial(base,{...partial,loadedAt:Date.now()}),true);
+  const restored=await source.createRankingCache(browser).readPartial(base);
+  assert.deepEqual(restored.gaps,partial.gaps);
+  assert.equal(restored.rows.length,175);
+  assert.equal(restored.rows.filter(row=>row.pending.total).length,27);
+  const byId=new Map(restored.rows.map(row=>[+row.id,row]));
+  assert.equal(byId.get(75).villages,null);
+  assert.equal(byId.get(75).pending.total,false);
+  for(let id=126;id<=150;id++){
+   assert.equal(byId.get(id).loot,null);
+   assert.equal(byId.get(id).total,byId.get(id).scavenge);
+  }
+  assert.equal(byId.get(175).loot,825);
+  assert.equal(await cache.read(base),null);
+  assert.equal((await cache.describe(base)).count,0);
+  return {pages:partial.totalPages,verificationAttempts:3,omittedOffset:125,restoredPlayers:restored.rows.length,
+   incompleteTotals:27,historyEntries:0,minStartSpacingMs:minimumSpacing(starts)};
  });
  await check('Library verifies a missing member of a tied final Villages group',async()=>{
   const sim=scheduler(),starts=[],offsets=[];
@@ -1456,12 +1501,21 @@ async function main(){
     checkSaved();
     assert.equal(size.disabled,false);
     assert.equal(size.checked,true);
-    assert.equal(panelStarts.length,requests,'switching views must stay local');
+    find('[data-action="close"]').click();
+    source.mount(w,source.createRankingCache(w));
+    await until(()=>!toggle().hidden&&!toggle().disabled);
+    assert.match(find('[data-role=partial-ranking]').textContent,/saved.*scavenging.*offset 2275/i);
+    assert.match(tableRows()[0].textContent,/Saved player/);
+    toggle().click();
+    assert.match(find('[data-role="ranking-table"]').textContent,/Synthetic Player/);
+    toggle().click();
+    assert.match(tableRows()[0].textContent,/Saved player/);
+    assert.equal(panelStarts.length,requests,'reopening and switching views must stay local');
     assert.deepEqual(await cache.read(base),saved);
     assert.deepEqual(await gate.read(),admission);
     return {scavengeBoundaryRequests:sequence,initialRowCount:24,recheckedRowCount:24,minStartSpacingMs,
      rankingLoads:loads,fullUnchanged:true,quickExports:exportPaths.length,updatedPoints:quick.rows[0].points,
-     mapUpdated:true,partialWarningVisible:true,partialViewRoundTrip:true,sizeFilterRestored:true,viewRequests:0,worldDeadlineUnchanged:true};
+     mapUpdated:true,partialWarningVisible:true,partialViewRoundTrip:true,reopenedPartial:true,sizeFilterRestored:true,viewRequests:0,worldDeadlineUnchanged:true};
    }
    assert.match(w.document.querySelector('[data-role="status-copy"] [role="status"]').textContent,/^Complete:/);
    assert.equal(saved.rows.length,players);

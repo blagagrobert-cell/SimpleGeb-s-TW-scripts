@@ -1,12 +1,16 @@
+    function followsMissingRank({type,pageSize,gaps},offset,previous){
+        return previous?.sourceRank===offset-1&&gaps.some(gap=>
+            gap.type===type&&gap.offset===offset-pageSize&&gap.missing===1&&gap.rank===offset);
+    }
+
     // Matching short readings can support a partial preview only. A hole at
     // the end of the preceding page leaves the last observed rank one short.
     function stableRankingGap(state,offset,original,fresh,nextOffset,previous,following,sameRecord){
-        const {type,pageSize,gaps}=state;
+        const {type,pageSize}=state;
         if(!previous||following?.sourceRank!==nextOffset+1||original.rows.length!==pageSize-1||
             fresh.rows.length!==original.rows.length||!original.rows.every((row,i)=>sameRecord(row,fresh.rows[i])))return null;
 
-        const adjacent=previous.sourceRank===offset-1&&gaps.some(gap=>
-            gap.type===type&&gap.offset===offset-pageSize&&gap.missing===1&&gap.rank===offset);
+        const adjacent=followsMissingRank(state,offset,previous);
         if(previous.sourceRank!==offset&&!adjacent)return null;
 
         // Count from this page's native offset, excluding the previous hole.
@@ -18,4 +22,26 @@
         if(adjacent&&!ordinal)return null;
         const rank=ordinal?offset+1+rows.findIndex((row,i)=>row.sourceRank!==offset+i+1):null;
         return {type,offset,missing:1,rank};
+    }
+
+    // A single short reading never proves which score is missing. Require
+    // unambiguous native positions on both sides before omitting the whole page.
+    function canSkipShortPage(state,offset,original,nextOffset,previous,successor){
+        const {pageSize,players,omitted}=state;
+        if(previous?.sourceRank!==offset&&!followsMissingRank(state,offset,previous))return false;
+        if(nextOffset!==offset+pageSize||
+            !original.rows.length||original.rows.length!==pageSize-1||
+            !successor.rows.length||successor.rows.length>pageSize)return false;
+        const seen=new Set();
+        for(const page of [original,successor]){
+            for(const [i,row] of page.rows.entries()){
+                const position=(page===original?offset:nextOffset)+i+1;
+                if(row.sourceRank!==position&&!(page===original&&row.sourceRank===position+1))return false;
+                if(row.sourceRank<=previous.sourceRank||row.score>=previous.score||
+                    players.has(row.id)||omitted?.has(row.id)||seen.has(row.id))return false;
+                seen.add(row.id);
+                previous=row;
+            }
+        }
+        return true;
     }
