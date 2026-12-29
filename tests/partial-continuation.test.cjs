@@ -18,7 +18,8 @@ function fixture(t,edition,change=()=>{},size=25){
   seen.push(type+':'+page);
   const rows=Array.from({length:size},(_,i)=>({id:offset+i+1,rank:offset+i+1,score:999-offset-i}));
   if(type==='scavenge'&&page===1||type==='loot_res'&&[1,3,5].includes(page))rows.pop();
-  change(type,page,rows);
+  const response=change(type,page,rows);
+  if(response)return response;
   const body=rows.map(({id,rank,score})=>'<tr><td>'+rank+'</td><td><a href="?screen=info_player&id='+id+'">Player '+id+'</a></td><td></td><td>'+score+'</td><td>today</td></tr>').join('');
   const next=page<6?'<a href="?screen=ranking&mode=in_a_day&type='+type+'&offset='+(offset+size)+'">next</a>':'';
   return {ok:true,status:200,url:target,text:async()=>'<select><option selected value="'+type+'"></option></select><table id="in_a_day_ranking_table"><tr>'+'<th>x</th>'.repeat(5)+'</tr>'+body+'</table><table><tr><td>'+next+'</td></tr></table>'};
@@ -116,4 +117,14 @@ test('a later transport failure overrides a recoverable local stop',async t=>{
   if(type==='loot_vil'&&page===1)throw new Error('transfer failed');
  },3);
  await assert.rejects(s.load(),error=>!error.partial&&/transfer failed/.test(error.message));
+});
+
+test('a later HTTP 429 takes precedence over a local stop without retrying the throttled category',async t=>{
+ const s=fixture(t,library,(type,page,rows)=>{
+  if(type==='loot_res'&&page===5)rows[0].rank='?';
+  if(type==='loot_vil'&&page===1)return {ok:false,status:429,headers:new Headers()};
+ },3);
+ await assert.rejects(s.load(),error=>error.code==='RATE_LIMITED'&&!error.partial);
+ assert.ok(s.seen.indexOf('loot_res:6')<s.seen.indexOf('loot_vil:1'));
+ assert.deepEqual(s.seen.filter(item=>item.startsWith('loot_vil:')),['loot_vil:0','loot_vil:1']);
 });

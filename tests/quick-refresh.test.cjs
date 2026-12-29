@@ -366,12 +366,14 @@ test('a cleanup for either mode cannot replace a fresher unsaved ranking',async 
   const pending=readCache(...args);
   reads.push(pending);return pending;
  };
+ const readPartial=t.mock.method(ctx.cache,'readPartial');
  channel.onmessage({data:'cleanup:resources'});
  assert.equal(reads.length,0);
  for(const data of ['cleanup:villages','cleanup']){
   channel.onmessage({data});
   assert.equal(reads.length,1);
   await reads.pop();
+  assert.equal(readPartial.mock.callCount(),0,'history cleanup does not read or replace partial rankings');
   assert.equal(points(),'152');
   assert.equal(read(p,'total-change'),'+52','the saved full baseline is retained');
  }

@@ -602,7 +602,7 @@
         const incompleteRanking=message=>Object.assign(new Error(message),{code:'INCOMPLETE_RANKING'});
         if(!Number.isInteger(concurrency) || concurrency<1) throw new Error('Invalid ranking concurrency.');
         const controller=new AbortController(),runSignal=controller.signal;
-        let failure=null;
+        let failure=null,localStop=null;
         const stop=error=>{
             // A simultaneous access denial or server pause takes priority over an integrity warning.
             if(!failure||failure.code==='INCOMPLETE_RANKING'&&stopsCollection(error))failure=error;
@@ -718,7 +718,7 @@
         }
         runSignal.addEventListener('abort',pump,{once:true});
         async function phase(work) {
-            let index=0,localStop=null;
+            let index=0;
             const worker=async()=>{
                 while(index<states.length) {
                     const state=states[index++];
@@ -727,7 +727,10 @@
                         // Only an explicit category-local integrity stop may
                         // leave other rankings running. Transport and access
                         // errors, cancellation and unexpected errors still win.
-                        if(allowPartial&&!runSignal.aborted&&error?.code==='INCOMPLETE_RANKING'&&error.unverified?.type===state.type){
+                        // A pending shared backoff belongs to Quick now. Aborting
+                        // the ranking queue carries the remaining delay below.
+                        if(allowPartial&&!runSignal.aborted&&cooldownUntil<=clock()&&
+                            error?.code==='INCOMPLETE_RANKING'&&error.unverified?.type===state.type){
                             if(!state.pages)state.previewRows.clear();
                             state.gaps.push(error.unverified);
                             localStop??=error;
@@ -768,7 +771,9 @@
                 }
                 html=await response.text();
             } catch(error) {
-                retry=(runSignal.aborted||ticket.recheck)?null:recoveryDelay(error,attempt,request?.timedOut);
+                // A new server pause after a category stopped takes priority.
+                retry=(runSignal.aborted||ticket.recheck||localStop&&stopsCollection(error))
+                    ?null:recoveryDelay(error,attempt,request?.timedOut);
                 if(retry===null)stop(error);
                 else {
                     ticket.notBefore=clock()+retry;
@@ -7409,7 +7414,9 @@ ${scope} [data-sign=loss] { color:#982d21; }
                     }catch{/* Complete rankings are independently usable. */}
                     return local;
                 };
-                let partial=await readPartial(requested);
+                // History cleanup touches only complete readings. Finish its
+                // reconciliation before the next cleanup notification arrives.
+                let partial=cleanup?partialResult:await readPartial(requested);
                 if(!current())return;
                 // The selected mode can be an empty preference for the next Full
                 // Refresh. Continue synchronizing the ranking still on screen.

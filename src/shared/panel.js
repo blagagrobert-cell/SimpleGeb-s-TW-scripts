@@ -1782,7 +1782,9 @@
                     }catch{/* Complete rankings are independently usable. */}
                     return local;
                 };
-                let partial=await readPartial(requested);
+                // History cleanup touches only complete readings. Finish its
+                // reconciliation before the next cleanup notification arrives.
+                let partial=cleanup?partialResult:await readPartial(requested);
                 if(!current())return;
                 // The selected mode can be an empty preference for the next Full
                 // Refresh. Continue synchronizing the ranking still on screen.
