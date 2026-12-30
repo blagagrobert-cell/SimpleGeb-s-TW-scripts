@@ -104,12 +104,10 @@ for(const [edition,source] of [['Development',development],['Library',library]])
         cache.writePartial=async()=>{throw new Error('Storage quota reached.');};
         villages.click();await ready(()=>!load.disabled);
         await load.onclick();
-        action('show-partial').click();
         assert.match(role('ranking-table').textContent,/New partial/);
         villages.click();await ready(()=>role('ranking-table')?.textContent.includes('Full player'));
         villages.click();await ready(()=>!action('show-partial').disabled);
         assert.match(role('partial-ranking').textContent,/this panel only.*villages off/i);
-        action('show-partial').click();
         assert.match(role('ranking-table').textContent,/New partial/);
         assert.equal(await cache.readPartial(url,{includeVillages:false}),null);
         assert.equal((await cache.read(url)).rows[0].name,'Full player');

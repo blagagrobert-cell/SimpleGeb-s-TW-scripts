@@ -1446,6 +1446,61 @@ async function main(){
    return {sharedFullOffsets:offsets,recoveredTotal:player.total,selectedHistoryPreserved:true,otherModeUnchanged:true};
   }finally{action('close')?.click();w.close();}
  });
+ await check('Library ranks only verified resource totals in a newer partial and preserves the complete history',async()=>{
+  const {window:w}=new JSDOM('<div id="content_value"></div>',{url:base});
+  const find=selector=>w.document.querySelector('#sg-combined-records '+selector);
+  const toggle=()=>find('[data-action=show-partial]');
+  const table=()=>find('[data-role=ranking-table]');
+  let requests=0;
+  try{
+   w.indexedDB=new IDBFactory();w.game_data={player:{id:1}};
+   w.fetch=async()=>{requests++;throw Error('Restoring or switching views must stay local');};
+   const cache=source.createRankingCache(w),hour=3600000,loadedAt=Date.now()-hour;
+   await cache.write(base,rows.slice(0,4),loadedAt-2*hour,{complete:true});
+   const full=await cache.read(base),before=await cache.describe(base);
+   // The highest observed amount is a lower bound. It must not consume
+   // a rank. The other players tie at 100 or have a complete total of 80.
+   const scores=[[null,150],[60,40],[70,30],[80,0]];
+   const partial={loadedAt,complete:false,includeVillages:true,loadedPages:4,totalPages:null,
+    completedSources:{scavenge:false,loot_res:true,loot_vil:false},
+    gaps:[{type:'scavenge',offset:25,missing:1,rank:50},
+     {type:'loot_vil',offset:25,reason:'budget',missing:null,rank:null}],
+    rows:scores.map(([scavenge,loot],i)=>({...rows[i],name:'Current '+(i+1),scavenge,loot,
+     villages:null,total:(scavenge??0)+loot,scavengeDate:i?'today':'—',villagesDate:'—',
+     pending:{scavenge:!i,loot:false,villages:true,total:!i}}))};
+   assert.equal(await cache.writePartial(base,partial),true);
+   source.mount(w,source.createRankingCache(w));
+   await until(()=>!toggle().hidden&&!toggle().disabled&&table());
+   const verify=()=>{
+    assert.equal(toggle().textContent,'View complete ranking');
+    const coverage=find('[data-role=verified-coverage]');
+    assert.equal(coverage.closest('[hidden]'),null);
+    assert.match(coverage.textContent,/3\s*(?:of|\/)\s*4/i);
+    assert.match(coverage.textContent,/75(?:[.,]0+)?%/);
+    assert.match(table().tHead.rows[0].cells[0].textContent,/Provisional\s*rank/i);
+    const byName=new Map([...table().tBodies[0].rows].map(row=>[row.cells[2].textContent,row.cells]));
+    assert.deepEqual(scores.map((_,i)=>byName.get('Current '+(i+1))[0].textContent),['—','1','1','3']);
+    const uncertain=byName.get('Current 1');
+    assert.equal(uncertain[4].textContent,'≥ 150');
+    assert.equal(uncertain[7].textContent,'—');
+    assert.equal(byName.get('Current 2')[6].textContent,'—');
+    assert.equal(byName.get('Current 4')[5].textContent,'0');
+    assert.equal(table().querySelector('[data-action=player-history], [data-role=total-change]'),null);
+   };
+   verify();
+   toggle().click();
+   assert.equal(toggle().textContent,'View partial results');
+   assert.match(table().textContent,/Synthetic Player/);
+   assert.ok(table().querySelector('[data-action=player-history]'));
+   toggle().click();
+   verify();
+   assert.deepEqual(await cache.read(base),full);
+   assert.equal((await cache.describe(base)).count,before.count);
+   assert.equal(requests,0);
+   return {listedPlayers:4,verifiedTotals:3,coveragePercent:75,provisionalRanks:[1,1,3],
+    lowerBoundUnranked:true,completeHistoryPreserved:true,viewRequests:requests};
+  }finally{find('[data-action=close]')?.click();w.close();}
+ });
  await check('Library checks newer shared records across Villages settings before displaying partial results',async()=>{
   const {window:w}=new JSDOM('<div id="content_value"></div>',{url:base});
   const action=name=>w.document.querySelector('[data-action="'+name+'"]');
@@ -1480,11 +1535,12 @@ async function main(){
    assert.equal(action('show-partial').disabled,false);
    const view=w.document.querySelector('[data-field=view]');
    assert.equal(view.value,'tribes');
-   action('show-partial').click();
+   assert.equal(action('show-partial').textContent,'View complete ranking');
    view.value='favorites';view.dispatchEvent(new w.Event('change'));
    const table=w.document.querySelector('[data-role=ranking-table]');
    assert.equal(table.tBodies[0].rows.length,1);
    const player=[...table.tBodies[0].rows].find(row=>row.textContent.includes('Player 2'));
+   assert.equal(player.cells[0].textContent,'—');
    assert.equal(player.cells[5].textContent,'—');
    assert.equal(player.cells[4].textContent,'≥ 98');
    action('show-partial').click();
@@ -1622,26 +1678,36 @@ async function main(){
     const find=selector=>w.document.querySelector('#sg-combined-records '+selector);
     const tableRows=()=>find('[data-role="ranking-table"]').tBodies[0].rows;
     const toggle=()=>find('[data-action="show-partial"]');
+    const checkPartial=()=>{
+     assert.equal(toggle().textContent,'View complete ranking');
+     assert.equal(tableRows().length,25);
+     assert.match(tableRows()[0].textContent,/Synthetic Player 1/);
+     assert.equal(tableRows()[0].cells[0].textContent,'1');
+     assert.equal(find('[data-role="player-points"]').firstChild.textContent,'152');
+     assert.equal(find('[data-field=minimum-points]').disabled,true);
+    };
     const checkSaved=()=>{
+     assert.equal(toggle().textContent,'View partial results');
      assert.equal(tableRows().length,1);
      assert.match(tableRows()[0].textContent,/Saved player/);
      assert.equal(find('[data-role="player-points"]').firstChild.textContent,'152');
-     assert.equal(refresh.disabled,true);
+     assert.equal(find('[data-action=refresh]').disabled,true);
     };
+    checkPartial();
+    const requests=panelStarts.length;
+    toggle().click();
     checkSaved();
     const messages=[...find('[data-role="status-copy"]').children]
      .filter(node=>!node.closest('[hidden]')&&node.style.display!=='none'&&!node.matches('button'));
     assert.ok(messages.some(node=>/partial|incomplete/i.test(node.textContent)),'the saved view must warn about incomplete rankings');
     assert.equal(toggle().closest('[hidden]'),null);
     assert.equal(toggle().disabled,false);
-    const requests=panelStarts.length;
     const size=find('[data-field=minimum-points]');
     size.click();
     assert.equal(size.checked,true);
     toggle().click();
     await until(()=>tableRows().length>1);
-    assert.equal(size.disabled,true);
-    assert.match(find('[data-role="ranking-table"]').textContent,/Synthetic Player/);
+    checkPartial();
     toggle().click();
     await until(()=>tableRows().length===1);
     checkSaved();
@@ -1651,17 +1717,17 @@ async function main(){
     source.mount(w,source.createRankingCache(w));
     await until(()=>!toggle().hidden&&!toggle().disabled);
     assert.match(find('[data-role=partial-ranking]').textContent,/saved.*scavenging.*offset 2275/i);
-    assert.match(tableRows()[0].textContent,/Saved player/);
+    checkPartial();
     toggle().click();
-    assert.match(find('[data-role="ranking-table"]').textContent,/Synthetic Player/);
+    checkSaved();
     toggle().click();
-    assert.match(tableRows()[0].textContent,/Saved player/);
+    checkPartial();
     assert.equal(panelStarts.length,requests,'reopening and switching views must stay local');
     assert.deepEqual(await cache.read(base),saved);
     assert.deepEqual(await gate.read(),admission);
     return {scavengeBoundaryRequests:sequence,initialRowCount:24,recheckedRowCount:24,minStartSpacingMs,
      rankingLoads:loads,fullUnchanged:true,quickExports:exportPaths.length,updatedPoints:quick.rows[0].points,
-     mapUpdated:true,partialWarningVisible:true,partialViewRoundTrip:true,reopenedPartial:true,sizeFilterRestored:true,viewRequests:0,worldDeadlineUnchanged:true};
+     mapUpdated:true,partialWarningVisible:true,newerPartialDefault:true,partialViewRoundTrip:true,reopenedPartial:true,sizeFilterRestored:true,viewRequests:0,worldDeadlineUnchanged:true};
    }
    assert.match(w.document.querySelector('[data-role="status-copy"] [role="status"]').textContent,/^Complete:/);
    assert.equal(saved.rows.length,players);

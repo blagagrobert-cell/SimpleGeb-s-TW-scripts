@@ -86,7 +86,7 @@
         try{
             channel=new window.BroadcastChannel(name);
             channel.onmessage=event=>{
-                if(['gate','map','full','quick','cleanup','cleanup:villages','cleanup:resources'].includes(event.data))onChange(event.data);
+                if(['gate','map','full','quick','partial','cleanup','cleanup:villages','cleanup:resources'].includes(event.data))onChange(event.data);
             };
         }catch{/* IndexedDB admission also serializes browsers without notifications. */}
         return {

@@ -567,7 +567,9 @@
         // A separate local result can be reopened without changing the roster
         // used by Quick, comparisons or local history.
         const unsavedPartials=new Map();
-        let partialResult=null;
+        // A manual switch lasts for this result. A new partial opens by
+        // default, even if a Quick subsequently updates the older Full.
+        let partialResult=null,preferComplete=false;
         const partialBar=add('div',undefined,statusCopy);
         partialBar.dataset.role='partial-ranking';
         const partialLabel=add('div',undefined,partialBar);
@@ -575,7 +577,7 @@
         const showPartial=add('button','View partial results',partialBar);
         showPartial.type='button';showPartial.dataset.action='show-partial';
         function setPartial(result){
-            partialResult=result;
+            partialResult=result;preferComplete=false;
             partialLabel.replaceChildren();
             if(!result)return;
             const {gaps,completedSources,includeVillages,loadedAt,totalPages,saved}=result;
@@ -658,7 +660,7 @@
             const toggle=Boolean(partialResult&&lastComplete);
             showPartial.hidden=!toggle;showPartial.style.display=toggle?'':'none';
             showPartial.disabled=!toggle||busy||restoring;
-            showPartial.textContent=!toggle?'':model?.partial?'Back to complete ranking':'View partial results';
+            showPartial.textContent=!toggle?'':model?.partial?'View complete ranking':'View partial results';
             diagnostics.setLocked(busy||restoring||!modeMatches()||!model?.complete);
             todayRefresh.disabled=busy||serverPause.remaining()>0;
             continentRefresh.disabled=busy||blocked||Boolean(EDITION.worldRefreshInterval&&!lastComplete);
@@ -766,8 +768,14 @@
             const mode=model.includeVillages?'Villages on':'Villages off';
             const nextMode=model.includeVillages!==includeVillages.checked?` Next refresh: village counts ${includeVillages.checked?'included':'not loaded'}. Use Full Refresh for this setting.`:'';
             if(model.partial){
-                snapshotInfo.textContent=' · Partial results · '+mode+' · Dashes mark unavailable values. ≥ shows a minimum. Ranks and comparisons are unavailable.';
-                recordInfoText.textContent='One or more ranking pages were incomplete. This view may omit players or scores. Only the complete ranking can be used for history and comparisons.';
+                const count=model.rows.length,known=model.verified;
+                snapshotInfo.textContent=' · Partial results · ';
+                const coverage=add('strong',known.toLocaleString()+' / '+count.toLocaleString()+
+                    ' listed totals verified ('+percentage(known,count)+')',snapshotInfo);
+                coverage.dataset.role='verified-coverage';
+                coverage.title='Players with both resource scores known, out of all players listed in these results. Some players may be absent.';
+                snapshotInfo.append(' · — unavailable · ≥ minimum'+nextMode);
+                recordInfoText.textContent='Provisional ranks include only listed players with both resource scores known. Village counts do not affect totals. Some players may be absent. Switch to a complete ranking for world ranks, history and comparisons.';
                 return;
             }
             if(!model.complete){snapshotInfo.textContent=' '+mode+nextMode+' '+(model.stopped?'Incomplete preview — loading stopped. No complete snapshot was saved. World ranks and leader percentages are unavailable.':'Incomplete preview — loading continues in this page. Missing values are pending; world ranks and leader percentages appear only after completion.');return;}
@@ -924,7 +932,13 @@
                         .map(row=>({...row,distance:distances.get(row.id)}));
                     rows=columns.filterRows(rows,filters);
                     rows.sort((a,b)=>a.distance-b.distance||numericIDs.compare(a.id,b.id));
-                    rows.forEach((row,i)=>{row.rank=i&&row.distance===rows[i-1].distance?rows[i-1].rank:i+1;});
+                    let ranked=0,previous;
+                    for(const row of rows){
+                        if(model.partial&&row.rank==null)continue;
+                        ranked++;
+                        row.rank=previous?.distance===row.distance?previous.rank:ranked;
+                        previous=row;
+                    }
                     distanceOrder={source:allEntries,distances,minPoints,members,query,continent,filters:new Map(filters),rows};
                 }
                 entries=clipDistance();
@@ -972,7 +986,9 @@
             const table=add('table',undefined,tableScroll);table.dataset.role='ranking-table';table.className='vis';if(byDistance)table.dataset.distance='true';table.style.width='100%';
             const head=add('thead',undefined,table),hr=add('tr',undefined,head);
             if(performance)table.dataset.tribes='performance';
-            const headers=performance?tribeView.headers:isTribe?[['rank','Rank'],['name','Tribe']]:[['rank','Rank'],['points','Points'],['name','Player']];
+            const provisional=model.partial&&!isTribe;
+            const rankTitle=provisional?(byDistance?'Provisional distance rank':'Provisional rank'):'Rank';
+            const headers=performance?tribeView.headers:isTribe?[['rank','Rank'],['name','Tribe']]:[['rank',rankTitle],['points','Points'],['name','Player']];
             if(!performance){
                 if(byDistance)headers.push(['distance','Distance']);
                 if(!isTribe)headers.push(['tribe','Tribe']);
@@ -1055,7 +1071,7 @@
                     if(isTribe&&viewer?.ally&&String(viewer.ally)!=='0'&&row.id===String(viewer.ally)){tr.className='lit2';tr.setAttribute('aria-label','Your tribe');tr.tabIndex=-1;selfRow=tr;}
                     else if(!isTribe&&viewer&&row.id===String(viewer.id)){tr.className='lit';tr.setAttribute('aria-label','Your player');tr.tabIndex=-1;selfRow=tr;}
                     else if(!isTribe&&viewer?.ally&&String(viewer.ally)!=='0'&&row.tribe?.id===String(viewer.ally)){tr.className='lit2';tr.setAttribute('aria-label','Your tribe');}
-                    const rankCell=add('td',preview||row.rank==null?'—':String(row.rank),tr);if(!byDistance&&!performance)change(rankCell,row,'rank');
+                    const rankCell=add('td',(preview&&!provisional)||row.rank==null?'—':String(row.rank),tr);if(!byDistance&&!performance)change(rankCell,row,'rank');
                     if(!isTribe)scoreCell(row,'points',tr);
                     const nameCell=add('td',undefined,tr);
                     link(nameCell,row,isTribe?'info_ally':'info_player');
@@ -1101,7 +1117,7 @@
             size.setAttribute('aria-label',isTribe?'Tribes per page':'Players per page');
             for(const count of [25,50,100,250]){const option=add('option',String(count),size);option.value=String(count);}size.value=String(pageSize);size.onchange=()=>{const value=Number(size.value);if([25,50,100,250].includes(value)){pageSize=value;saveSettings();navigate(0,true);}};
             const jump=add('form',undefined,browse);jump.dataset.role='page-jump';jump.style.cssText='display:flex;gap:4px;align-items:center;';jump.autocomplete='off';
-            const jumpLabel=add('label',preview?'Preview page':'Page',jump),input=add('input',undefined,jumpLabel);input.type='number';input.min='1';input.max=String(pages);input.step='1';input.value=String(page+1);input.dataset.field='page-number';input.name='sg-page-number';input.autocomplete='off';input.style.width='4.4em';
+            const jumpLabel=add('label',preview&&!model.partial?'Preview page':'Page',jump),input=add('input',undefined,jumpLabel);input.type='number';input.min='1';input.max=String(pages);input.step='1';input.value=String(page+1);input.dataset.field='page-number';input.name='sg-page-number';input.autocomplete='off';input.style.width='4.4em';
             input.setAttribute('aria-label','Go to page');
             const pageCount=add('span','/ '+pages,jump);
             const go=add('button','Go',jump);go.type='submit';go.dataset.action='go';
@@ -1268,20 +1284,26 @@
                 refreshReport.setSnapshot(model);
                 model.fullScoreBaseline=fullScoreBaseline(model);
                 lastComplete=model;
+                if(partialResult&&!preferComplete)model=preparePartial();
             }
             diagnostics.show(model);applyComparison();updateSnapshotInfo();updateToday();render();updateActions();
         };
-        function displayPartial(){
+        function preparePartial(){
             const {rows,includeVillages,loadedAt}=partialResult;
             const stats=lastComplete?.includeVillages===includeVillages&&lastComplete.statsLoadedAt>=loadedAt?lastComplete:null;
-            const visible=stats?overlayScores(rows,stats.rows):rows;
-            install(prepare(visible,{partial:true,stopped:true,complete:false,saved:false,loadedAt,
-                statsLoadedAt:stats?.statsLoadedAt??null,includeVillages}));
+            const {players,verified}=provisionalRanking(rows);
+            const visible=stats?overlayScores(players,stats.rows):players;
+            return prepare(visible,{partial:true,verified,stopped:true,complete:false,saved:false,loadedAt,
+                statsLoadedAt:stats?.statsLoadedAt??null,includeVillages});
+        }
+        function displayPartial(){
+            install(preparePartial());
         }
         showPartial.onclick=()=>{
             if(showPartial.disabled||!panel.isConnected||!partialResult||!lastComplete)return;
             page=0;
-            if(model?.partial)install(lastComplete);
+            preferComplete=Boolean(model?.partial);
+            if(preferComplete)install(lastComplete);
             else displayPartial();
         };
         const stop=()=>{
@@ -1569,11 +1591,10 @@
         }
         const startLoad=async()=>{
             if(isBusy()||worldBlocked()||!panel.isConnected||!approved('full'))return;
-            if(model?.partial&&lastComplete)install(lastComplete);
             const runEpoch=++epoch,runIncludeVillages=includeVillages.checked;notice(lastComplete?.saveNotice||'');refreshing=Boolean(lastComplete);
             const todayToken=++todayEpoch,todayValues=new Map();let todayFailed=false;setToday('loading');
             controller=new AbortController();const runController=controller,startedAt=window.performance.now();updateActions();updateSnapshotInfo();
-            const elapsed=()=>formatDuration(window.performance.now()-startedAt);let progressText=refreshing?'Refreshing rankings; displaying the previous complete snapshot.':'Starting ranking load.';
+            const elapsed=()=>formatDuration(window.performance.now()-startedAt);let progressText=refreshing?'Refreshing rankings.':'Starting ranking load.';
             const ownsPanel=()=>panel.isConnected&&epoch===runEpoch&&controller===runController;
             const active=()=>ownsPanel()&&!runController.signal.aborted;
             // Keep the previous verified result separate from live previews.
@@ -1590,8 +1611,8 @@
                     diagnostics.show(null);render();
                 }else if(model&&!model.complete)model.stopped=true;
                 updateSnapshotInfo();
-                const retained=lastComplete?' Previous complete snapshot remains displayed.':
-                    model?.partial?' Previous partial results remain displayed.':
+                const retained=model?.partial?' Previous partial results remain displayed.':
+                    lastComplete?' Previous complete snapshot remains displayed.':
                     model?' Incomplete preview remains displayed. No complete snapshot was saved.':'';
                 const reason=runController.signal.aborted?`Cancelled after ${elapsed()}.`:
                     discardPreview?'No verified rows remain after checking the ranking. No ranking was saved.':
@@ -1686,6 +1707,9 @@
                 // The ranking transaction may have committed just before Cancel.
                 // Reflect it immediately without starting the map request.
                 if(!prepared.saved)aborted(runController.signal);
+                // A previously empty mode can still have the other mode's
+                // partial on screen. Leave that result in its own cache.
+                if(partialResult&&partialResult.includeVillages!==runIncludeVillages)setPartial(null);
                 refreshing=false;install(prepared);
                 const rankingStatus=prepared.saved?'Ranking saved.':'Ranking ready but not saved.';
                 // Keep progress visible through the map write even in Tribes,
@@ -1711,6 +1735,7 @@
                         let saved=false;
                         try{saved=await cache.writePartial?.(currentURL,partial,{signal:runController.signal});}
                         catch{/* Keep the verified rows available in this panel. */}
+                        if(saved)tabs.send('partial');
                         if(!ownsPanel())return;
                         // Cancel can race the IndexedDB commit. Only a committed
                         // result may replace the old one after cancellation.
@@ -1719,7 +1744,7 @@
                         if(saved)unsavedPartials.delete(runIncludeVillages);
                         else unsavedPartials.set(runIncludeVillages,result);
                         setPartial(result);
-                        if(!lastComplete)displayPartial();
+                        page=0;displayPartial();
                         if(runController.signal.aborted){
                             updateSnapshotInfo();
                             status.textContent='Cancelled after saving partial results.';
@@ -1736,7 +1761,7 @@
                     }
                     if(error.partial?.rows.length){
                         refreshReport.finish(error);
-                        status.textContent=lastComplete?'Ranking incomplete. Previous complete snapshot remains displayed.':'Partial results only. No complete ranking was saved.';
+                        status.textContent=lastComplete?'Previous complete snapshot retained.':'No complete ranking was saved.';
                         return;
                     }
                 }
@@ -1795,7 +1820,7 @@
             install(prepare(rows,{complete:true,cached:saved,loadedAt,saved,includeVillages:snapshot.includeVillages!==false,
                 previous,fullRows,statsLoadedAt:quick?.loadedAt,saveNotice:snapshot.saveNotice,
                 tribeSnapshot:quick?null:snapshot.tribeSnapshot,fullTribeSnapshot:quick?snapshot.tribeSnapshot:null}));
-            status.textContent=rows.length.toLocaleString()+(rows.length===1?' player':' players');
+            status.textContent=model.partial?'Previous complete snapshot retained.':rows.length.toLocaleString()+(rows.length===1?' player':' players');
         }
         const restoreCached=async(startup=false,fromTab=false,cleanup=null,owner=null)=>{
             const hydrationEpoch=epoch,version=++restoreVersion;
@@ -1868,18 +1893,19 @@
                 }
                 const fullForPartial=partial?.includeVillages===requested?saved:lastComplete;
                 if(partial&&fullForPartial?.includeVillages===partial.includeVillages&&fullForPartial.loadedAt>=partial.loadedAt)partial=null;
-                if(saved||partial){
-                    const changed=partialResult!==partial;
-                    if(changed)setPartial(partial);
-                    if(!saved&&!lastComplete&&partial&&(changed||!model?.partial)){
+                const changed=partialResult!==partial&&Boolean(saved||partial);
+                if(changed)setPartial(partial);
+                // A new partial can arrive on its own, without a new Full or
+                // Quick. If both changed, install the new baseline first.
+                const showChangedPartial=()=>{
+                    if(!changed)return;
+                    page=0;
+                    if(partial){
                         displayPartial();
-                        status.textContent='Partial results only. No complete ranking was saved.';
-                    }else if(changed&&model?.partial&&lastComplete){
-                        // Never leave an old partial on screen under another result's timestamp.
-                        install(lastComplete);
-                    }
-                }
-                if(!saved)return;
+                        status.textContent=lastComplete?'Previous complete snapshot retained.':'No complete ranking was saved.';
+                    }else if(model?.partial&&lastComplete)install(lastComplete);
+                };
+                if(!saved)return showChangedPartial();
                 if(lastComplete&&lastComplete.includeVillages===(saved.includeVillages!==false)){
                     // A cleanup queued during Full Refresh may predate the new
                     // snapshot. Reconcile its previous reading even on a later
@@ -1887,7 +1913,7 @@
                     if(saved.previous?.loadedAt!==lastComplete.previous?.loadedAt)refreshHistory=true;
                     const full=saved.loadedAt-lastComplete.loadedAt;
                     const scores=(saved.quick?.loadedAt||saved.loadedAt)-(lastComplete.statsLoadedAt||lastComplete.loadedAt);
-                    if(full<0||full===0&&(scores<0||scores===0&&!refreshHistory))return;
+                    if(full<0||full===0&&(scores<0||scores===0&&!refreshHistory))return showChangedPartial();
                 }
                 showSnapshot(saved);
             } catch(error){
@@ -1985,7 +2011,7 @@
         const tabs=connectRecordsTabs(window,type=>{
             if(!panel.isConnected)return;
             if(type==='gate'){readWorldAvailability();return;}
-            pendingSync.add(type==='full'||type==='quick'?'scores':type);
+            pendingSync.add(type==='full'||type==='quick'||type==='partial'?'scores':type);
             syncTabs();
         });
         function syncVillage(){

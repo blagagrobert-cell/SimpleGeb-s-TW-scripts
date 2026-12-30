@@ -23,6 +23,20 @@
         result.forEach((row,i) => { row.rank = i && row.total === result[i-1].total ? result[i-1].rank : i+1; });
         return result;
     }
+    // Only rank exact totals. The saved partial and the Full roster must
+    // retain their own order, ranks and comparison history.
+    function provisionalRanking(rows){
+        const verified=[],unknown=[];
+        for(const row of rows){
+            const exact=row.pending?.total===false&&validSnapshotScore(row.loot)&&validSnapshotScore(row.scavenge);
+            (exact?verified:unknown).push({...row,rank:null});
+        }
+        // Both the collector and the cache deliver descending total order.
+        verified.forEach((row,i)=>{
+            row.rank=i&&row.total===verified[i-1].total?verified[i-1].rank:i+1;
+        });
+        return {players:verified.concat(unknown),verified:verified.length};
+    }
     function aggregateTribes(rows) {
         const tribes = new Map();
         for (const row of rows) {

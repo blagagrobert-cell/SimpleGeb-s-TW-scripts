@@ -42,7 +42,11 @@ async function setup(t,source,{seed=true,seedRows=[saved],fail,loader,firstGap=f
     const action=name=>w.document.querySelector('[data-action="'+name+'"]');
     const role=name=>w.document.querySelector('[data-role="'+name+'"]');
     t.after(()=>{action('close')?.click();w.close();});
-    const calls=[],confirmations=[];
+    const calls=[],confirmations=[],messages=[];
+    w.BroadcastChannel=class{
+        postMessage(type){messages.push(type);}
+        close(){}
+    };
     w.confirm=message=>{confirmations.push(message);return true;};
     let time=0;
     w.performance.now=()=>time;
@@ -68,15 +72,14 @@ async function setup(t,source,{seed=true,seedRows=[saved],fail,loader,firstGap=f
     };
     const button=await open();
     const status=()=>role('status-copy').querySelector('[role=status]').textContent;
-    return {action,role,calls,cache,gate,write,before,button,status,confirmations,w};
+    return {action,role,calls,cache,gate,write,before,button,status,confirmations,w,messages};
 }
 
 for(const [edition,source] of [['development',development],['Library',library]]){
     test(edition+' partial view shows a missing prior record as unavailable and its combined value as a minimum',async t=>{
         const prior={...saved,id:'2',villages:0,villagesDate:'—'};
-        const {action,role,cache,before,button}=await setup(t,source,{seedRows:[saved,prior]});
+        const {role,cache,before,button}=await setup(t,source,{seedRows:[saved,prior]});
         await button.onclick();
-        action('show-partial').click();
         const table=role('ranking-table');
         const player=[...table.tBodies[0].rows].find(row=>row.textContent.includes('New player 2'));
         assert.equal(player.cells[5].textContent,'—');
@@ -96,7 +99,7 @@ for(const [edition,source] of [['development',development],['Library',library]])
         assert.equal(action('show-partial').hidden,true);
         assert.equal((await gate.read()).nextAllowedAt,now+hour);
     });
-    test(edition+' keeps the saved Full, offers a separate partial view and runs Quick on the same admission',async t=>{
+    test(edition+' keeps the saved Full, opens the latest partial and runs Quick on the same admission',async t=>{
         const {action,role,calls,cache,gate,write,before,button,confirmations,w}=await setup(t,source);
         assert.match(role('ranking-table').textContent,/Saved player/);
         await button.onclick();
@@ -112,18 +115,18 @@ for(const [edition,source] of [['development',development],['Library',library]])
         assert.equal(quick.rows[0].odTotal,199);
         assert.equal(quick.rows[0].ods,0);
         assert.deepEqual((await source.createContinentCache(w).read(url)).positions['9'],[503504]);
-        assert.match(role('ranking-table').textContent,/Saved player/);
-        assert.doesNotMatch(role('ranking-table').textContent,/New player/);
+        assert.match(role('ranking-table').textContent,/New player/);
+        assert.doesNotMatch(role('ranking-table').textContent,/Saved player/);
         assert.match(role('refresh-warning').textContent,/incomplete.*Quick Refresh/i);
         assert.equal(role('refresh-warning').hidden,false);
         assert.match(role('status-copy').textContent,/scaveng.*2/i);
         const count=calls.length;
         assert.equal(action('show-partial').disabled,false);
-        action('show-partial').click();
         const table=role('ranking-table');
         assert.match(role('snapshot').textContent,/partial/i);
         assert.match(table.textContent,/New player 5/);
         assert.doesNotMatch(table.textContent,/Saved player|%/);
+        assert.match(role('verified-coverage').textContent,/4 \/ 5 .*80%/);
         const gap=[...table.tBodies[0].rows].find(row=>row.textContent.includes('New player 4'));
         assert.equal(gap.cells[0].textContent,'—');
         assert.match(gap.cells[4].textContent,/≥ 96/);
@@ -140,12 +143,11 @@ for(const [edition,source] of [['development',development],['Library',library]])
         action('close').click();
         source.mount(w,cache);
         for(let i=0;i<200&&!role('player-points');i++)await new Promise(resolve=>setImmediate(resolve));
-        assert.match(role('ranking-table').textContent,/Saved player/);
-        assert.equal(role('player-points').firstChild.textContent,'152');
+        assert.match(role('ranking-table').textContent,/New player/);
+        assert.equal(role('player-points').firstChild.textContent,'—');
         assert.match(role('refresh-warning').textContent,/incomplete.*Quick Refresh/i);
         assert.equal(action('show-partial').hidden,false);
         assert.match(role('partial-ranking').textContent,/saved.*scavenging.*offset 2.*missing rank 4/i);
-        action('show-partial').click();
         assert.match(role('ranking-table').textContent,/New player 5/);
         const restored=[...role('ranking-table').tBodies[0].rows].find(row=>row.textContent.includes('New player 4'));
         assert.equal(restored.cells[7].textContent,'—');
@@ -178,9 +180,28 @@ for(const [edition,source] of [['development',development],['Library',library]])
         for(let i=0;i<200&&!role('player-points');i++)await new Promise(resolve=>setImmediate(resolve));
         assert.match(role('refresh-warning').textContent,/incomplete.*Quick Refresh.*offline.*hourly/i);
     });
+    test(edition+' a fresh Full with Villages off supersedes the visible Villages-on partial',async t=>{
+        const {action,role,cache,w}=await setup(t,source);
+        action('close').click();
+        await cache.writePartial(url,{complete:false,includeVillages:true,loadedAt:now-60000,
+            completedSources:{scavenge:false,loot_res:true,loot_vil:true},loadedPages:4,totalPages:null,
+            gaps:[{type:'scavenge',offset:25,rank:50,missing:1}],
+            rows:[{...saved,name:'Old partial',pending:{loot:false,scavenge:false,villages:false,total:false}}]});
+        source.mount(w,cache,async()=>[{...saved,name:'New complete',rank:1,href:url,villages:0,villagesDate:'—'}]);
+        for(let i=0;i<200&&!role('verified-coverage');i++)await new Promise(resolve=>setImmediate(resolve));
+        assert.match(role('ranking-table').textContent,/Old partial/);
+        w.document.querySelector('[data-field=include-villages]').click();
+        for(let i=0;i<200&&action('show-partial').disabled;i++)await new Promise(resolve=>setImmediate(resolve));
+        await action('refresh').onclick();
+        assert.equal((await cache.read(url,{includeVillages:false})).rows[0].name,'New complete');
+        assert.match(role('ranking-table').textContent,/New complete/);
+        assert.equal(role('verified-coverage'),null);
+        assert.ok(await cache.readPartial(url,{includeVillages:true}));
+    });
     test(edition+' first partial collection cannot create a saved roster or start Quick',async t=>{
-        const {button,role,action,cache,calls,gate,w}=await setup(t,source,{seed:false});
+        const {button,role,action,cache,calls,gate,w,messages}=await setup(t,source,{seed:false});
         await button.onclick();
+        assert.equal(messages.filter(type=>type==='partial').length,1);
         assert.match(role('snapshot').textContent,/partial/i);
         assert.match(role('ranking-table').textContent,/New player 5/);
         assert.equal(action('show-partial').hidden,true);
@@ -199,7 +220,7 @@ for(const [edition,source] of [['development',development],['Library',library]])
         assert.equal(calls.length,count);
     });
     test(edition+' keeps a panel-only result and still runs Quick when partial storage fails',async t=>{
-        const {button,role,action,cache,calls,before}=await setup(t,source);
+        const {button,role,cache,calls,before}=await setup(t,source);
         cache.writePartial=async()=>{throw new Error('Storage quota reached');};
         await button.onclick();
         assert.match(role('partial-ranking').textContent,/this panel only/i);
@@ -207,7 +228,6 @@ for(const [edition,source] of [['development',development],['Library',library]])
         const {quick,...full}=await cache.read(url);
         assert.deepEqual(full,before);
         assert.equal(quick.rows[0].points,152);
-        action('show-partial').click();
         assert.match(role('ranking-table').textContent,/New player 5/);
     });
     test(edition+' isolates a persistent short first page before preview and keeps the Quick fallback',async t=>{
@@ -223,7 +243,6 @@ for(const [edition,source] of [['development',development],['Library',library]])
         assert.deepEqual(partial.completedSources,{scavenge:false,loot_res:true,loot_vil:true});
         assert.deepEqual(partial.rows.map(r=>[r.id,r.loot,r.scavenge,r.pending.total]),[['1',99,null,true],['4',96,null,true]]);
         assert.equal(action('show-partial').hidden,false);
-        action('show-partial').click();
         assert.match(role('ranking-table').textContent,/≥ 96/);
     });
 }

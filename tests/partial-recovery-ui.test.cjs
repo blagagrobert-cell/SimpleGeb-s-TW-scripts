@@ -62,6 +62,7 @@ async function open(t,source,{seed=true,failedQuick=false,stopped=false,nearby=f
             {id:'8',name:'Other',href:url,loot:null,scavenge:50,villages:0,total:50,
                 pending:{loot:true,total:true}}
         ];
+        if(nearby)Object.assign(rows[1],{loot:0,pending:{total:false}});
         const gaps=stopped?
             [{type:'loot_res',offset:25,missing:null,rank:null,reason:'incomplete'}]:
             [{type:'scavenge',offset:25,missing:1,rank:28},
@@ -134,12 +135,12 @@ for(const [edition,source] of [['development',development],['Library',library]])
         assert.match(summary,/offset 25.*missing rank 28.*offset 75.*missing record/i);
         assert.match(summary,/plundered resources.*offset 50.*positions changed.*offset 125.*verification limit.*omitted/i);
         assert.doesNotMatch(summary,/1 missing record/i);
-        assert.match(role('ranking-table').textContent,/Saved player/);
+        assert.match(role('ranking-table').textContent,/Partial player/);
+        assert.match(role('verified-coverage').textContent,/0 \/ 2 .*\(0%\)/);
         const {quick,...full}=await cache.read(url);
         assert.equal(full.loadedAt,before.loadedAt);
         assert.deepEqual(full.rows,before.rows);
         assert.equal(quick.rows[0].points,152);
-        action('show-partial').click();
         const table=role('ranking-table'),[first,other]=table.tBodies[0].rows;
         assert.deepEqual([0,1,4,5,6,7].map(i=>first.cells[i].textContent),['—','152','≥ 70','70','—','—']);
         assert.deepEqual([1,4,5,6,7].map(i=>other.cells[i].textContent),['—','≥ 50','—','0','50']);
@@ -160,6 +161,7 @@ for(const [edition,source] of [['development',development],['Library',library]])
         const ranks=()=>Array.from(role('ranking-table').tBodies[0].rows,row=>[
             new URL(row.cells[2].querySelector('a').href).searchParams.get('id'),row.cells[0].firstChild.textContent
         ]);
+        action('show-partial').click();
         distance.click();
         // The middle player is below 1/20 of 2,000. The farthest is exactly at the cutoff.
         for(const enabled of [false,true]){
@@ -168,7 +170,8 @@ for(const [edition,source] of [['development',development],['Library',library]])
             assert.deepEqual(ranks(),expected);
             action('show-partial').click();
             assert.equal(size.disabled,true);
-            assert.deepEqual(ranks(),[['9','—'],['8','—']]);
+            assert.match(role('ranking-table').tHead.textContent,/Provisional distance rank/);
+            assert.deepEqual(ranks(),[['9','—'],['8','1']]);
             action('show-partial').click();
             assert.equal(distance.checked,true);
             assert.equal(size.disabled,false);
@@ -181,7 +184,6 @@ for(const [edition,source] of [['development',development],['Library',library]])
         const {action,role,calls,w}=await open(t,source,{nearby:true,openInTribes:true});
         const view=w.document.querySelector('[data-field=view]');
         assert.equal(view.value,'tribes');
-        action('show-partial').click();
         view.value='favorites';view.dispatchEvent(new w.Event('change'));
         const ids=()=>Array.from(role('ranking-table').tBodies[0].rows,row=>
             new URL(row.cells[2].querySelector('a').href).searchParams.get('id'));
@@ -193,6 +195,7 @@ for(const [edition,source] of [['development',development],['Library',library]])
     });
     test(edition+' keeps comparison selections even for players omitted from partial results',async t=>{
         const {action,role,calls}=await open(t,source,{nearby:true});
+        action('show-partial').click();
         action('compare-players').click();
         for(const id of ['7','8'])role('ranking-table').querySelector('[data-field=compare-player][data-id="'+id+'"]').click();
         const selected=()=>Array.from(role('ranking-table').querySelectorAll('[data-field=compare-player]:checked'),
@@ -219,11 +222,11 @@ for(const [edition,source] of [['development',development],['Library',library]])
     });
     test(edition+' keeps old Quick scores out of a partial view when the new Quick fails',async t=>{
         const {action,role,cache,before,calls}=await open(t,source,{failedQuick:true});
-        assert.equal(role('player-points').firstChild.textContent,'111');
-        action('show-partial').click();
         assert.equal(role('player-points').textContent,'—');
         assert.equal(role('oda').textContent,'—');
         assert.match(role('record-info').textContent,/Statistics unavailable/);
+        action('show-partial').click();
+        assert.equal(role('player-points').firstChild.textContent,'111');
         assert.deepEqual(await cache.read(url),before);
         assert.deepEqual(calls,['/map/player.txt']);
     });

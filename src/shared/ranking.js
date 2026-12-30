@@ -361,11 +361,38 @@
             if(!state.pages&&!boundary.empty||boundary.rows.some(row=>!players.has(row.id)&&!parsed.rows.some(known=>known.id===row.id))){
                 throw incompleteRanking('Incomplete ranking [category='+state.type+'; end offset='+offset+'; later records at offset='+following+'].');
             }
+            return boundary.empty&&boundary.followingOffset==null;
         }
-        async function recheckShortPage(state,offset,original,nextOffset,previous,suspectEnd) {
+        // A shorter tail can be real even when the previous ranking was longer.
+        // After a confirmed gap we can keep individual readings, never prove
+        // the end or infer zeros. Stage only a fully numbered, ordered page.
+        function retainVerifiedTail(state,offset,page,rows){
+            const previous=rows.at(-1);
+            if(!allowPartial||remainingChecks||state.rechecked.has(offset)||
+                !state.gaps.some(gap=>gap.missing===1)||!page.ordinal||page.actualOffset!==offset||
+                !previous||!page.rows.length||page.rows.length>=state.pageSize||
+                previous.sourceRank!==offset&&!followsMissingRank(state,offset,previous))return;
+            const scores=new Map();
+            let last=previous.score;
+            for(const row of page.rows){
+                if(row.score>last||scores.has(row.id)||state.players.has(row.id)||state.omitted?.has(row.id))return;
+                scores.set(row.id,row.score);
+                last=row.score;
+            }
+            if(state.previous?.some(prior=>scores.has(prior.id)&&scores.get(prior.id)<prior[state.field]))return;
+            appendPage(state,rows,page);
+            state.pages++;overallPages++;
+            emit(state,rows.length);
+            throw partialStop(state,offset,'Recheck limit reached. Observed records retained, end of ranking unconfirmed.','budget');
+        }
+        async function recheckShortPage(state,offset,original,nextOffset,prefix,suspectEnd) {
+            const previous=prefix.at(-1);
             // A short final page may still have a mechanical Next link. Consume its
             // successor once and keep it only for the next traversal step.
             let successor=await request(state,nextOffset);
+            if(suspectEnd&&successor.empty&&successor.followingOffset==null){
+                retainVerifiedTail(state,offset,original,prefix);
+            }
             // A blank successor can hide records even without its own Next.
             // Verify a previously occupied offset before treating it as the end.
             if(successor.empty&&!original.rows.some(row=>state.players.has(row.id))){
@@ -562,15 +589,17 @@
                     if(parsed.next){
                         if(state.pages+1>=MAX_PAGES_PER_CATEGORY)throw new Error('Excessive ranking pages.');
                         const nextOffset=Number(new URL(parsed.next).searchParams.get('offset'));
-                        if(parsed.rows.length<state.pageSize)parsed=await recheckShortPage(state,offset,parsed,nextOffset,rows.at(-1),suspectEnd);
+                        if(parsed.rows.length<state.pageSize)parsed=await recheckShortPage(state,offset,parsed,nextOffset,rows,suspectEnd);
                     }else if(suspectEnd&&linkedEmpty){
                         parsed=await recheckLinkedEmpty(state,offset,parsed,rows.at(-1));
                     }else if(suspectEnd){
                         // For a possible end, check the boundary before rereading.
+                        let clearBoundary=true;
                         if(parsed.followingOffset!=null||previousCount>offset+state.pageSize){
-                            await checkBoundary(state,offset,parsed,players);
+                            clearBoundary=await checkBoundary(state,offset,parsed,players);
                             boundaryChecked=true;
                         }
+                        if(clearBoundary)retainVerifiedTail(state,offset,parsed,rows);
                         parsed=await recheckEnd(state,offset,parsed);
                     }
                     // The short-page path already accounts for known holes.
