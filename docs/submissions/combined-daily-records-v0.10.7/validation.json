@@ -1,0 +1,163 @@
+{
+  "schema": "combined-daily-records-offline-validation/v1",
+  "candidateManifest": "docs/submissions/combined-daily-records-v0.10.7/candidate.json",
+  "artifact": {
+    "path": "artifacts/submissions/combined-daily-records-v0.10.7/combined-records.js",
+    "expectedSha256": "d8bbd31b8c54f3264db5191fb495f01a951d647d531b93891e1cc86814c64ecd",
+    "sha256": "d8bbd31b8c54f3264db5191fb495f01a951d647d531b93891e1cc86814c64ecd",
+    "sourceGitBlobVerified": true
+  },
+  "environment": {
+    "node": "v25.6.1",
+    "platform": "linux",
+    "arch": "x64",
+    "jsdom": "26.1.0",
+    "fakeIndexedDB": "6.2.8"
+  },
+  "command": "node tools/validate-submission.cjs --artifact artifacts/submissions/combined-daily-records-v0.10.7/combined-records.js",
+  "scope": "OFFLINE synthetic integration; no real game/server/browser compatibility claim",
+  "cases": [
+    {
+      "name": "frozen artifact identity and external updater exclusion",
+      "status": "passed",
+      "offlineElapsedMs": 1,
+      "sha256": "d8bbd31b8c54f3264db5191fb495f01a951d647d531b93891e1cc86814c64ecd",
+      "externalHostAndUpdaterSignaturesAbsent": true
+    },
+    {
+      "name": "actual Library hourly world admission persists and serializes tabs",
+      "status": "passed",
+      "offlineElapsedMs": 50,
+      "intervalMs": 3600000,
+      "atomicAdmissions": 1,
+      "competingTabDenied": true,
+      "persistsAcrossInstances": true,
+      "exactDeadlineAllowed": true,
+      "separateOriginAllowed": true,
+      "abortedAdmissionNotPersisted": true,
+      "unavailableStorageFailsClosed": true,
+      "networkRequests": 0
+    },
+    {
+      "name": "actual Library full HTML traversal, ID join, ranks and bounded request pool",
+      "status": "passed",
+      "offlineElapsedMs": 5067,
+      "syntheticWorld": "synthetic-world.invalid",
+      "htmlParser": "one jsdom DOMParser for all responses",
+      "players": 3350,
+      "recordPages": 402,
+      "pagesPerCategory": 134,
+      "rowsPerPage": 25,
+      "actualRequestAttempts": 405,
+      "distinctRequestedOffsets": 405,
+      "beyondEndProbeRequests": 3,
+      "minStartSpacingMs": 300,
+      "peakBodyInclusiveRequests": 3,
+      "virtualElapsedMs": 162600,
+      "bodyLatencyMs": 1200,
+      "requestedDelayMs": 25,
+      "requestedConcurrency": 64,
+      "sourceCounts": [
+        {
+          "type": "scavenge",
+          "pages": 134,
+          "total": 134,
+          "done": true
+        },
+        {
+          "type": "loot_res",
+          "pages": 134,
+          "total": 134,
+          "done": true
+        },
+        {
+          "type": "loot_vil",
+          "pages": 134,
+          "total": 134,
+          "done": true
+        }
+      ]
+    },
+    {
+      "name": "actual Library Today own values and H:mm:ss normalization",
+      "status": "passed",
+      "offlineElapsedMs": 26,
+      "date": "2026-12-03",
+      "time": "00:08:43",
+      "total": 579,
+      "ownValues": {
+        "scavenge": 123,
+        "loot": 456,
+        "villages": 7
+      },
+      "sameDayRequired": true,
+      "startTimesMs": [
+        0,
+        300,
+        600
+      ]
+    },
+    {
+      "name": "actual IndexedDB complete snapshot roundtrip and cancellation protection",
+      "status": "passed",
+      "offlineElapsedMs": 192,
+      "cacheSchema": 1,
+      "rows": 3350,
+      "cancelledWritePreservedSnapshot": true,
+      "incompleteWriteRejected": true
+    },
+    {
+      "name": "actual Library mount local restore, player/tribe views, filters, own marks and cancelled refresh",
+      "status": "passed",
+      "offlineElapsedMs": 383,
+      "restoredRows": 3350,
+      "openingNetworkCalls": 0,
+      "openingRankingCalls": 0,
+      "openingTodayCalls": 0,
+      "openingMapCalls": 0,
+      "cancelledRefreshWrites": 0,
+      "cancelledRankingRequests": 1,
+      "cancelledBodies": 1,
+      "cancellationKeepsHourlyRankingAndMapGate": true,
+      "playerView": true,
+      "tribeAggregateAndOwnMarks": true,
+      "continentAndTribeAndSearchIntersection": true,
+      "globalRankPreserved": true,
+      "continentOwnershipMarks": true
+    },
+    {
+      "name": "existing actual Library artifact tests",
+      "status": "passed",
+      "offlineElapsedMs": 1095,
+      "command": "node --test --test-reporter=tap tests/library-artifact.test.cjs",
+      "passed": 5,
+      "failed": 0,
+      "note": "Existing tests import checked source artifact whose SHA is verified separately; new integrations above import --artifact directly."
+    }
+  ],
+  "limitations": [
+    "This tool does not read or assess Beta zz1 in-game rules; see submission requirements for separately recorded review.",
+    "No authenticated game access or live requests; no live performance, language/world compatibility, permission or approval verified.",
+    "Synthetic HTML, fake-indexeddb and jsdom are controlled substitutes, not a real browser/game.",
+    "300 ms and maximum three requests are proposed candidate bounds, not verified official limits.",
+    "Virtual pacing excludes wall-clock network time; offline process elapsed/CPU measurements are separate."
+  ],
+  "version": "0.10.7",
+  "sourceCommit": "4f19639e36e0c4d156bcb2f494b8042412747764",
+  "guidelines": {
+    "status": "recorded separately; not assessed by this offline tool",
+    "observedOn": "2026-12-03",
+    "source": "https://zz1.tribalwars.works/game.php?screen=workshop_author",
+    "route": "Settings > Community Scripts Author > Script Library Rules"
+  },
+  "liveRuntimeVerification": "not_completed; computer-use URL verification stopped the live session",
+  "realNetworkAttempts": 0,
+  "status": "passed",
+  "measurements": {
+    "offlineProcessElapsedMs": 6941,
+    "offlineCpuUserMs": 7594,
+    "offlineCpuSystemMs": 378,
+    "childCpuIncluded": false,
+    "note": "Process elapsed includes jsdom parsing, IndexedDB/UI and existing test child; CPU covers this process only. Virtual pacing is recorded separately in ranking case."
+  }
+}

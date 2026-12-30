@@ -1,0 +1,57 @@
+PASS frozen artifact identity and external updater exclusion
+PASS actual Library hourly world admission persists and serializes tabs
+PASS Library scores, favorites, gains, player comparison, shared hourly collection and local restore
+PASS Map-only retry clears a failed Full map warning in the open panel
+PASS Full Refresh stops at a verification page with village counts off
+PASS Library rejects interrupted rankings before publishing totals
+PASS actual Library full HTML traversal, ID join, ranks and fixed limits despite faster caller options
+PASS Library Full Refresh recovers a transient short scavenging page at offset 2275 within one hourly collection
+PASS Today midnight estimate, private daily comparisons and independent cleanup
+PASS Native Today score and midnight estimate update while player history stays open
+PASS A failed Today refresh preserves a newer standalone score when another tab saved a complete reading
+PASS actual Library Today fixed spacing, independent refresh during world cooldown and H:mm:ss normalization
+PASS actual IndexedDB complete snapshot roundtrip and cancellation protection
+PASS actual Library mount local restore, player/tribe views, filters, own marks and cancelled refresh
+TAP version 13
+# Subtest: checked Library generation is reproducible and contains no external/update code
+ok 1 - checked Library generation is reproducible and contains no external/update code
+  ---
+  duration_ms: 7.765762
+  type: 'test'
+  ...
+# Subtest: Library opening is local-only, ignores development preferences and retains explicit in-game controls
+ok 2 - Library opening is local-only, ignores development preferences and retains explicit in-game controls
+  ---
+  duration_ms: 278.424847
+  type: 'test'
+  ...
+# Subtest: actual Library Today reader clamps direct fast callers to 300 ms and reads same-origin pages
+ok 3 - actual Library Today reader clamps direct fast callers to 300 ms and reads same-origin pages
+  ---
+  duration_ms: 99.47437
+  type: 'test'
+  ...
+# Subtest: Library reader rejects invalid intervals instead of bypassing the configured interval floor
+ok 4 - Library reader rejects invalid intervals instead of bypassing the configured interval floor
+  ---
+  duration_ms: 1.99934
+  type: 'test'
+  ...
+# Subtest: actual Library ranking pool clamps fast direct callers and preserves complete output
+ok 5 - actual Library ranking pool clamps fast direct callers and preserves complete output
+  ---
+  duration_ms: 1020.565434
+  type: 'test'
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 5
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1959.874015
+
+
+PASS existing actual Library artifact tests

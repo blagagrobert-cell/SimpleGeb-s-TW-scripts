@@ -1,0 +1,554 @@
+{
+  "schema": "combined-daily-records-offline-validation/v1",
+  "candidateManifest": "docs/submissions/tribal-chronicle-v0.14.14/candidate.json",
+  "artifact": {
+    "path": "artifacts/submissions/tribal-chronicle-v0.14.14/combined-records.js",
+    "expectedSha256": "e5fff527721be0ddc541076cf616bba112e2ea7edc20db8c1c538b4a59008a92",
+    "sha256": "e5fff527721be0ddc541076cf616bba112e2ea7edc20db8c1c538b4a59008a92",
+    "sourceGitBlobVerified": true
+  },
+  "environment": {
+    "node": "v25.6.1",
+    "platform": "linux",
+    "arch": "x64",
+    "jsdom": "26.1.0",
+    "fakeIndexedDB": "6.2.8"
+  },
+  "command": "node tools/validate-submission.cjs --artifact artifacts/submissions/tribal-chronicle-v0.14.14/combined-records.js",
+  "scope": "OFFLINE synthetic integration; no real game/server/browser compatibility claim",
+  "cases": [
+    {
+      "name": "frozen artifact identity and external updater exclusion",
+      "status": "passed",
+      "offlineElapsedMs": 1,
+      "sha256": "e5fff527721be0ddc541076cf616bba112e2ea7edc20db8c1c538b4a59008a92",
+      "externalHostAndUpdaterSignaturesAbsent": true
+    },
+    {
+      "name": "actual Library hourly world admission persists and serializes tabs",
+      "status": "passed",
+      "offlineElapsedMs": 41,
+      "intervalMs": 3600000,
+      "atomicAdmissions": 1,
+      "competingTabDenied": true,
+      "persistsAcrossInstances": true,
+      "exactDeadlineAllowed": true,
+      "separateOriginAllowed": true,
+      "abortedAdmissionNotPersisted": true,
+      "unavailableStorageFailsClosed": true,
+      "networkRequests": 0
+    },
+    {
+      "name": "Library blocks a competing refresh across tabs before hourly admission",
+      "status": "passed",
+      "offlineElapsedMs": 887,
+      "competingRequests": 0,
+      "worldStartUsed": false,
+      "personalReadAllowedAfterCancel": true
+    },
+    {
+      "name": "Library rejects early endings and a moved replacement beside an older successor",
+      "status": "passed",
+      "offlineElapsedMs": 102,
+      "rejectedOffsets": {
+        "empty": [
+          0,
+          0
+        ],
+        "missingNext": [
+          0,
+          3
+        ],
+        "shortEnd": [
+          0,
+          3,
+          6
+        ],
+        "moved": [
+          0,
+          3,
+          6,
+          3
+        ]
+      }
+    },
+    {
+      "name": "Library rechecks the final offset and detects a replacement at the exact missing rank",
+      "status": "passed",
+      "offlineElapsedMs": 344,
+      "scavengingOffsets": {
+        "blank": [
+          0,
+          25,
+          50,
+          50
+        ],
+        "short": [
+          0,
+          25,
+          50,
+          50
+        ],
+        "replacement": [
+          0,
+          25,
+          50,
+          25
+        ]
+      },
+      "restoredFinalScore": 25,
+      "missingPositiveRejected": true
+    },
+    {
+      "name": "Library preserves the hour on failed local recovery and a late access refusal",
+      "status": "passed",
+      "offlineElapsedMs": 46,
+      "localReads": 2,
+      "preflightChecks": 2,
+      "requests": 0,
+      "worldDeadline": 0
+    },
+    {
+      "name": "Library scores, favorites, gains, player comparison, shared hourly collection and local restore",
+      "status": "passed",
+      "offlineElapsedMs": 6803,
+      "rankingPages": 3,
+      "worldExports": [
+        "/map/player.txt",
+        "/map/kill_att.txt",
+        "/map/kill_def.txt",
+        "/map/kill_sup.txt",
+        "/map/kill_all.txt",
+        "/map/village.txt"
+      ],
+      "requestsOnRestore": 0,
+      "scoresByPlayerId": [
+        "points",
+        "oda",
+        "odd",
+        "ods",
+        "odTotal"
+      ],
+      "changesComparedWithPriorSnapshot": true,
+      "quickRefreshExports": 6,
+      "fullAndQuickExportSpacingVerifiedMs": 300,
+      "quickPreservesFullSnapshot": true,
+      "quickBlocksAllWorldActions": true,
+      "localHistoryPeriods": [
+        "24h",
+        "7d",
+        "30d",
+        "full"
+      ],
+      "declinedRefreshUsesNoAdmission": true,
+      "coverageAndHistorySummary": true,
+      "cleanupPreservesQuickFullAndCooldown": true,
+      "panelTitleVerified": true,
+      "columnVisibility": true,
+      "collapsibleToday": true,
+      "tribePerformance": true,
+      "tribeRosterMoves": true,
+      "tribeSameMembers": true,
+      "tribeVillageOwnership": true,
+      "starsInRankCell": true,
+      "historyPointChange": true,
+      "comparisonPointChange": true,
+      "combinedPercentageVisible": true,
+      "resourcePercentagesOnFocus": true,
+      "unchangedDeltasMarked": true,
+      "openChartsStayInSync": true,
+      "chartChoicesRetainedWhenAddingPlayer": true,
+      "favorites": true,
+      "biggestGains": true,
+      "playerComparison": true,
+      "playerHistoryChart": true,
+      "chartChoicesRetainedBetweenPlayers": true,
+      "historyRequests": 0,
+      "pointsSortBothDirections": true,
+      "missingPointsLast": true,
+      "rankOrderRestored": true,
+      "sortRequests": 0,
+      "independentODTotal": true,
+      "zeroDistinctFromMissing": true,
+      "olderSnapshotWithoutOD": true,
+      "recordDatesPreserved": true,
+      "recordDatesOnFocus": 3,
+      "completionWaitsForMap": true,
+      "headerSignatureVerified": true,
+      "cachedDistanceFilterVerified": true,
+      "independentDistanceCheckbox": true,
+      "matchingSearchAndColumnRanks": true,
+      "resourceTotalsUnchanged": true,
+      "hourlyGuardActive": true
+    },
+    {
+      "name": "Map-only retry clears a failed Full map warning in the open panel",
+      "status": "passed",
+      "offlineElapsedMs": 3101,
+      "retryRequests": [
+        "/map/village.txt"
+      ],
+      "staleWarningCleared": true,
+      "rankingUnchanged": true,
+      "hourlyLimitPreserved": true,
+      "distanceFields": 5
+    },
+    {
+      "name": "Library Retry save persists a failed Full Refresh locally without further requests or cooldown changes",
+      "status": "passed",
+      "offlineElapsedMs": 2882,
+      "primaryWriteAttempts": 2,
+      "previousSnapshotPreserved": true,
+      "originalTimesPreserved": true,
+      "recoveredTotal": 198,
+      "retryRequests": 0,
+      "worldDeadlineUnchanged": true
+    },
+    {
+      "name": "Full Refresh stops at a verification page with village counts off",
+      "status": "passed",
+      "offlineElapsedMs": 999,
+      "requests": [
+        "scavenge",
+        "loot_res",
+        "loot_vil"
+      ],
+      "personalRedirect": false,
+      "requestsAfterVerification": 0,
+      "previousSnapshotPreserved": true,
+      "committedCooldownRetained": true
+    },
+    {
+      "name": "Library stops at a redirect on the personal village page without retrying or reading exports",
+      "status": "passed",
+      "offlineElapsedMs": 973,
+      "requests": [
+        "scavenge",
+        "loot_res",
+        "loot_vil"
+      ],
+      "personalRedirect": true,
+      "requestsAfterVerification": 0,
+      "previousSnapshotPreserved": true,
+      "committedCooldownRetained": true
+    },
+    {
+      "name": "Library stops for verification before a world start and during a public export",
+      "status": "passed",
+      "offlineElapsedMs": 1365,
+      "preflightRequests": 0,
+      "preflightUsedHour": false,
+      "exportRequests": [
+        "/map/player.txt"
+      ],
+      "exportRedirect": false,
+      "requestsAfterVerification": 0,
+      "previousSnapshotPreserved": true,
+      "committedCooldownRetained": true
+    },
+    {
+      "name": "Library rejects an HTTP 302 on the first export without retrying or saving",
+      "status": "passed",
+      "offlineElapsedMs": 1356,
+      "preflightRequests": 0,
+      "preflightUsedHour": false,
+      "exportRequests": [
+        "/map/player.txt"
+      ],
+      "exportRedirect": true,
+      "requestsAfterVerification": 0,
+      "previousSnapshotPreserved": true,
+      "committedCooldownRetained": true
+    },
+    {
+      "name": "Library rejects interrupted rankings before publishing totals",
+      "status": "passed",
+      "offlineElapsedMs": 187,
+      "rejected": [
+        "notice",
+        "empty",
+        "tied successor",
+        "invalid offset",
+        "rank gap"
+      ],
+      "linkedEmptySuccessorChecked": true,
+      "partial206Rejected": true,
+      "truncated200Rejected": true,
+      "truncatedPaginationRejected": true,
+      "contentRangeRejected": true,
+      "hiddenDigitsRejected": true,
+      "ambiguousScoresRejected": true
+    },
+    {
+      "name": "Library follows native ranking order with ID joins, ranks and fixed limits despite faster caller options",
+      "status": "passed",
+      "offlineElapsedMs": 6240,
+      "syntheticWorld": "synthetic-world.invalid",
+      "htmlParser": "one jsdom DOMParser for all responses",
+      "players": 3350,
+      "recordPages": 402,
+      "pagesPerCategory": 134,
+      "rowsPerPage": 25,
+      "actualRequestAttempts": 402,
+      "distinctRequestedOffsets": 402,
+      "nativeOrderPerCategory": true,
+      "beyondEndProbeRequests": 0,
+      "minStartSpacingMs": 300,
+      "peakBodyInclusiveRequests": 3,
+      "virtualElapsedMs": 161400,
+      "bodyLatencyMs": 1200,
+      "requestedDelayMs": 25,
+      "requestedConcurrency": 64,
+      "fasterOptionsClamped": true,
+      "sourceCounts": [
+        {
+          "type": "scavenge",
+          "pages": 134,
+          "total": 134,
+          "done": true
+        },
+        {
+          "type": "loot_res",
+          "pages": 134,
+          "total": 134,
+          "done": true
+        },
+        {
+          "type": "loot_vil",
+          "pages": 134,
+          "total": 134,
+          "done": true
+        }
+      ]
+    },
+    {
+      "name": "Library filters players by one twentieth of own points before ranking by distance without requests",
+      "status": "passed",
+      "offlineElapsedMs": 130,
+      "minimumPoints": 1000,
+      "viewerPoints": 20000,
+      "matchingNearbyPlayers": 1,
+      "unknownScoresHidden": true,
+      "filterRequests": 0
+    },
+    {
+      "name": "Library rechecks shared scores against the newest Full despite a later Quick in the selected mode",
+      "status": "passed",
+      "offlineElapsedMs": 2568,
+      "sharedFullOffsets": [
+        0,
+        25,
+        50,
+        50
+      ],
+      "recoveredTotal": 50,
+      "selectedHistoryPreserved": true,
+      "otherModeUnchanged": true
+    },
+    {
+      "name": "Library checks newer shared records across Villages settings before displaying partial results",
+      "status": "passed",
+      "offlineElapsedMs": 650,
+      "readNewerSharedRecords": true,
+      "scavengeOffsets": [
+        0,
+        2,
+        4,
+        2
+      ],
+      "missingPlunder": "—",
+      "minimumTotal": "≥ 98",
+      "originalFullPreserved": true,
+      "crossModeQuickRequests": 0
+    },
+    {
+      "name": "Library Quick fallback waits for an overlapping HTTP 429 retry delay",
+      "status": "passed",
+      "offlineElapsedMs": 3802,
+      "fallbackWaitMs": 1008,
+      "quickExportCount": 6,
+      "throttledFullPreserved": true
+    },
+    {
+      "name": "Library recovers a transient 24/25 first page with one paced recheck",
+      "status": "passed",
+      "offlineElapsedMs": 32,
+      "firstPageRequests": [
+        0,
+        0,
+        25
+      ],
+      "players": 26,
+      "recoveredPlayer": "25",
+      "minStartSpacingMs": 300
+    },
+    {
+      "name": "Library Full Refresh recovers a transient short scavenging page at offset 2275 within one hourly collection",
+      "status": "passed",
+      "offlineElapsedMs": 4539,
+      "scavengeBoundaryRequests": [
+        2275,
+        2300,
+        2275
+      ],
+      "initialRowCount": 24,
+      "recoveredRowCount": 25,
+      "players": 3350,
+      "recoveredScavenge": 95400,
+      "rankingRequests": 137,
+      "minStartSpacingMs": 300,
+      "rankingLoads": 1,
+      "worldDeadlineUnchanged": true
+    },
+    {
+      "name": "Library keeps a persistent 24/25 gap separate from saved rankings and falls back to Quick in the same collection",
+      "status": "passed",
+      "offlineElapsedMs": 4011,
+      "scavengeBoundaryRequests": [
+        2275,
+        2300,
+        2275
+      ],
+      "initialRowCount": 24,
+      "recheckedRowCount": 24,
+      "minStartSpacingMs": 300,
+      "rankingLoads": 1,
+      "fullUnchanged": true,
+      "quickExports": 6,
+      "updatedPoints": 152,
+      "mapUpdated": true,
+      "partialWarningVisible": true,
+      "partialViewRoundTrip": true,
+      "viewRequests": 0,
+      "worldDeadlineUnchanged": true
+    },
+    {
+      "name": "Today midnight estimate, private daily comparisons and independent cleanup",
+      "status": "passed",
+      "offlineElapsedMs": 1909,
+      "completeDays": 2,
+      "manualReads": 2,
+      "additionalRequests": 0,
+      "clearPreservedToday": true
+    },
+    {
+      "name": "Native Today score and midnight estimate update while player history stays open",
+      "status": "passed",
+      "offlineElapsedMs": 1125,
+      "total": 624,
+      "projectedTotal": 936,
+      "fullProjectionVisible": true,
+      "defaultRangeHours": 24,
+      "singleStartingPoint": true,
+      "chartPreserved": true,
+      "completeCacheUnchanged": true,
+      "additionalRequests": 0
+    },
+    {
+      "name": "A failed Today refresh preserves a newer standalone score when another tab saved a complete reading",
+      "status": "passed",
+      "offlineElapsedMs": 1347,
+      "updatedTotal": 624,
+      "projectedTotal": 936,
+      "completeCacheUnchanged": true
+    },
+    {
+      "name": "actual Library Today fixed spacing, independent refresh during world cooldown and H:mm:ss normalization",
+      "status": "passed",
+      "offlineElapsedMs": 1566,
+      "date": "2026-12-03",
+      "time": "00:08:43",
+      "total": 579,
+      "ownValues": {
+        "scavenge": 123,
+        "loot": 456,
+        "villages": 7
+      },
+      "sameDayRequired": true,
+      "startTimesMs": [
+        0,
+        300,
+        600
+      ],
+      "independentDuringWorldCooldown": true,
+      "worldDeadlineUnchanged": true,
+      "historicalLabelRejected": true,
+      "restoredTodayWithoutRequests": true,
+      "newerPageScoreSurvivesFailure": true,
+      "completeTodayCacheUnchanged": true,
+      "playerIsolated": true,
+      "serverDayRollover": true,
+      "publicCacheUnchanged": true
+    },
+    {
+      "name": "actual IndexedDB complete snapshot roundtrip and cancellation protection",
+      "status": "passed",
+      "offlineElapsedMs": 333,
+      "cacheSchema": 1,
+      "rows": 3350,
+      "cancelledWritePreservedSnapshot": true,
+      "incompleteWriteRejected": true
+    },
+    {
+      "name": "actual Library mount local restore, player/tribe views, filters, own marks and cancelled refresh",
+      "status": "passed",
+      "offlineElapsedMs": 1044,
+      "restoredCancellationReason": true,
+      "restoredRows": 3350,
+      "sortedAcrossPages": true,
+      "tribeSortPreservesGains": true,
+      "openingNetworkCalls": 0,
+      "openingRankingCalls": 0,
+      "openingTodayCalls": 0,
+      "openingMapCalls": 0,
+      "fixedRequestIntervalMs": 300,
+      "fixedMaximumRequests": 3,
+      "paceControlsAbsent": true,
+      "legacySpeedPreferencesDiscarded": true,
+      "unrelatedPreferencesPreserved": true,
+      "cancelledRefreshWrites": 0,
+      "cancelledRankingRequests": 1,
+      "cancelledBodies": 1,
+      "cancellationKeepsHourlyRankingAndMapGate": true,
+      "playerView": true,
+      "tribeAggregateAndOwnMarks": true,
+      "continentAndTribeAndSearchIntersection": true,
+      "globalRankPreserved": true,
+      "continentOwnershipMarks": true
+    },
+    {
+      "name": "existing actual Library artifact tests",
+      "status": "passed",
+      "offlineElapsedMs": 1879,
+      "command": "node --test --test-reporter=tap tests/library-artifact.test.cjs",
+      "passed": 5,
+      "failed": 0,
+      "note": "Existing tests import checked source artifact whose SHA is verified separately; new integrations above import --artifact directly."
+    }
+  ],
+  "limitations": [
+    "This tool does not read or assess Beta zz1 in-game rules; see submission requirements for separately recorded review.",
+    "No authenticated game access or live requests; no live performance, language/world compatibility, permission or approval verified.",
+    "Synthetic HTML, fake-indexeddb and jsdom are controlled substitutes, not a real browser/game.",
+    "Fixed 300 ms start spacing and a maximum of three simultaneous requests are candidate safeguards pending review. Independent Refresh today also awaits guidance.",
+    "Virtual pacing excludes wall-clock network time; offline process elapsed/CPU measurements are separate."
+  ],
+  "version": "0.14.14",
+  "sourceCommit": "055748381b384a928c861e7e6fea21329033be99",
+  "guidelines": {
+    "status": "recorded separately; not assessed by this offline tool",
+    "observedOn": "2026-12-03",
+    "source": "https://zz1.tribalwars.works/game.php?screen=workshop_author",
+    "route": "Settings > Community Scripts Author > Script Library Rules"
+  },
+  "liveRuntimeVerification": "not_completed",
+  "realNetworkAttempts": 0,
+  "status": "passed",
+  "measurements": {
+    "offlineProcessElapsedMs": 50407,
+    "offlineCpuUserMs": 23795,
+    "offlineCpuSystemMs": 715,
+    "childCpuIncluded": false,
+    "note": "Process elapsed includes jsdom parsing, IndexedDB/UI and existing test child; CPU covers this process only. Virtual pacing is recorded separately in ranking case."
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "name": "Tribal Chronicle",
+  "author": "Simple Geb",
+  "version": "0.14.25",
+  "status": "unapproved_review_candidate",
+  "sourceCommit": "bb8790a19075395d3e6cf106628e659b28b7c546",
+  "artifact": {
+    "path": "scripts/library/combined-records.js",
+    "sha256": "5e7b0f441f883512bd1fbd5f42c78ed00b37262deb7c01045ea9cf5f3de31803"
+  },
+  "requestProfile": {
+    "defaultStartIntervalMs": 300,
+    "defaultConcurrentRequests": 3,
+    "startIntervalOptionsMs": [
+      300
+    ],
+    "concurrencyOptions": [
+      3
+    ],
+    "minimumStartIntervalMs": 300,
+    "maximumConcurrentRequests": 3,
+    "worldCollectionIntervalMs": 3600000,
+    "worldExports": [
+      "/map/player.txt",
+      "/map/kill_att.txt",
+      "/map/kill_def.txt",
+      "/map/kill_sup.txt",
+      "/map/kill_all.txt",
+      "/map/village.txt"
+    ],
+    "status": "hourly_collection_rule_observed; fixed_pace_batching_and_independent_personal_reads_pending_review",
+    "personalRefreshUsesWorldAllowance": false,
+    "sharedRankingRechecks": {
+      "resources": 2,
+      "withVillages": 3
+    },
+    "maximumRechecksPerCategoryOffset": 1,
+    "verifiesBoundaryShifts": true,
+    "pairsReadyNeighbours": true,
+    "attemptsPerRecheck": 1,
+    "maximumAttemptsPerExport": 2,
+    "localSaveRetryRequests": 0,
+    "partialRankingStorage": false,
+    "quickFallbackWithinCollection": true,
+    "maximumCountProbesPerCategory": 0,
+    "firstPageRecheck": true,
+    "maximumAdjacentEndChecksPerCategory": 1,
+    "maximumActiveCollectionsPerOrigin": 1,
+    "unexpectedEmptyFirstPageUsesSharedRecheck": true,
+    "interiorReplacementRequiresStableRanks": true,
+    "suspiciousFinalPageUsesSharedRecheck": true,
+    "protectsExistingPositiveRecords": true,
+    "retriesFailedBaselineRead": true,
+    "rechecksAccessBeforeWorldCommit": true,
+    "refreshesFullBaseline": true,
+    "checksSharedRecordCoverage": true,
+    "respectsFallbackBackoff": true,
+    "marksUnverifiedPartialScores": true,
+    "freshestSharedFullCoverage": true,
+    "stopsOnRedirect": true
+  },
+  "guidelines": {
+    "observedOn": "2026-12-03",
+    "source": "https://zz1.tribalwars.works/game.php?screen=workshop_author",
+    "route": "Settings > Community Scripts Author > Script Library Rules"
+  },
+  "liveRuntimeVerification": "not_completed",
+  "authorLicenceAccepted": false,
+  "submitted": false
+}

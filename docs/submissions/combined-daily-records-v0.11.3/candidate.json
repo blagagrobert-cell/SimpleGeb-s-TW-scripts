@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "name": "Combined daily records",
+  "author": "Simple Geb",
+  "version": "0.11.3",
+  "status": "unapproved_review_candidate",
+  "sourceCommit": "de7bd2dda08ad3dfc4ea832caf5ca40c6563e666",
+  "artifact": {
+    "path": "scripts/library/combined-records.js",
+    "sha256": "23517dd14a4e789e52c5c4eae40e72625a1552601ba415e3d798d3ea8f917cf3"
+  },
+  "requestProfile": {
+    "defaultStartIntervalMs": 50,
+    "defaultConcurrentRequests": 32,
+    "startIntervalOptionsMs": [
+      300,
+      100,
+      50,
+      25
+    ],
+    "concurrencyOptions": [
+      64,
+      32,
+      18,
+      6,
+      3
+    ],
+    "minimumStartIntervalMs": 25,
+    "maximumConcurrentRequests": 64,
+    "worldCollectionIntervalMs": 3600000,
+    "worldExports": [
+      "/map/player.txt",
+      "/map/kill_att.txt",
+      "/map/kill_def.txt",
+      "/map/kill_sup.txt",
+      "/map/kill_all.txt",
+      "/map/village.txt"
+    ],
+    "status": "hourly_collection_rule_observed; configurable_pace_and_batching_pending_review"
+  },
+  "guidelines": {
+    "observedOn": "2026-12-03",
+    "source": "https://zz1.tribalwars.works/game.php?screen=workshop_author",
+    "route": "Settings > Community Scripts Author > Script Library Rules"
+  },
+  "liveRuntimeVerification": "not_completed",
+  "authorLicenceAccepted": false,
+  "submitted": false
+}
